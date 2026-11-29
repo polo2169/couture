@@ -1,8 +1,10 @@
 import { sewnPatch } from "./garment-scene-pocket.js";
+import { makeDress } from "./garment-scene-dress.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { defaultLength } from "./catalog.js";
 import { motif, selectedFabric } from "./fabrics.js";
+import { drapeGeometryKey, fabricProject } from "./fabric-zones.js";
 import { metricFabricUV, motifTexture, canvasMotif, paintTextileFace } from "./scene-textile.js";
 
 import {
@@ -37,7 +39,7 @@ function dimensions(project = {}) {
     enfant: [128, 59, 69, 14],
   };
   const defaults = presets[profile] || presets.femme;
-  const garment = ["shirt", "trousers", "waistcoat", "jacket"].includes(
+  const garment = ["shirt", "trousers", "waistcoat", "jacket", "dress"].includes(
     project.garment,
   )
     ? project.garment
@@ -67,8 +69,10 @@ function dimensions(project = {}) {
     project.patternId,
   );
   const length = clamp(cm(s.length, fallbackLength), 15, 180);
-  const top = m.hpsToWaistBack != null ? m.hpsToWaistBack / 0.9 : height * (profile === "enfant" ? 0.255 : 0.273);
-  const upperBody = ["shirt", "waistcoat", "jacket"].includes(garment);
+  const torso = { enfant: 32, femme: 39.5, homme: 47 }[profile];
+  const top = m.hpsToWaistBack != null ? m.hpsToWaistBack / 0.9 : garment === "dress"
+    ? torso * height / defaults[0] / .9 : height * (profile === "enfant" ? 0.255 : 0.273);
+  const upperBody = ["shirt", "waistcoat", "jacket", "dress"].includes(garment);
   const floor = upperBody
     ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
     : -Math.max(
@@ -80,12 +84,13 @@ function dimensions(project = {}) {
     profile,
     garment,
     upperBody,
-    patternId: project.patternId,
+    patternId: project.patternId ?? (garment === "dress" ? "a-line-dress" : undefined),
     chest,
     neck,
     shoulder,
-    shoulderSlope: m.shoulderSlope,
-    waistToArmpit: m.waistToArmpit,
+    shoulderSlope: m.shoulderSlope ?? (garment === "dress" ? 13 : undefined),
+    waistToArmpit: m.waistToArmpit ?? (garment === "dress"
+      ? { enfant: 14, femme: 17, homme: 21 }[profile] * height / defaults[0] : undefined),
     armLength,
     inseam,
     rise,
@@ -314,13 +319,15 @@ function makeTailorsForm(parent, d, pal) {
   // so a compressed preview fold never exposes linen through an opaque garment.
   const shirt = d.upperBody;
   const tailored = d.garment === "jacket" || d.garment === "waistcoat";
-  const bottom = tailored
+  const dress = d.garment === "dress";
+  const underarm = d.waistToArmpit ?? top * .45;
+  const bottom = dress ? Math.max(1, underarm - 3) : tailored
     ? top * 0.98
     : shirt
       ? top * 0.89 - d.neck * 0.22
       : -0.3;
   const coords = (a, y, lift = 0) =>
-    tailored
+    dress ? bodyCoords(a, y, lift - 2.2 * smooth((underarm + 6 - y) / 8)) : tailored
       ? formNeck(d, a, y, lift)
       : shirt && y < top * 0.98
         ? bodyCoords(a, top * 0.98, lift).setY(y)
@@ -684,6 +691,8 @@ function makeSkirt(parent, d, pal, settled, draft) {
     );
     if (settled.uvs?.length)
       g.setAttribute("uv", new THREE.Float32BufferAttribute(settled.uvs, 2));
+    if (settled.materialUVs?.length === g.getAttribute("position").count * 2)
+      g.setAttribute("uv1", new THREE.Float32BufferAttribute(settled.materialUVs, 2));
     g.setIndex(settled.indices);
     g.computeVertexNormals();
   } else {
@@ -702,8 +711,40 @@ function makeSkirt(parent, d, pal, settled, draft) {
     const uv = g.getAttribute("uv");
     angles.forEach((u, i) => uv.setX(i, u));
   }
-  const skirt = mesh(parent, g, pal.fabric);
-  skirt.userData.zone = "skirt";
+  const skirtPanels = [];
+  if (pal.zones?.front || pal.zones?.back) {
+    // In the Blender result each sewn quarter has its own vertices and its
+    // first row starts again at the waist. This remains true after pleating,
+    // even when the two side seams sit forward of the geometric side.
+    const coords = g.getAttribute("uv");
+    const positions = g.getAttribute("position");
+    const rear = settled?.uvs?.length ? new Uint8Array(positions.count) : null;
+    if (rear) {
+      let quadrant = 0;
+      for (let i = 0; i < rear.length; i++) {
+        if (i && coords.getY(i) < coords.getY(i - 1) - .5) quadrant++;
+        rear[i] = quadrant === 1 || quadrant === 2;
+      }
+    }
+    const border = [[], []], ix = g.index.array;
+    for (let i = 0; i < ix.length; i += 3) {
+      // All three settled vertices belong to the same quarter. In the
+      // immediate preview the side vertex itself is shared with the front;
+      // classify the triangle by the angular midpoint of its edges.
+      const a = ix[i], b = ix[i+1], c = ix[i+2];
+      const back = rear ? rear[a] : coords
+        ? Math.cos(TAU * (coords.getX(a) + coords.getX(b) + coords.getX(c)) / 3 + (s.slit ? Math.PI : 0)) < 0
+        : positions.getZ(a) + positions.getZ(b) + positions.getZ(c) < 0;
+      border[back ? 1 : 0].push(ix[i], ix[i+1], ix[i+2]);
+    }
+    metricFabricUV(g, draft?.finishedHip ?? d.hip, length);
+    const other = g.clone();
+    for (const [index, part] of [g, other].entries()) {
+      part.setIndex(border[index]);
+      skirtPanels.push(mesh(parent, part, (pal.zones[index ? "back" : "front"] ?? pal).fabric));
+    }
+  } else skirtPanels.push(mesh(parent, g, pal.fabric));
+  for (const panel of skirtPanels) panel.userData.zone = "skirt";
   const cmx = (value) => Math.max(0.015, value / length);
   for (const a of [-Math.PI / 2, Math.PI / 2, Math.PI]) {
     const end =
@@ -795,11 +836,12 @@ function makeSkirt(parent, d, pal, settled, draft) {
     lift(a, 0, 0.12 + 0.1 * Math.sin(v * Math.PI)).add(
       point(0, v * beltHeight, 0),
     );
+  const waistband = pal.zones?.waistband ?? pal;
   if (s.waistband !== false) {
     const belt = mesh(
       parent,
       surfaceMesh((u, v) => beltAt(u * TAU, v), 82, 4),
-      pal.belt,
+      waistband.belt,
     );
     belt.userData.zone = "waist";
     for (const a of openings)
@@ -807,7 +849,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
         parent,
         sample(4, (v) => beltAt(a, v)),
         0.083,
-        pal.seam,
+        waistband.seam,
         5,
       );
     for (const v of [0.04, 0.96])
@@ -815,7 +857,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
         parent,
         sample(90, (u) => beltAt(u * TAU, v)),
         0.084,
-        pal.thread,
+        waistband.thread,
         94,
       );
     // Close the fabric lip so the waistband reads correctly from above.
@@ -831,7 +873,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
         82,
         1,
       ),
-      pal.belt,
+      waistband.belt,
     );
   }
   if (s.pocket && front && draft?.patchPocket?.outline?.length) {
@@ -839,6 +881,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
       sewnPatch(parent, draft.patchPocket.outline,
         (x, y, offset) => panelPoint(front, x, y, sign, offset), pal);
   } else if (s.pocket) {
+    const patch = pal.zones?.pockets ?? pal;
     const marked = front?.marks.find(
       (m) => m.type === "pocket-position",
     )?.points;
@@ -856,13 +899,13 @@ function makeSkirt(parent, d, pal, settled, draft) {
         const a = sign * 0.87 + (u - 0.5) * 0.8;
         return lift(a, 0.12 + clamp(14 / length, 0.15, 0.36) * (1 - v), 0.27);
       };
-      const p = mesh(parent, surfaceMesh(patchPoint, 16, 12), pal.pocket);
+      const p = mesh(parent, surfaceMesh(patchPoint, 16, 12), patch.pocket);
       p.userData.zone = "hip";
       tube(
         parent,
         sample(20, (u) => patchPoint(u, 1)),
         0.13,
-        pal.thread,
+        patch.thread,
         23,
       );
       for (const edge of [
@@ -870,7 +913,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
         (u) => patchPoint(1, u),
         (u) => patchPoint(u, 0),
       ])
-        tube(parent, sample(16, edge), 0.08, pal.seam, 18);
+        tube(parent, sample(16, edge), 0.08, patch.seam, 18);
     }
   }
   if (s.fly && !s.zipConfig && !s.buttonConfig && !draft?.fasteners?.zip) {
@@ -944,7 +987,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
           4,
           6,
         ),
-        pal.fabric,
+        waistband.fabric,
       );
     }
   }
@@ -996,7 +1039,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
       68,
     );
   }
-  return { at: lift, skirt, panels: [skirt] };
+  return { at: lift, panels: skirtPanels };
 }
 
 function release(group) {
@@ -1226,15 +1269,15 @@ export function createScene(
     pattern = null,
     settledMesh = null,
     signature = "",
+    geometryKey = "",
     formKey = "",
-    colourKey = "",
-    printTexture,
-    printKey = "",
     mode = "orbit",
     selection = "",
     drag = null,
     w = 1,
     h = 1;
+  const prints = new Map();
+  const zonePalettes = new Map();
   let frame = 0,
     disposed = false,
     frustum = 140,
@@ -1281,7 +1324,7 @@ export function createScene(
         )
       : 100;
     const shirtWidth = d?.upperBody
-      ? d.shoulder + (d.garment === "waistcoat" ? 12 : 0.85 * d.armLength + 12)
+      ? d.shoulder + (["waistcoat", "dress"].includes(d.garment) ? 12 : 0.85 * d.armLength + 12)
       : 0;
     const unit = Math.max(
       frustum,
@@ -1374,17 +1417,79 @@ export function createScene(
   }
   function rebuildGarment(settled = settledMesh) {
     release(garment);
-    if (d.upperBody) fabric = makeShirt(garment, d, pal, pattern);
+    const swatches = { ...pal, zones: Object.fromEntries(zonePalettes) };
+    if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, modelBody(d));
+    else if (d.upperBody) fabric = makeShirt(garment, d, swatches, pattern);
     else if (d.garment === "trousers")
-      fabric = makeTrousers(garment, d, pal, pattern);
-    else fabric = makeSkirt(garment, d, pal, settled, pattern);
-    if (!fabric.tailored) makeFasteners(garment, d, pal, fabric, pattern);
-    if (printTexture) garment.traverse(obj => {
-      if (obj.isMesh && obj.material.map === printTexture)
+      fabric = makeTrousers(garment, d, swatches, pattern);
+    else fabric = makeSkirt(garment, d, swatches, settled, pattern);
+    if (!fabric.tailored && d.garment !== "dress") makeFasteners(garment, d, swatches, fabric, pattern);
+    if (prints.size) garment.traverse(obj => {
+      if (obj.isMesh && obj.material.map?.channel === 1)
         metricFabricUV(obj.geometry, pattern?.finishedHip ?? d.hip, d.length);
     });
     rebuildGuide();
     paint();
+  }
+  function updateFabrics(project) {
+    const zones = project.settings?.fabricZones ?? {};
+    const used = new Set();
+    const materials = ["fabric", "belt", "pocket", "lapel", "thread", "seam", "lining"];
+    for (const [zone, local] of zonePalettes) {
+      if (Object.hasOwn(zones, zone)) continue;
+      materials.forEach(key => local[key].dispose());
+      zonePalettes.delete(zone);
+    }
+    for (const zone of [null, ...Object.keys(zones)]) {
+      const piece = zone ? fabricProject(project, zone) : project;
+      const choice = selectedFabric(piece);
+      const colour = garmentColor(piece.settings ?? {});
+      const kind = choice.kind;
+      const printed = motif(kind);
+      let local = zone ? zonePalettes.get(zone) : pal;
+      if (!local) {
+        local = { ...pal };
+        materials.forEach(key => { local[key] = pal[key].clone(); });
+        zonePalettes.set(zone, local);
+      }
+      let map;
+      if (printed) {
+        const key = JSON.stringify([kind, kind === "photo" ? choice.sampleId : colour, choice.widthCm, choice.angle]);
+        used.add(key);
+        if (!prints.has(key)) {
+          const texture = motifTexture(choice, colour, paint);
+          texture.repeat.set(1 / choice.widthCm, 1 / choice.widthCm);
+          texture.rotation = THREE.MathUtils.degToRad(choice.angle);
+          prints.set(key, texture);
+        }
+        map = prints.get(key);
+      } else {
+        if (!fabrics.has(kind)) fabrics.set(kind, weave(kind));
+        map = fabrics.get(kind);
+      }
+      const c = new THREE.Color(kind === "photo" ? choice.averageColor || colour : colour);
+      if (!printed && kind !== "canvas") {
+        const brightness = Math.max(c.r, c.g, c.b);
+        c.multiplyScalar(1 + (kind === "denim" ? .7 : .46) * (1 - brightness));
+      }
+      for (const name of ["fabric", "belt", "pocket", "lapel"]) {
+        if (local[name].map === map) continue;
+        local[name].map = map;
+        local[name].needsUpdate = true;
+      }
+      local.seam.color.copy(c).multiplyScalar(.61);
+      local.thread.color.copy(c).lerp(new THREE.Color("#e6b090"), .25);
+      local.lining.color.set(printed ? colour : c).multiplyScalar(.58);
+      local.fabric.color.set(printed ? 0xffffff : c);
+      local.belt.color.copy(local.fabric.color).multiplyScalar(.91);
+      local.pocket.color.copy(local.fabric.color).multiplyScalar(printed ? .98 : kind === "canvas" ? 1.035 : 1.105);
+      local.lapel.color.copy(local.fabric.color).multiplyScalar(printed ? 1 : 1.12);
+    }
+    for (const [key, texture] of prints) {
+      if (used.has(key)) continue;
+      texture.dispose();
+      prints.delete(key);
+    }
   }
   function update(next = {}) {
     const key = JSON.stringify([
@@ -1397,12 +1502,19 @@ export function createScene(
     if (signature === key) return;
     signature = key;
     data = next;
-    d = dimensions(data);
+    const geometry = drapeGeometryKey(next);
+    if (geometry !== geometryKey || !d) {
+      d = dimensions(next);
+      pattern = null;
+      settledMesh = null;
+      geometryKey = geometry;
+    } else d.s = next.settings ?? {};
     canvas.setAttribute(
       "aria-label",
       "Mannequin en trois dimensions, " +
         {
           skirt: "jupe",
+          dress: "robe",
           shirt: "chemise",
           trousers: "pantalon",
           waistcoat: "gilet",
@@ -1411,57 +1523,8 @@ export function createScene(
         ". Glisser pour tourner. Utiliser les flèches pour changer de vue.",
     );
     if (d.garment !== "skirt" && mode === "cut") setMode("orbit");
-    pattern = null;
-    settledMesh = null;
     if (!pal) pal = palette(cloth, d.s);
-    const nextColour = garmentColor(d.s);
-    const choice = selectedFabric({ ...data, settings: d.s });
-    const textile = choice.kind;
-    const printed = motif(textile);
-    const tileKey = printed ? JSON.stringify([textile, textile === "photo" ? choice.sampleId : nextColour]) : "";
-    if (tileKey !== printKey) {
-      printTexture?.dispose();
-      printTexture = printed ? motifTexture(choice, nextColour, paint) : null;
-      printKey = tileKey;
-    }
-    if (printTexture) {
-      printTexture.repeat.set(1 / choice.widthCm, 1 / choice.widthCm);
-      printTexture.rotation = THREE.MathUtils.degToRad(choice.angle);
-    }
-    const colourSignature = JSON.stringify([nextColour, textile, tileKey]);
-    if (colourKey !== colourSignature) {
-      const c = new THREE.Color(textile === "photo" ? choice.averageColor || nextColour : nextColour);
-      if (!printed && textile !== "canvas") {
-        // The dark warp absorbs light in the weave map. Compensate the
-        // diffuse dye value so indigo and charcoal retain their chosen hue.
-        const brightness = Math.max(c.r, c.g, c.b);
-        c.multiplyScalar(
-          1 + (textile === "denim" ? 0.7 : 0.46) * (1 - brightness),
-        );
-      }
-      if (!printed && !fabrics.has(textile)) fabrics.set(textile, weave(textile));
-      for (const material of [pal.fabric, pal.belt, pal.pocket, pal.lapel]) {
-        material.map = printTexture || fabrics.get(textile);
-        material.needsUpdate = true;
-      }
-      pal.fabric.color.copy(c);
-      pal.belt.color.copy(c).multiplyScalar(0.91);
-      pal.seam.color.copy(c).multiplyScalar(0.61);
-      pal.pocket.color
-        .copy(c)
-        .multiplyScalar(textile === "canvas" ? 1.035 : 1.105);
-      pal.thread.color.copy(c).lerp(new THREE.Color("#e6b090"), 0.25);
-      pal.lining.color.copy(c).multiplyScalar(0.58);
-      pal.lapel.color.copy(c).multiplyScalar(1.12);
-      if (printed) {
-        pal.lining.color.set(nextColour).multiplyScalar(0.58);
-        pal.fabric.color.setRGB(1,1,1);
-        pal.belt.color.setRGB(.91,.91,.91);
-        pal.pocket.color.setRGB(.98,.98,.98);
-        pal.lapel.color.setRGB(1,1,1);
-      }
-      colourKey = colourSignature;
-    }
+    updateFabrics(next);
     const nextForm = JSON.stringify([
       d.profile,
       d.garment,
@@ -1682,7 +1745,7 @@ export function createScene(
     )
       return;
     cast(e);
-    const surfaceHit = ray.intersectObject(fabric.skirt, false)[0];
+    const surfaceHit = ray.intersectObjects(fabric.panels, false)[0];
     if (!surfaceHit) return;
     // Recover the unrolled panel height even after gravity has shortened the drape.
     const v = surfaceHit.uv?.y;
@@ -1807,7 +1870,9 @@ export function createScene(
       Object.values(pal).forEach((m) => m.dispose());
       ground.geometry.dispose();
       groundMaterial.dispose();
-      printTexture?.dispose();
+      for (const local of zonePalettes.values())
+        for (const key of ["fabric", "belt", "pocket", "lapel", "thread", "seam", "lining"]) local[key].dispose();
+      prints.forEach(texture => texture.dispose());
       fabrics.forEach((texture) => texture.dispose());
       shadowMap.dispose();
       renderer.dispose();

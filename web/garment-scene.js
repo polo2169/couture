@@ -360,7 +360,8 @@ export function makeTrousers(parent, d, pal, draft) {
         addSewnDart(parent, d, pal, body, panel.id, m.points);
   }
   const pocketOutline = draft?.patchPocket?.outline;
-  addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline);
+  addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline,
+    draft?.pieces?.find(p => p.id === "pocket-facing"));
   if (s.pocket && !style.rearWelt && !style.rearPatchPocket && !draft?.patchPocket?.outline?.length) {
     const width = Math.min(14, finishedHip * 0.122);
     addPatchPockets(
@@ -377,19 +378,20 @@ export function makeTrousers(parent, d, pal, draft) {
     );
   }
   if (d.beltHeight) {
+    const waistband = pal.zones?.waistband ?? pal;
     const band = (a, v, lift = 0) =>
       at(a, 0, lift + 0.13).add(point(0, d.beltHeight * v, 0));
     mesh(
       parent,
       surfaceMesh((u, v) => band(u * TAU, v), 72, 4),
-      pal.belt,
+      waistband.belt,
     ).userData.zone = "waist";
     for (const v of [0.05, 0.95])
       circle(
         parent,
         (a) => band(a, v, 0.04),
         0.073,
-        denim ? pal.topstitch : pal.thread,
+        denim ? pal.topstitch : waistband.thread,
       );
     const openings = waistbandOpenings(d, draft);
     for (const a of openings)
@@ -397,7 +399,7 @@ export function makeTrousers(parent, d, pal, draft) {
         parent,
         sample(4, (v) => band(a, v, 0.07)),
         0.083,
-        pal.seam,
+        waistband.seam,
         5,
       );
     const loopCount = draft?.style?.beltLoopCount ?? 5;
@@ -419,7 +421,7 @@ export function makeTrousers(parent, d, pal, draft) {
             3,
             5,
           ),
-          pal.fabric,
+          waistband.fabric,
         );
       }
   }
@@ -430,41 +432,14 @@ export function makeTrousers(parent, d, pal, draft) {
   };
 }
 
-function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline) {
+function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, facing) {
   const spot = (place, side, x, y, lift) =>
     surfaceSpot(body, d, place, y, side * x, lift);
   const trace = (place, side, path, lift, material, radius) => {
     const points = seamPoints(body, d, place, path, side, lift);
     tube(parent, points, radius, material, Math.max(8, points.length * 2));
   };
-  // Use the five-sided pocket and the smaller ticket pocket directly from
-  // their placement outlines. The sewn piece curls around the seat and hip.
-  function patch(place, side, outline) {
-    const center = outline.reduce(
-      ([x, y], [a, b]) => [x + a / outline.length, y + b / outline.length],
-      [0, 0],
-    );
-    for (let i = 0; i < outline.length; i++) {
-      const a = outline[i],
-        b = outline[(i + 1) % outline.length];
-      const surface = (u, v) =>
-        spot(
-          place,
-          side,
-          lerp(center[0], lerp(a[0], b[0], u), v),
-          lerp(center[1], lerp(a[1], b[1], u), v),
-          0.17 + 0.19 * (1 - v * v),
-        );
-      mesh(parent, surfaceMesh(surface, 10, 5), pal.pocket);
-    }
-    for (const inset of [0.06, 0.135]) {
-      const line = outline.map(([x, y]) => [
-        lerp(x, center[0], inset),
-        lerp(y, center[1], inset),
-      ]);
-      trace(place, side, [...line, line[0]], 0.29, pal.topstitch, 0.063);
-    }
-  }
+  const pocket = pal.zones?.pockets ?? pal;
   if (style.flyTopstitch?.length > 1) {
     trace(
       "front",
@@ -512,6 +487,28 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline) {
   for (const side of [-1, 1]) {
     const opening = style.frontPocketOpening;
     if (opening?.length > 1) {
+      if (facing && pal.zones?.pockets) {
+        // The contrast facing is exposed between the shaped entry and the
+        // side seam. Keep its print on the same grain as the flat facing.
+        const xy = [], endY = opening.at(-1)[1];
+        const strip = surfaceMesh((u,v) => {
+          const y = (1-v) * endY;
+          const intersect = path => {
+            let max = -Infinity;
+            for (let i = 1; i < path.length; i++) {
+              const [x1,y1] = path[i-1], [x2,y2] = path[i];
+              if ((y-y1)*(y-y2) > 0) continue;
+              max = Math.max(max, y1 === y2 ? Math.max(x1,x2) : lerp(x1,x2,(y-y1)/(y2-y1)));
+            }
+            return max;
+          };
+          const x = lerp(intersect(opening),intersect(facing.seam),side < 0 ? u : 1-u);
+          xy.push(-side*x,-y);
+          return spot("front",side,x,y,.10);
+        },8,18);
+        strip.setAttribute("uv1", new THREE.Float32BufferAttribute(xy,2));
+        mesh(parent,strip,pocket.fabric);
+      }
       trace("front", side, opening, 0.17, pal.seam, denim ? 0.15 : 0.18);
       trace(
         "front",
@@ -541,11 +538,11 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline) {
       }
     }
     if (style.coinPocket?.length && side === 1)
-      patch("front", side, style.coinPocket);
+      sewnPatch(parent, style.coinPocket, (x,y,lift) => spot("front",side,x,y,lift), pal, denim);
     if (pocketOutline?.length)
       sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), pal, denim);
     else if (style.rearPatchPocket?.length)
-      patch("back", side, style.rearPatchPocket);
+      sewnPatch(parent, style.rearPatchPocket, (x,y,lift) => spot("back",side,x,y,lift), pal, denim);
     if (style.backYokeSeam?.length) {
       trace("back", side, style.backYokeSeam, 0.1, pal.seam, 0.115);
       for (const shift of [-0.18, -0.6]) {
@@ -601,7 +598,7 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline) {
           lerp(a[1], b[1], u) + (v - 0.5) * (style.weltHeight ?? 1.3),
           0.2 + 0.4 * Math.sin(Math.PI * v),
         );
-      mesh(parent, surfaceMesh(welt, 20, 7), pal.pocket);
+      mesh(parent, surfaceMesh(welt, 20, 7), pocket.pocket);
       tube(
         parent,
         sample(24, (u) => welt(u, 0)),
@@ -731,6 +728,7 @@ function addPatchPockets(
         surfaceSpot(fabric, d, place, py, side * px, lift), pal);
     return;
   }
+  const pocket = pal.zones?.pockets ?? pal;
   const marks = draft?.panels
     ?.find((p) => p.id === place)
     ?.marks.find((m) => m.type === "pocket-position")?.points;
@@ -748,7 +746,7 @@ function addPatchPockets(
     mesh(
       parent,
       surfaceMesh((u, v) => patch(reverse ? 1 - u : u, v), 12, 8),
-      pal.pocket,
+      pocket.pocket,
     );
     for (const edge of [
       (u) => patch(u, 0),
@@ -756,7 +754,7 @@ function addPatchPockets(
       (u) => patch(1, u),
       (u) => patch(u, 1),
     ]) {
-      tube(parent, sample(16, edge), 0.079, pal.thread, 17);
+      tube(parent, sample(16, edge), 0.079, pocket.thread, 17);
     }
   }
 }
@@ -851,17 +849,18 @@ export function makeFasteners(parent, d, pal, fabric, draft) {
       };
       // Surface winding follows the local positive offset direction relative to the camera.
       const reverse = b.position === "back" || b.position === "right";
+      const band = (shirt || d.garment === "skirt") ? pal.zones?.[b.position] ?? pal : pal;
       mesh(
         parent,
         surfaceMesh((u, v) => at(reverse ? 1 - u : u, v, 0.16), 4, 38),
-        pal.belt,
+        band.belt,
       );
       for (const u of [0.06, 0.94])
         tube(
           parent,
           sample(32, (v) => at(u, v, 0.22)),
           0.065,
-          pal.thread,
+          band.thread,
           36,
         );
     }

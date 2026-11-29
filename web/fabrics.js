@@ -88,9 +88,11 @@ export async function uploadSample(data) {
   }
   return res.json();
 }
-export async function packSample(project) {
-  const spec = project.settings.fabric;
-  if (spec?.kind !== "photo") return;
+function photoSpecs(settings) {
+  const specs = [settings.fabric, ...Object.values(settings.fabricZones || {})];
+  return [...new Map(specs.filter((spec) => spec?.kind === "photo").map((spec) => [spec.sampleId, spec])).values()];
+}
+async function packSample(spec) {
   const url = sampleUrl(spec.sampleId);
   if (!url) throw new Error("L’échantillon du projet est invalide.");
   const res = await fetch(url);
@@ -104,23 +106,37 @@ export async function packSample(project) {
     widthCm: spec.widthCm,
   };
 }
-export async function unpackSample(project, sample) {
-  if (!sample || project.settings.fabric?.kind !== "photo") return project;
-  const stored = await uploadSample({
-    name: sample.name,
-    image: sample.image,
-    widthCm: sample.widthCm,
-  });
-  return {
-    ...project,
-    settings: {
-      ...project.settings,
-      fabric: {
-        ...project.settings.fabric,
-        sampleId: stored.id,
-        name: stored.name,
-        averageColor: stored.averageColor,
-      },
-    },
-  };
+export async function packSamples(project) {
+  const specs = photoSpecs(project.settings);
+  if (!specs.length) return {};
+  // Keep the original envelope for projects using only a primary photograph.
+  if (!project.settings.fabricZones && specs.length === 1)
+    return { fabricSample: await packSample(specs[0]) };
+  const samples = await Promise.all(specs.map(async (spec) => [spec.sampleId, await packSample(spec)]));
+  return { fabricSamples: Object.fromEntries(samples) };
+}
+export async function unpackSamples(project, backup) {
+  const settings = project.settings;
+  const samples = { ...backup.fabricSamples };
+  if (backup.fabricSample && settings.fabric?.kind === "photo")
+    samples[settings.fabric.sampleId] = backup.fabricSample;
+  const resolved = new Map();
+  for (const spec of photoSpecs(settings)) {
+    if (!sampleUrl(spec.sampleId)) throw new Error("L’échantillon du projet est invalide.");
+    if (Object.hasOwn(samples, spec.sampleId)) {
+      const { name, image, widthCm } = samples[spec.sampleId];
+      const stored = await uploadSample({ name, image, widthCm });
+      resolved.set(spec.sampleId, stored);
+    }
+  }
+  if (!resolved.size) return project;
+  function remap(spec) {
+    const sample = spec?.kind === "photo" && resolved.get(spec.sampleId);
+    return sample ? { ...spec, sampleId: sample.id, name: sample.name, averageColor: sample.averageColor } : spec;
+  }
+  const next = { ...settings };
+  if (settings.fabric) next.fabric = remap(settings.fabric);
+  if (settings.fabricZones)
+    next.fabricZones = Object.fromEntries(Object.entries(settings.fabricZones).map(([id, spec]) => [id, remap(spec)]));
+  return { ...project, settings: next };
 }

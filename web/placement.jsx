@@ -150,7 +150,7 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
       {draft.materialLayouts?.length > 0 && (
         <label className="material-choice">Matière à placer
           <select aria-label="Matière à placer" value={material} onChange={(e) => chooseMaterial(e.target.value)}>
-            <option value="fabric">Tissu principal</option>
+            <option value="fabric">{draft.layout.fabricLabel || "Tissu principal"}</option>
             {draft.materialLayouts.map((m) => <option key={m.material} value={m.material}>{m.name}</option>)}
           </select>
         </label>

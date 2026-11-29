@@ -41,15 +41,35 @@ def _printed_tile(kind, colour):
     return tile
 
 
-def prepare_fabric(c, project, jpeg):
+def piece_textiles(c, project, pieces, jpeg):
+    from .fabric_zones import fabric_for_piece
+
     settings = project.get("settings", {})
     if settings.get("printFabric", False) is not True:
-        return None
-    spec = settings.get("fabric") or {}
-    colour = _rgb(settings.get("color"))
+        return {}
+    prepared = {}
+    textiles = {}
+    for piece in pieces:
+        cuts = piece.get("materialCuts")
+        if piece.get("material", "fabric") != "fabric" or (
+                cuts is not None and not any(cut["material"] == "fabric" for cut in cuts)):
+            continue
+        spec, colour = fabric_for_piece(project, piece["id"])
+        if not spec or spec.get("kind") not in ("photo", "stripe", "gingham"):
+            continue
+        rgb = _rgb(colour)
+        sample_id = spec.get("sampleId") if spec["kind"] == "photo" else None
+        key = (spec["kind"], rgb, sample_id, spec.get("widthCm", 8), spec.get("angle", 0))
+        if key not in prepared:
+            form = FORM if not prepared else f"{FORM}{len(prepared) + 1}"
+            photo = jpeg.get(sample_id) if isinstance(jpeg, dict) else jpeg
+            prepared[key] = _prepare(c, spec, rgb, photo, form)
+        textiles[piece["id"]] = prepared[key]
+    return textiles
+
+
+def _prepare(c, spec, colour, jpeg, form):
     kind = spec.get("kind")
-    if kind not in ("photo", "stripe", "gingham"):
-        return None
     repeat = spec.get("widthCm", 8)
     angle = spec.get("angle", 0)
     if not all(type(v) in (float, int) and math.isfinite(v) for v in (repeat, angle)) or not (
@@ -80,18 +100,14 @@ def prepare_fabric(c, project, jpeg):
     else:
         image.save(encoded, "PNG")
     encoded.seek(0)
-    c.beginForm(FORM, 0, 0, 1, 1)
+    c.beginForm(form, 0, 0, 1, 1)
     c.drawImage(ImageReader(encoded), 0, 0, width=1, height=1)
     c.endForm()
-    return {"width": repeat * repeat_count, "angle": angle}
+    return {"width": repeat * repeat_count, "angle": angle, "form": form}
 
 
 def paint_fabric(c, textile, piece, coord, x0, y0, viewport_width, viewport_height):
     if not textile:
-        return
-    materials = piece.get("materialCuts")
-    if (piece.get("material", "fabric") != "fabric" or
-            (materials is not None and not any(m["material"] == "fabric" for m in materials))):
         return
     shape = c.beginPath()
     shape.moveTo(*coord(piece["points"][0]))
@@ -114,7 +130,7 @@ def paint_fabric(c, textile, piece, coord, x0, y0, viewport_width, viewport_heig
         c.saveState()
         c.translate(math.floor(min(us)), row)
         for _ in range(math.floor(min(us)), math.ceil(max(us))):
-            c.doForm(FORM)
+            c.doForm(textile["form"])
             c.translate(1, 0)
         c.restoreState()
     c.restoreState()

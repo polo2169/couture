@@ -111,7 +111,8 @@ def placement(design, label="Placement de poche"):
 
 
 def guide_detail(design, garment):
-    datum = "la couture de taille" if garment in ("skirt", "trousers") else "la jonction du cou et de l’épaule"
+    from_waist = garment in ("skirt", "trousers") or design["target"] == "skirt-front"
+    datum = "la couture de taille" if from_waist else "la jonction du cou et de l’épaule"
     def cm(value):
         return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",")
     return (f"Poche {SHAPE_NAMES[design['shape']]} de {cm(design['width'])} × {cm(design['height'])} cm finis. "

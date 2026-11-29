@@ -2,26 +2,35 @@
 from .fabrics import fabric_label
 from .guide_bas import lower_steps
 from .guide_chemise import shirt_steps
+from .guide_robe import dress_steps
 
 
 def sewing_guide(project, draft):
     garment = draft["garment"]
     names = {"skirt": "Jupe droite", "shirt": "Chemise droite", "trousers": "Pantalon droit",
-             "waistcoat": "Gilet de costume", "jacket": "Veste de costume"}
+             "waistcoat": "Gilet de costume", "jacket": "Veste de costume", "dress": "Robe trapèze"}
     models = {"overshirt": "Chemise à pans arrondis", "band-blouse": "Blouse à col officier",
               "wide-trousers": "Pantalon large", "five-pocket-jeans": "Jean cinq poches",
-              "dress-trousers": "Pantalon de costume", "chinos": "Chino"}
+              "dress-trousers": "Pantalon de costume", "chinos": "Chino",
+              "gathered-dress": "Robe à taille froncée"}
     pieces = []
+    cutting_fabrics = {part["pieceId"]: plan["fabricLabel"]
+                       for plan in [draft["layout"], *(item["layout"] for item in draft.get("materialLayouts", []))]
+                       if "fabricLabel" in plan for part in plan["placements"]}
     for number, piece in enumerate(draft["pieces"], start=1):
         cut = piece["cutInstruction"]
         if not piece.get("materialCuts") and draft["layout"]["fabricFold"] and not piece["fold"] and not piece["pair"]:
             cut += ", une épaisseur seulement"
+        if piece["id"] in cutting_fabrics:
+            cut += " · " + cutting_fabrics[piece["id"]]
         pieces.append({"id": piece["id"], "number": number, "name": piece["name"],
                        "quantity": piece["quantity"], "instruction": cut})
     margin = f"{draft['allowance']:g}".replace(".", ",")
     hem = f"{draft['hem']:g}".replace(".", ",")
     if garment in ("waistcoat", "jacket"):
         steps = draft["tailoringSteps"]
+    elif garment == "dress":
+        steps = dress_steps(draft)
     elif garment == "shirt":
         steps = shirt_steps(project, draft)
     elif project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
@@ -38,12 +47,14 @@ def sewing_guide(project, draft):
         stage["text"] += " " + guide_detail(patch, garment)
     chosen_fabric = fabric_label(project)
     supplies = list(draft["supplies"])
+    chosen_fabric = draft["layout"].get("fabricLabel", chosen_fabric)
     if chosen_fabric:
         supplies[0] = "Tissu principal · " + chosen_fabric
         if project.get("patternId") == "five-pocket-jeans":
             supplies.append("Fil assorti et fil de surpiqûre")
+    supplies.extend(item["name"] for item in draft.get("materialLayouts", []) if item["material"].startswith("cloth-"))
     prep = "Laver et repasser le coton."
-    if chosen_fabric or garment in ("waistcoat", "jacket") or project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
+    if chosen_fabric or garment in ("dress", "waistcoat", "jacket") or project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
         prep = "Préparer chaque matière selon ses consignes d’entretien et faire un essai de repassage sur une chute."
     finishing = (f"La marge courante de {margin} cm est incluse. Suivre les valeurs d’ourlet tracées sur chaque pièce."
                  if garment in ("waistcoat", "jacket") else f"La marge courante de {margin} cm et l’ourlet de {hem} cm sont inclus.")

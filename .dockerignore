@@ -7,6 +7,7 @@
 !requirements.txt
 !atelier/
 !atelier/*.py
+!atelier/fabric_zones.json
 !public/
 !public/**
 !web/

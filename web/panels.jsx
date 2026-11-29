@@ -115,7 +115,7 @@ export function DressIcon({ type }) {
     </svg>
   );
 }
-export function MannequinPanel({ p, edit, guide, profiles, allMeasurements }) {
+export function MannequinPanel({ p, draft, edit, guide, profiles, allMeasurements }) {
   function changeProfile(k) {
     edit((old) => {
       const profiles = { ...old.profileMeasures, [old.profile]: old.measures };
@@ -202,7 +202,7 @@ export function MannequinPanel({ p, edit, guide, profiles, allMeasurements }) {
         </button>
       </div>
       <div className="panel-divider" />
-      <FabricPanel p={p} edit={edit} />
+      <FabricPanel p={p} draft={draft} edit={edit} />
     </aside>
   );
 }
@@ -237,7 +237,7 @@ export function Slider({ label, value, onChange, min, max, step = 1, id, unit = 
       <div>
         <label htmlFor={id}>{label}</label>
         <span>
-          {fmt(value)} <small>{unit}</small>
+          {Number.isFinite(value) ? value.toLocaleString("fr-FR") : "—"} <small>{unit}</small>
         </span>
       </div>
       <input
@@ -314,7 +314,7 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
             </div>
             <Slider
               id="reg-length"
-              label="Longueur"
+              label={garment === "dress" ? "Longueur depuis l’épaule" : "Longueur"}
               value={p.settings.length}
               min={limits.length[0]}
               max={limits.length[1]}
@@ -347,6 +347,7 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
               label={
                 garment === "trousers"
                   ? "Évasement par jambe"
+                  : garment === "dress" ? "Évasement au tour du bas"
                   : "Évasement du bas"
               }
               value={p.settings.flare}
@@ -354,6 +355,17 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
               max={limits.flare[1]}
               onChange={(v) => set("flare", v)}
             />
+            {p.patternId === "gathered-dress" && (
+              <>
+                <Slider
+                  id="reg-gathers" label="Ampleur des fronces"
+                  value={p.settings.gatherRatio ?? 1.65} unit="×"
+                  min={1.2} max={2.5} step={0.05}
+                  onChange={(v) => set("gatherRatio", v)}
+                />
+                <p className="cutting-note">À 1,5 ×, on fronce 15 cm de jupe sur 10 cm de corsage.</p>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -364,17 +376,22 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
               label="Marge"
               value={p.settings.allowance}
               onChange={(v) => set("allowance", v)}
-              min={0.5}
-              max={3}
+              min={garment === "dress" ? 0.3 : 0.5}
+              max={garment === "dress" ? 4 : 3}
             />
             <NumberField
               label="Ourlet"
               value={p.settings.hem}
               onChange={(v) => set("hem", v)}
-              min={1}
+              min={garment === "dress" ? 0.5 : 1}
               max={10}
             />
           </>
+        )}
+        {garment === "dress" && tab === "finitions" && (
+          <p className="cutting-note">
+            Encolure et emmanchures au biais. Fermeture invisible au milieu du dos{draft?.style?.zipLength ? " · " + fmt(draft.style.zipLength) + " cm" : ""}.
+          </p>
         )}
         {!tailoredTop(garment) && <>
         <div className="section-heading ruled">
@@ -385,7 +402,7 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
           {options.map(([k, l]) => (
             <Toggle
               key={k}
-              label={k === "pocket" && styledTrouser(p.patternId) ? "Poches du modèle" : l}
+              label={k === "pocket" && styledTrouser(p.patternId) ? "Poches du modèle" : k === "pocket" && garment === "dress" ? "Poches plaquées devant" : l}
               value={p.settings[k]}
               onChange={(v) => set(k, v)}
             />
@@ -393,7 +410,7 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
         </div>
         </>}
         <PocketEditor p={p} draft={draft} edit={edit} open={onPockets} />
-        {!tailoredTop(garment) && <>
+        {!tailoredTop(garment) && garment !== "dress" && <>
         <div className="section-heading ruled">
           <h3>Fermetures</h3>
         </div>

@@ -29,7 +29,8 @@ function columnsFor(outline) {
   });
 }
 
-export function sewnPatch(parent, outline, place, pal, denim = false) {
+export function sewnPatch(parent, outline, place, palette, denim = false) {
+  const pal = palette.zones?.pockets ?? palette;
   if (!outline?.length) return;
   const columns = columnsFor(outline);
   const left = columns[0][0],

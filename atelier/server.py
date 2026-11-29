@@ -180,19 +180,19 @@ def draft(data: dict):
 
 def render_pattern_pdf(project, db=None):
     settings = project["settings"]
-    fabric = settings.get("fabric") or {}
-    if settings.get("printFabric") is not True or fabric.get("kind") != "photo":
+    if settings.get("printFabric") is not True:
         return export_pdf(project)
-    query = "SELECT jpeg FROM fabric_samples WHERE id=?"
-    key = (fabric["sampleId"],)
+    fabrics = [settings.get("fabric") or {}, *settings.get("fabricZones", {}).values()]
+    ids = sorted({f["sampleId"] for f in fabrics if f.get("kind") == "photo"})
+    if not ids:
+        return export_pdf(project)
+    query = f"SELECT id, jpeg FROM fabric_samples WHERE id IN ({','.join('?' for _ in ids)})"
     if db is None:
         with database() as connection:
-            row = connection.execute(query, key).fetchone()
+            rows = connection.execute(query, ids).fetchall()
     else:
-        row = db.execute(query, key).fetchone()
-    if not row:
-        raise ValueError("La photo du tissu est introuvable pour l’impression du patron.")
-    return export_pdf(project, jpeg=row["jpeg"])
+        rows = db.execute(query, ids).fetchall()
+    return export_pdf(project, jpeg={row["id"]: row["jpeg"] for row in rows})
 
 
 @app.post("/api/export")

@@ -504,6 +504,12 @@ h1 {
   color: #443b2f;
   font-weight: 600;
 }
+.cutting-note {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
 .slider-field {
   margin-bottom: 17px;
 }

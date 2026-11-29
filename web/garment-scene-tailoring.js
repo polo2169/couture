@@ -285,6 +285,7 @@ export function finishTailoring(
       (u) => front(edgeX(opening * u), opening * u, side, 0.13),
       vest ? pal.thread : pal.seam,
     );
+    const pocketPal = pal.zones?.pockets ?? pal;
     const [inner, outer] = style.waistPocket ?? [
       [d.chest * 0.062, waistY + (vest ? 0.2 : 3.7)],
       [d.chest * 0.2, waistY + (vest ? -1.5 : 3.2)],
@@ -311,12 +312,12 @@ export function finishTailoring(
       mesh(
         parent,
         surfaceMesh((u, v) => pocket(u, v), 18, 8),
-        pal.pocket,
+        pocketPal.pocket,
       );
-      stitched(parent, (u) => pocket(u, 0, 0.12), pal.seam, 0.11);
-      stitched(parent, (u) => pocket(u, 1, 0.09), pal.seam, 0.075);
+      stitched(parent, (u) => pocket(u, 0, 0.12), pocketPal.seam, 0.11);
+      stitched(parent, (u) => pocket(u, 1, 0.09), pocketPal.seam, 0.075);
       for (const u of [0, 1])
-        stitched(parent, (v) => pocket(u, v, 0.09), pal.seam, 0.066, 7);
+        stitched(parent, (v) => pocket(u, v, 0.09), pocketPal.seam, 0.066, 7);
     }
     const dartX = d.chest * (vest ? 0.077 : 0.068);
     stitched(
@@ -401,6 +402,7 @@ export function finishTailoring(
       );
       stitched(parent, (u) => lapelAt(u, 0), pal.seam, 0.096);
       stitched(parent, (v) => lapelAt(1, v), pal.thread, 0.065);
+      const collarPal = pal.zones?.collar ?? pal;
       // Each end of the turned-down collar meets its lapel at the gorge.
       const collar = (u, v) => {
         const a = lerp(side * halfPi, side * Math.PI, u);
@@ -425,8 +427,8 @@ export function finishTailoring(
           .lerp(outer, v)
           .add(point(0, Math.sin(v * Math.PI) * 0.35, 0));
       };
-      mesh(parent, surfaceMesh(collar, 32, 6), pal.lapel);
-      stitched(parent, (u) => collar(u, 1), pal.seam, 0.095);
+      mesh(parent, surfaceMesh(collar, 32, 6), collarPal.lapel);
+      stitched(parent, (u) => collar(u, 1), collarPal.seam, 0.095);
       const collarTip = (u, v) => {
         const x = lerp(roll[0], collarEnd[0], v);
         const y = lerp(roll[1], collarEnd[1], v);
@@ -438,9 +440,9 @@ export function finishTailoring(
           .lerp(atNeck, u * (1 - u))
           .lerp(atGorge, u);
       };
-      mesh(parent, surfaceMesh(collarTip, 24, 9), pal.lapel);
-      stitched(parent, (v) => collarTip(1, v), pal.seam, 0.09, 18);
-      stitched(parent, (u) => collarTip(u, 1), pal.seam, 0.09, 24);
+      mesh(parent, surfaceMesh(collarTip, 24, 9), collarPal.lapel);
+      stitched(parent, (v) => collarTip(1, v), collarPal.seam, 0.09, 18);
+      stitched(parent, (u) => collarTip(u, 1), collarPal.seam, 0.09, 24);
       if (side === 1 && (style.chestPocket || d.s.pocket !== false)) {
         const [a, b] = style.chestPocket ?? [
           [d.chest * 0.071, armhole * 0.99],
@@ -454,8 +456,8 @@ export function finishTailoring(
             side,
             0.18 + Math.sin(v * Math.PI) * 0.12,
           );
-        mesh(parent, surfaceMesh(welt, 16, 5), pal.pocket);
-        stitched(parent, (u) => welt(u, 1), pal.seam, 0.115);
+        mesh(parent, surfaceMesh(welt, 16, 5), pocketPal.pocket);
+        stitched(parent, (u) => welt(u, 1), pocketPal.seam, 0.115);
       }
     }
   }

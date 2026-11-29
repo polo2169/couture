@@ -198,7 +198,7 @@ export function PocketDialog({ p, draft, edit, close }) {
   const origin =
     (result.target === "back" ? "Milieu dos" : "Milieu devant") +
     " · " +
-    (["shirt", "jacket"].includes(p.garment)
+    (["shirt", "jacket"].includes(p.garment) || (p.garment === "dress" && result.target === "front")
       ? "depuis la jonction cou–épaule"
       : "depuis la couture de taille");
   function change(changeSet) {

@@ -4,7 +4,6 @@ import binascii
 import hashlib
 import io
 import json
-import math
 import re
 from datetime import datetime, timezone
 
@@ -34,16 +33,25 @@ def fabric_label(project):
 
 
 def validate_fabric(settings, database):
+    from .fabric_zones import ZONES
+
     if not isinstance(settings.get("printFabric", False), bool):
         raise HTTPException(422, "Le choix d’impression du tissu doit être activé ou désactivé.")
-    if "fabric" not in settings:
-        return
-    spec = settings["fabric"]
+    zones = settings.get("fabricZones", {})
+    if not isinstance(zones, dict) or zones.keys() - ZONES.keys():
+        raise HTTPException(422, "Vérifie les groupes de pièces associés aux tissus.")
+    for spec in ([settings["fabric"]] if "fabric" in settings else []) + list(zones.values()):
+        _validate_spec(spec, database)
+
+
+def _validate_spec(spec, database):
     if not isinstance(spec, dict) or spec.get("kind") not in (*KINDS, "photo"):
         raise HTTPException(422, "Choisis un tissu du nuancier.")
+    if "color" in spec and (not isinstance(spec["color"], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", spec["color"])):
+        raise HTTPException(422, "Choisis une couleur de tissu valide.")
     for key, low, high in (("widthCm", 0.5, 80), ("angle", -180, 180)):
         n = spec.get(key, 10 if key == "widthCm" else 0)
-        if isinstance(n, bool) or not isinstance(n, (float, int)) or not math.isfinite(n) or not low <= n <= high:
+        if isinstance(n, bool) or not isinstance(n, (float, int)) or not low <= n <= high:
             raise HTTPException(422, "Vérifie la largeur et le sens du motif.")
     if spec["kind"] == "photo":
         identity = spec.get("sampleId")

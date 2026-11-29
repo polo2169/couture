@@ -13,7 +13,7 @@ from reportlab.platypus import Paragraph
 from reportlab.pdfgen import canvas
 
 from .guide import sewing_guide
-from .pdf_fabric import paint_fabric, prepare_fabric
+from .pdf_fabric import paint_fabric, piece_textiles
 from .pattern import pattern
 
 INK = HexColor("#1B2926")
@@ -118,6 +118,8 @@ def _overview(c, r, project):
         ("Longueur de tissu à prévoir", f"{layout['purchaseCm']:g} cm"),
     ]
     pleats = r.get("pleats")
+    if r.get("patternId") == "gathered-dress":
+        dimensions.append(("Tour de jupe avant fronces", f"{r['style']['skirtTopCircumference']:g} cm"))
     if pleats:
         intake = f"{pleats['intakePerPleatCm']:.2f}".rstrip("0").rstrip(".").replace(".", ",")
         dimensions.append(("Plis couchés sur le devant", f"{pleats['count']} plis de {intake} cm de réserve chacun"))
@@ -127,7 +129,10 @@ def _overview(c, r, project):
         y -= 18
     y -= 14
     _label(c, 40, y, "Plan de coupe · Tissu principal" if r.get("materialLayouts") else "Plan de coupe", 16, True)
-    _layout_page(c, r, layout, y - 18)
+    y -= 18
+    if layout.get("fabricLabel"):
+        y = _wrapped(c, 40, y, layout["fabricLabel"], PAGE_W - 80)
+    _layout_page(c, r, layout, y)
 
 
 def _layout_page(c, r, layout, y, material="fabric"):
@@ -178,6 +183,7 @@ def _calibration(c, r):
         "Le rectangle fin délimite la zone imprimée. Pour joindre deux feuilles, recouper une marge blanche sur le trait du cadre. Superposer de 1 cm les zones hachurées jusqu’à faire coïncider les croix et les tracés.",
         "Le contour continu définit la coupe. Les tirets du contour intérieur indiquent la couture ou le bord de finition. La flèche DF indique le droit-fil.",
         *(["Sur le devant, reporter les trois lignes du pli sur les deux moitiés du tissu. A marque l’arête, B le fond et C la ligne de placement. La flèche transversale indique le sens du pli."] if r.get("pleats") else []),
+        *(["Reporter les crans de répartition sur le haut de la jupe et le bas du corsage. Froncer les zones indiquées avant de piquer la taille."] if r.get("patternId") == "gathered-dress" else []),
         (f"Marge de couture courante {r['allowance']:g} cm. Suivre les lignes de finition propres à chaque pièce. " if r.get("sourceDesign") else
          f"Marge de couture courante {r['allowance']:g} cm et ourlet {r['hem']:g} cm. ")
         + "Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe.",
@@ -245,11 +251,13 @@ def _guide_pages(c, project, r, tiles):
     y = section(y, "Préparer le tissu")
     y = _put(c, _paragraph(guide["preparation"], width), margin, y) - 11
     layout = r["layout"]
-    supplies = "  ·  ".join(guide["supplies"])
+    listed_cloths = {"Tissu principal · " + layout["fabricLabel"]} if layout.get("fabricLabel") else set()
+    listed_cloths.update(item["name"] for item in r.get("materialLayouts", []) if item["material"].startswith("cloth-"))
+    supplies = "  ·  ".join(item for item in guide["supplies"] if item not in listed_cloths)
     y = section(y, "Tissu et fournitures")
     fabric = f"Laize utile {layout['widthCm']:g} cm · longueur à prévoir {layout['purchaseCm']:g} cm"
     if r.get("materialLayouts"):
-        fabric = f"Tissu principal · {fabric}"
+        fabric = f"{layout.get('fabricLabel', 'Tissu principal')} · {fabric}"
     y = _put(c, _paragraph(fabric.replace(".", ","), width, 10, True), margin, y) - 5
     for item in r.get("materialLayouts", []):
         other = item["layout"]
@@ -431,11 +439,16 @@ def _registration(c, left, top, row, col, spec):
 
 def _sheets(c, r, p, spec, number, textile=None):
     left, top = (PAGE_W - TILE_W * cm) / 2, PAGE_H - 2.03 * cm
+    cloth_label = next((plan["fabricLabel"]
+                        for plan in [r["layout"], *(item["layout"] for item in r.get("materialLayouts", []))]
+                        if plan.get("fabricLabel") and any(cut["pieceId"] == p["id"] for cut in plan["placements"])), None)
     for row in range(spec["rows"]):
         for col in range(spec["cols"]):
             label = f"{chr(65 + row)}{col + 1}"
             _label(c, left, PAGE_H - 27, f"{number:02d}  {p['name']}", 13, True)
             _label(c, left, PAGE_H - 41, p["cutInstruction"], 9, color=MUTED)
+            if cloth_label:
+                _label(c, left, PAGE_H - 52, cloth_label, 8, True, MUTED)
             c.setFillColor(INK)
             c.setFont("Helvetica-Bold", 13)
             c.drawRightString(PAGE_W - left, PAGE_H - 27, label)
@@ -483,9 +496,9 @@ def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
     tiles = [_tiling(p) for p in r["pieces"]]
     _guide_pages(c, project, r, tiles)
     if with_pattern:
-        textile = prepare_fabric(c, project, jpeg)
+        textiles = piece_textiles(c, project, r["pieces"], jpeg)
         for i, (p, spec) in enumerate(zip(r["pieces"], tiles), start=1):
-            _sheets(c, r, p, spec, i, textile)
+            _sheets(c, r, p, spec, i, textiles.get(p["id"]))
     c.save()
     return file.getvalue()
 

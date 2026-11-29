@@ -23,6 +23,7 @@ import { createScene } from "./scene";
 import { PleatGuides, pleatCm } from "./pleat-guides";
 import { PlacementEditor } from "./placement";
 import { selectedFabric, tileUrl } from "./fabrics";
+import { drapeGeometryKey, fabricProject, zoneForPiece } from "./fabric-zones";
 
 const coords = (points) => points.map(([x, y]) => x + "," + y).join(" ");
 function bounds(points) {
@@ -39,8 +40,8 @@ export function PatternBoard({ draft, project }) {
   const [selected, setSelected] = useState(null);
   const [showFabric, setShowFabric] = useState(true);
   const swatchId = "fabric-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const textile = project?.settings?.fabric && selectedFabric(project);
-  const url = textile && tileUrl(project);
+  const overrides = project?.settings?.fabricZones || {};
+  const withFabric = !!project?.settings?.fabric || Object.keys(overrides).length > 0;
   const [compare, setCompare] = useState(false);
   const [reference, setReference] = useState(null);
   const hasPleats = !!draft?.pleats;
@@ -63,6 +64,10 @@ export function PatternBoard({ draft, project }) {
     return () => controller.abort();
   }, [compare, hasPleats, project]);
   if (!draft) return null;
+  const assignedZone = (id) => {
+    const zone = zoneForPiece(project, id);
+    return overrides[zone] ? zone : "main";
+  };
   const boxes = draft.pieces.map((piece) => ({
     piece,
     box: bounds(piece.points),
@@ -116,13 +121,19 @@ export function PatternBoard({ draft, project }) {
         viewBox={viewport.join(" ")}
         aria-label="Pièces du patron à plat"
       >
-        {textile && showFabric && <defs>
-          <pattern id={swatchId} patternUnits="userSpaceOnUse" width={textile.widthCm} height={textile.widthCm}
-            patternTransform={"rotate(" + textile.angle + ")"}>
-            <rect width={textile.widthCm} height={textile.widthCm} fill="#fff" />
-            {url ? <image href={url} width={textile.widthCm} height={textile.widthCm} opacity=".47" />
-                 : <rect width={textile.widthCm} height={textile.widthCm} fill={project.settings.color} opacity=".4" />}
-          </pattern>
+        {withFabric && showFabric && <defs>
+          {["main", ...Object.keys(overrides)].map((zone) => {
+            const source = fabricProject(project, zone);
+            const f = selectedFabric(source), url = tileUrl(source);
+            return (
+              <pattern key={zone} id={swatchId + "-" + zone} patternUnits="userSpaceOnUse"
+                width={f.widthCm} height={f.widthCm} patternTransform={"rotate(" + f.angle + ")"}>
+                <rect width={f.widthCm} height={f.widthCm} fill="#fff" />
+                {url ? <image href={url} width={f.widthCm} height={f.widthCm} opacity=".47" />
+                     : <rect width={f.widthCm} height={f.widthCm} fill={source.settings.color} opacity=".4" />}
+              </pattern>
+            );
+          })}
         </defs>}
         {(chosen ? [chosen] : parts).map(({ piece, origin, box }) => {
           const mainCloth = (!piece.material || piece.material === "fabric") &&
@@ -150,7 +161,7 @@ export function PatternBoard({ draft, project }) {
             >
               <polygon
                 points={coords(piece.points)}
-                fill={textile && showFabric && mainCloth ? "url(#" + swatchId + ")" : "#ead9c3"}
+                fill={withFabric && showFabric && mainCloth ? "url(#" + swatchId + "-" + assignedZone(piece.id) + ")" : "#ead9c3"}
                 stroke="#7d5c50"
                 strokeWidth=".30"
               />
@@ -199,8 +210,8 @@ export function PatternBoard({ draft, project }) {
                       <polyline
                         points={coords(m.points)}
                         fill="none"
-                        stroke={fastening ? "#34695f" : "#976a54"}
-                        strokeWidth={fastening ? ".35" : ".22"}
+                        stroke={fastening ? "#34695f" : m.type === "gather" ? "#68527d" : "#976a54"}
+                        strokeWidth={fastening || m.type === "gather" ? ".35" : ".22"}
                       />
                     )}
                   </g>
@@ -221,7 +232,7 @@ export function PatternBoard({ draft, project }) {
           );
         })}
       </svg>
-      {textile && <label className="fabric-plan-toggle">
+      {withFabric && <label className="fabric-plan-toggle">
         <input type="checkbox" checked={showFabric} onChange={e => setShowFabric(e.target.checked)} />
         Voir le tissu sur les pièces
       </label>}
@@ -283,6 +294,12 @@ export function PatternBoard({ draft, project }) {
         <span>
           <i className="dashed" /> Ligne de couture
         </span>
+        {draft.patternId === "gathered-dress" && (
+          <span title="Longueurs mesurées sur la ligne de couture, sur tout le tour de taille">
+            <i style={{ borderColor: "#68527d", borderWidth: 2 }} />
+            Froncer {fmt(draft.style.skirtTopCircumference)} cm de jupe sur {fmt(draft.finishedWaist)} cm de corsage
+          </span>
+        )}
         {draft.fasteners &&
           (draft.fasteners.buttons || draft.fasteners.zip) && (
             <span>
@@ -324,6 +341,7 @@ export function Workbench({
     [sim, setSim] = useState({ state: "idle" }),
     [simMessage, setSimMessage] = useState("");
   const model = view === "3d";
+  const geometry = drapeGeometryKey(p);
   live.current = p;
   cb.current = {
     onSelect,
@@ -381,11 +399,13 @@ export function Workbench({
   }, []);
   useEffect(() => {
     scene.current?.update(p);
+  }, [p]);
+  useEffect(() => {
     scene.current?.setDrape?.(null);
     currentSim.current++;
     setSim({ state: "idle" });
     setSimMessage("");
-  }, [p]);
+  }, [geometry]);
   useEffect(() => {
     if (picking) {
       const pose = picking.position;
@@ -400,7 +420,7 @@ export function Workbench({
     } else scene.current?.setMode(tailoredTop(garmentOf(p)) ? "orbit" : mode);
   }, [mode, trace?.panel, picking, p.garment]);
   useEffect(() => {
-    scene.current?.setPattern?.(draft);
+    if (draft) scene.current?.setPattern?.(draft);
   }, [draft]);
   useEffect(() => {
     const leave = (e) => {

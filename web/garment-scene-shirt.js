@@ -262,7 +262,8 @@ export function shirtSurface(parent, d, pal, draft) {
           }
         }
       g.setAttribute("uv1", physical);
-      panels.push(mesh(parent, g, sewnYoke ? pal.belt : pal.fabric));
+      const cloth = d.garment === "shirt" ? pal.zones?.[rear ? "back" : "front"] ?? pal : pal;
+      panels.push(mesh(parent, g, sewnYoke ? cloth.belt : cloth.fabric));
     }
   }
   for (const h of cut ? [0.08] : [0.08, cm(s.hem, styled ? 1.3 : 2)]) {
@@ -411,19 +412,20 @@ export function shirtSurface(parent, d, pal, draft) {
       const capEase = 1 - Math.abs(1 - blend) ** 1.85;
       return root.lerp(end, capEase).setY(y);
     };
+    const sleevePal = pal.zones?.sleeves ?? pal;
     const bodyEnd = cuffHeight ? cuffStart : 1;
     mesh(
       parent,
       surfaceMesh((u, v) => arm(side * u * TAU, (1 - v) * bodyEnd), 52, 38),
-      pal.fabric,
+      sleevePal.fabric,
     );
-    ring(parent, (b) => capRoot(b), pal.seam, 0.083);
+    ring(parent, (b) => capRoot(b), sleevePal.seam, 0.083);
     const under = -halfPi;
     tube(
       parent,
       sample(32, (v) => arm(under, lerp(0.02, bodyEnd, v), 0.07)),
       0.066,
-      pal.seam,
+      sleevePal.seam,
     );
     if (cuffHeight) {
       mesh(
@@ -433,15 +435,15 @@ export function shirtSurface(parent, d, pal, draft) {
           48,
           4,
         ),
-        pal.belt,
+        sleevePal.belt,
       );
       for (const t of [cuffStart + 0.001, 1 - 0.001])
-        ring(parent, (b) => arm(b, t, 0.16), pal.seam, 0.067);
+        ring(parent, (b) => arm(b, t, 0.16), sleevePal.seam, 0.067);
       for (const t of [
         cuffStart + 0.35 / sleeveLength,
         1 - 0.35 / sleeveLength,
       ])
-        ring(parent, (b) => arm(b, t, 0.15), pal.thread, 0.049);
+        ring(parent, (b) => arm(b, t, 0.15), sleevePal.thread, 0.049);
       // The sleeve opening sits towards the back, at the wrist edge.
       const vent = 2.58;
       tube(
@@ -454,23 +456,23 @@ export function shirtSurface(parent, d, pal, draft) {
           ),
         ),
         0.078,
-        pal.seam,
+        sleevePal.seam,
       );
       const hardware = mesh(
         parent,
         new SphereGeometry(0.48, 12, 8),
-        pal.button,
+        sleevePal.button,
       );
       hardware.position.copy(arm(vent - 0.19, (cuffStart + 1) * 0.5, 0.26));
     } else {
-      ring(parent, (b) => arm(b, 0.997, 0.05), pal.seam);
+      ring(parent, (b) => arm(b, 0.997, 0.05), sleevePal.seam);
       ring(
         parent,
         (b) => arm(b, 1 - cm(s.hem, 2) / sleeveLength, 0.055),
-        pal.thread,
+        sleevePal.thread,
       );
     }
-    if (cut) jacketSleeve(parent, pal, arm, sleeveLength, style);
+    if (cut) jacketSleeve(parent, sleevePal, arm, sleeveLength, style);
   }
   const fabric = {
     at,
@@ -487,6 +489,7 @@ export function shirtSurface(parent, d, pal, draft) {
     finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket);
     return { ...fabric, tailored: true };
   }
+  const collarPal = pal.zones?.collar ?? pal;
   const collarType = style.collar ?? (blouse ? "band" : "point");
   const gap = 0.06;
   const stand = (a, h) => {
@@ -501,13 +504,13 @@ export function shirtSurface(parent, d, pal, draft) {
   mesh(
     parent,
     surfaceMesh((u, v) => stand(lerp(gap, TAU - gap, u), v), 86, 4),
-    pal.belt,
+    collarPal.belt,
   );
   tube(
     parent,
     sample(86, (u) => stand(lerp(gap, TAU - gap, u), 0.96)),
     0.068,
-    pal.thread,
+    collarPal.thread,
     90,
   );
   for (const a of [gap, TAU - gap])
@@ -515,7 +518,7 @@ export function shirtSurface(parent, d, pal, draft) {
       parent,
       sample(4, (u) => stand(a, u)),
       0.069,
-      pal.seam,
+      collarPal.seam,
       5,
     );
   if (collarType === "point") {
@@ -549,13 +552,13 @@ export function shirtSurface(parent, d, pal, draft) {
     mesh(
       parent,
       surfaceMesh((u, v) => collar(u, 1 - v), 80, 8),
-      pal.pocket,
+      collarPal.pocket,
     );
     tube(
       parent,
       sample(90, (u) => collar(u, 1)),
       0.069,
-      pal.seam,
+      collarPal.seam,
       92,
     );
     for (const u of [0, 1])
@@ -563,7 +566,7 @@ export function shirtSurface(parent, d, pal, draft) {
         parent,
         sample(7, (v) => collar(u, v)),
         0.074,
-        pal.seam,
+        collarPal.seam,
         9,
       );
   }

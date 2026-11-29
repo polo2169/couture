@@ -289,7 +289,7 @@ def pattern(project: dict) -> dict:
     if not isinstance(project, dict):
         raise ValueError("Le projet doit être un objet.")
     garment = project.get("garment", "skirt")
-    if garment in ("shirt", "trousers", "waistcoat", "jacket"):
+    if garment in ("shirt", "trousers", "waistcoat", "jacket", "dress"):
         from .garments import garment_pattern
         return garment_pattern(project)
     from .garments import selected_garment
@@ -462,10 +462,9 @@ def pattern(project: dict) -> dict:
             marks = [_mark("fold", "Pli", (3.5, 0), (3.5, zip_depth + 2))] if fid == "fly-shield" else []
             pieces.append(rectangle(fid, label, width, zip_depth + 2, marks=marks))
 
-    layout = _place(pieces, fabric, options["fabricFold"])
-    _adjust_placement(layout, raw.get("placement"))
+    from .fabric_zones import shell_layouts
     reserve = _number(raw, "reserve", 0, 0, 100, "La réserve d’achat")
-    layout.update({"reserveCm": reserve, "purchaseCm": math.ceil(layout["lengthCm"] + reserve - 1e-8)})
+    layout, other_cloths = shell_layouts(project, pieces, fabric, options["fabricFold"], reserve)
     supplies = ["Toile de coton peu extensible", *fastening_supplies]
     if not configured:
         supplies.append(f"Fermeture à glissière à ajuster à {zip_depth:g} cm")
@@ -523,6 +522,7 @@ def pattern(project: dict) -> dict:
     rev_data = json.dumps(inputs, sort_keys=True, allow_nan=False, ensure_ascii=False).encode()
     revision = hashlib.sha256(rev_data).hexdigest()[:8].upper()
     return {**({"patchPocket": patch} if patch else {}),
+            **({"materialLayouts": other_cloths} if other_cloths else {}),
             **({"fasteners": fasteners} if configured else {}), "garment": "skirt",
             "pieces": pieces, "panels": panels, "layout": layout, "unit": "cm", "revision": revision,
             "finishedWaist": waist, "finishedHip": hip, "hemCircumference": hem_circ,

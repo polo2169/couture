@@ -21,7 +21,9 @@ def page_labels(export, project):
 class GuidePdfTests(unittest.TestCase):
     def test_both_formats_include_the_same_cutting_list_and_assembly_steps(self):
         for project in ({"garment": "shirt", "patternId": "overshirt", "settings": {"pocket": True}},
-                        {"garment": "skirt", "settings": {"pleats": True}}):
+                        {"garment": "skirt", "settings": {"pleats": True}},
+                        {"garment": "dress", "patternId": "a-line-dress"},
+                        {"garment": "dress", "patternId": "gathered-dress", "settings": {"pocket": True}}):
             with self.subTest(project=project):
                 guide = page_labels(export_guide_pdf, project)
                 dossier = page_labels(export_pdf, project)

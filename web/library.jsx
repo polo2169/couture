@@ -13,7 +13,7 @@ import { api } from "./project";
 import { GARMENTS, garmentOf } from "./catalog";
 import { GarmentArt } from "./garment-art";
 import { modelOf } from "./models";
-import { packSample, unpackSample } from "./fabrics";
+import { packSamples, unpackSamples } from "./fabrics";
 import "./library.css";
 
 const BACKUP_TYPE = "lisiere.projet";
@@ -84,7 +84,7 @@ function readProject(data) {
           !PROFILES.includes(key) ||
           !Number.isFinite(value) ||
           value < 15 ||
-          value > 155,
+          value > (garmentOf(project) === "dress" ? 170 : 155),
       ))
   ) {
     throw new Error(
@@ -105,7 +105,7 @@ async function saveFile(project) {
     format: BACKUP_TYPE,
     version: 1,
     exportedAt: new Date().toISOString(),
-    fabricSample: await packSample(project),
+    ...(await packSamples(project)),
     project,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -169,7 +169,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
   async function importFile(file) {
     if (!file) return;
     await action(async () => {
-      if (file.size > 1024 * 1024) throw new Error("Ce fichier dépasse 1 Mo.");
+      if (file.size > 2 * 1024 * 1024) throw new Error("Ce fichier dépasse 2 Mo.");
       let data;
       try {
         data = JSON.parse(await file.text());
@@ -178,7 +178,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
           "Le fichier sélectionné ne contient pas un document JSON lisible.",
         );
       }
-      const project = await unpackSample(readProject(data), data.fabricSample);
+      const project = await unpackSamples(readProject(data), data);
       const row = await ws.importProject(project);
       setNotice("Projet importé sous le nom « " + project.name + " ».");
       if (row && onOpen) await onOpen(row);

@@ -37,6 +37,27 @@ class FabricPrintTests(unittest.TestCase):
         project["settings"]["fabric"] = {"kind": "wool"}
         self.assertNotIn(b"/Subtype /Image", export_pdf(project))
 
+    def test_zoned_prints_assign_distinct_colours_only_to_the_corresponding_pieces(self):
+        project = {"garment": "dress", "patternId": "gathered-dress", "settings": {
+            "fabric": {"kind": "canvas"}, "pocket": True, "printFabric": True, "fabricZones": {
+                "bodice": {"kind": "gingham", "color": "#e2888d", "widthCm": 5},
+                "skirt": {"kind": "gingham", "color": "#172f87", "widthCm": 5},
+            }}}
+        with patch("atelier.pdf_export.canvas.Canvas", lambda *a, **kw: Canvas(*a, **{**kw, "pageCompression": 0})):
+            pdf = export_pdf(project)
+        self.assertEqual(pdf.count(b"/Subtype /Image"), 2)
+        pages = [p for p in page_streams(pdf) if b"Taille r" in p]
+        body = [p for p in pages if b"Corsage" in p]
+        skirt = [p for p in pages if b"Jupe fronc" in p]
+        pockets = [p for p in pages if b"Poche plaqu" in p]
+        self.assertTrue(body and skirt and pockets)
+        forms = [b"/FormXob.LisiereFabricRepeat Do", b"/FormXob.LisiereFabricRepeat2 Do"]
+        self.assertTrue(all(forms[0] in p and forms[1] not in p for p in body))
+        self.assertTrue(all(forms[1] in p and forms[0] not in p for p in skirt))
+        self.assertTrue(all(b"/FormXob.LisiereFabricRepeat" not in p for p in pockets))
+        project["settings"]["printFabric"] = False
+        self.assertNotIn(b"/Subtype /Image", export_pdf(project))
+
     def test_photo_required_only_for_the_illustrated_dossier(self):
         p = {"garment": "skirt", "settings": {"fabric": {"kind": "photo", "name": "Lin à motifs", "angle": -72,
              "widthCm": 7.3}, "printFabric": True}}

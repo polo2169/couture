@@ -63,6 +63,44 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
 
+    async def test_two_photographs_on_a_dress_remain_in_the_frozen_dossier(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+
+        samples = {}
+        for zone, color, name in (("bodice", "teal", "Coton canard"), ("skirt", "orange", "Coton abricot")):
+            stream = BytesIO()
+            Image.new("RGB", (64, 64), color).save(stream, "JPEG")
+            payload = {"name": name, "image": "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode()}
+            status, created, _ = await request("POST", "/api/fabrics", payload)
+            self.assertEqual(status, 201)
+            samples[zone] = {"kind": "photo", "sampleId": json.loads(created)["id"], "widthCm": 9, "angle": 24}
+        project = {"name": "Robe bicolore", "profile": "femme", "garment": "dress", "patternId": "gathered-dress",
+                   "measures": {}, "settings": {"fabricZones": samples, "printFabric": True}}
+        for invalid in ({"unknown": {"kind": "denim"}}, None, {"skirt": {"kind": "unknown"}},
+                        {"front": {"kind": "gingham", "widthCm": 10**400}},
+                        {"bodice": {"kind": "gingham", "color": []}}, {"pockets": {"kind": "photo", "sampleId": "0"*64}}):
+            settings = {**project["settings"], "fabricZones": invalid}
+            self.assertEqual((await request("POST", "/api/projects", {**project, "settings": settings}))[0], 422)
+        status, created, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status, 201)
+        saved = json.loads(created)
+        stored = saved["project"]["settings"]["fabricZones"]
+        self.assertEqual([stored[z]["name"] for z in samples], ["Coton canard", "Coton abricot"])
+        path = "/api/projects/" + saved["id"]
+        status, body, _ = await request("POST", path + "/export", {"revision": saved["revision"]})
+        self.assertEqual(status, 200)
+        url = json.loads(body)["url"]
+        original = (await request("GET", url))[1]
+        self.assertEqual(original.count(b"/Subtype /Image"), 2)
+        project["settings"]["fabricZones"].pop("skirt")
+        status, body, _ = await request("PUT", path, {"project": project, "revision": saved["revision"]})
+        self.assertEqual(status, 200)
+        preview = (await request("POST", "/api/export", project))[1]
+        self.assertEqual(preview.count(b"/Subtype /Image"), 1)
+        self.assertEqual((await request("GET", url))[1], original)
+
     async def test_fabric_sample_survives_project_save_and_deduplicates(self):
         import base64
         from io import BytesIO
@@ -126,7 +164,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((await request("GET", "/api/projects", host=host, forwarded_proto=proto))[0], 200)
 
     async def test_new_garments_do_not_queue_a_skirt_simulation(self):
-        for garment in ("shirt", "trousers"):
+        for garment in ("shirt", "trousers", "dress"):
             project = {**server.DEFAULT, "garment":garment, "settings":{"fabricWidth":140}}
             for path in ("/api/drape", "/api/drape/status"):
                 status, body, _ = await request("POST", path, project)
@@ -194,6 +232,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         path = "/api/projects/" + row["id"]
         for garment, model in [("skirt","overshirt"), ("shirt","wide-trousers"),
                                ("trousers","band-blouse"), ("shirt","inconnu"),
+                               ("trousers","a-line-dress"), ("dress","dress-trousers"),
                                ("skirt",""), ("shirt",None), ("trousers",{}), ("shirt",False)]:
             with self.subTest(garment=garment, model=model):
                 invalid = {**row["project"], "garment":garment, "patternId":model}

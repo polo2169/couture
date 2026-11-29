@@ -34,8 +34,8 @@ export function makeProject(
     }),
     settings: {
       length: defaultLength(garment, profile, measures, patternId),
-      ...modelFit(patternId, garment, profile),
       flare: garment === "skirt" ? 4 : 0,
+      ...modelFit(patternId, garment, profile),
       allowance: 1,
       fabricWidth: 140,
       fabricFold: true,
@@ -43,6 +43,10 @@ export function makeProject(
       color:
         model?.color ||
         { skirt: "#A65F48", shirt: "#84856A", trousers: "#536676" }[garment],
+      ...(patternId === "gathered-dress" && {
+        fabric: { kind: "canvas" },
+        fabricZones: { skirt: { kind: "gingham", widthCm: 4, angle: 0, color: "#98606A" } },
+      }),
       pocket: tailoredPants || garment === "waistcoat" || garment === "jacket",
       pleats: false,
       loops: tailoredPants && patternId !== "dress-trousers",

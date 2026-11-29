@@ -11,7 +11,7 @@ import { NumberField, Toggle, IconButton } from "./panels";
 import { api, fmt } from "./project";
 import { GARMENTS, tailoredTop, upperBody } from "./catalog";
 import { MODELS, modelOf } from "./models";
-import { motif, selectedFabric } from "./fabrics";
+import { motif } from "./fabrics";
 import { GarmentArt } from "./garment-art";
 
 export function Dialog({ title, close, children, wide = false }) {
@@ -93,13 +93,21 @@ export function Guide({ close, garment, patternId }) {
                 </dd>
               </>
             )}
-            {garment !== "waistcoat" && <>
+            {["shirt", "jacket"].includes(garment) && <>
             <dt>Longueur de bras</dt>
             <dd>
               Coude légèrement plié, mesure de la pointe de l’épaule au poignet
               en passant par le coude.
             </dd>
             </>}
+          </>
+        )}
+        {garment === "dress" && (
+          <>
+            <dt>Longueur du buste et hauteur sous le bras</dt>
+            <dd>Mesure de la jonction cou–épaule jusqu’à la taille dans le dos. Puis mesure verticalement de la taille au niveau de l’aisselle, sur le côté.</dd>
+            <dt>Pente d’épaule</dt>
+            <dd>Relève en degrés l’angle entre la ligne d’épaule et l’horizontale.</dd>
           </>
         )}
         {tailoredTop(garment) && (
@@ -333,7 +341,7 @@ export function ExportDialog({
           edit((o) => ({ ...o, settings: { ...o.settings, fabricFold: v } }));
         }}
       />
-      {motif(selectedFabric(p).kind) && (
+      {[p.settings.fabric, ...Object.values(p.settings.fabricZones || {})].some((spec) => motif(spec?.kind)) && (
         <Toggle label="Imprimer le motif sur les gabarits" value={!!p.settings.printFabric}
           onChange={(printFabric) => {
             setDone(false);
@@ -345,7 +353,7 @@ export function ExportDialog({
           Pièces de patron <b>{draft?.pieces.length ?? "—"}</b>
         </span>
         <span>
-          {draft?.materialLayouts?.length ? "Tissu principal à prévoir" : "Métrage net"}{" "}
+          {draft?.materialLayouts?.length ? (draft.layout.fabricLabel || "Tissu principal à prévoir") : "Métrage net"}{" "}
           <b>
             {draft
               ? ((draft.materialLayouts?.length ? draft.layout.purchaseCm : draft.layout.lengthCm) / 100).toLocaleString("fr-FR", {

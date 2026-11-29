@@ -255,6 +255,7 @@ function App() {
   const left = p && (
       <MannequinPanel
         p={p}
+        draft={draft}
         edit={ws.edit}
         allMeasurements={() => { setDrawer(""); setModal("measurements"); }}
         profiles={() => {

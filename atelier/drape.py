@@ -38,8 +38,10 @@ def _payload(project):
     if project.get("garment", "skirt") != "skirt":
         raise ValueError("Le calcul de drapé Blender est disponible pour la jupe.")
     # Only immutable inputs to the simulation enter a job or its cache key.
-    return {field: project.get(field, default) for field, default in
-            (("profile", "femme"), ("measures", {}), ("settings", {}))}
+    settings = project.get("settings", {})
+    visual = {"color", "colour", "fabricColor", "fabric", "fabricZones", "printFabric", "placement", "materialPlacements"}
+    return {"profile": project.get("profile", "femme"), "measures": project.get("measures", {}),
+            "settings": {k: v for k, v in settings.items() if k not in visual}}
 
 
 def _key(payload):

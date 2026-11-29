@@ -19,6 +19,7 @@ import "./pattern-gallery.css";
 
 const categories = {
   all: "Tous",
+  dress: "Robes",
   shirt: "Chemises et blouses",
   trousers: "Pantalons",
   waistcoat: "Gilets",
@@ -225,7 +226,7 @@ function PatternCard({ model, external, select }) {
 
 function PatternDetail({ model, external, source, back, start }) {
   const [openGuide, setOpenGuide] = useState(false);
-  const [previewProfile, setPreviewProfile] = useState(model.reference?.free ? "homme" : "femme"),
+  const [previewProfile, setPreviewProfile] = useState(model.reference?.free && model.garment !== "dress" ? "homme" : "femme"),
     [view, setView] = useState(external ? "flat" : "model"),
     [result, setResult] = useState(null),
     [error, setError] = useState("");
@@ -569,13 +570,12 @@ export function PatternGallery({ source, activeId, select, start }) {
       )}
       {publisherLinks.length > 0 && (
         <section className="publisher-links">
-          <div className="collection-heading"><h2>Patrons gratuits chez Mood</h2></div>
-          <p>Les fiches présentent les photos de montage. Le PDF est envoyé après validation de ton adresse e-mail.</p>
+          <div className="collection-heading"><h2>Patrons gratuits chez les créateurs</h2></div>
           <ul>
             {publisherLinks.map((model) => (
               <li key={model.id}>
                 <a href={model.reference.url} target="_blank" rel="noreferrer">
-                  {model.name} · {model.reference.name.split(" · ")[0]} <ArrowUpRight size={15} />
+                  {model.reference.name} <ArrowUpRight size={15} />
                 </a>
               </li>
             ))}

@@ -1,17 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Check, ImagePlus, Layers } from "lucide-react";
+import { Camera, Check, ImagePlus, Layers, RotateCcw } from "lucide-react";
 import { Dialog } from "./dialogs";
 import { NumberField } from "./panels";
 import { api } from "./project";
 import { modelById } from "./models";
 import {
   FABRICS,
-  defaultFabric,
   motif,
   selectedFabric,
   tileUrl,
   uploadSample,
 } from "./fabrics";
+import { fabricProject, fabricZones } from "./fabric-zones";
 import "./fabric.css";
 
 const colours = [
@@ -174,16 +174,21 @@ function PhotoDialog({ file, close, onSave }) {
   );
 }
 
-export function FabricPanel({ p, edit }) {
+export function FabricPanel({ p, draft, edit }) {
   const [samples, setSamples] = useState([]),
     [file, setFile] = useState(null),
     [listError, setListError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [chosenZone, setChosenZone] = useState("");
+  const zones = fabricZones(p, draft);
+  const zone = zones.find((item) => item.id === chosenZone)?.id || "";
+  const override = p.settings.fabricZones?.[zone];
+  const current = fabricProject(p, zone);
   const camera = useRef(null),
     picker = useRef(null);
-  const f = selectedFabric(p),
-    url = tileUrl(p),
-    selected = f.kind === "photo" ? f.sampleId : f.kind;
+  const f = selectedFabric(current),
+    url = tileUrl(current),
+    selected = zone && !override ? "inherit" : f.kind === "photo" ? f.sampleId : f.kind;
   const original = modelById(p.patternId);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -200,11 +205,21 @@ export function FabricPanel({ p, edit }) {
       });
     return () => ctrl.abort();
   }, [refresh]);
-  function apply(next) {
-    edit(
-      (old) => ({ ...old, settings: { ...old.settings, fabric: next } }),
-      "tissu",
-    );
+  function apply(next, color = current.settings.color) {
+    edit((old) => {
+      const settings = { ...old.settings };
+      if (!zone) {
+        settings.fabric = next;
+        settings.color = color;
+      } else {
+        const overrides = { ...settings.fabricZones };
+        if (next) overrides[zone] = { ...next, color };
+        else delete overrides[zone];
+        if (Object.keys(overrides).length) settings.fabricZones = overrides;
+        else delete settings.fabricZones;
+      }
+      return { ...old, settings };
+    }, "tissu-" + (zone || "principal"));
   }
   function useSample(photo, width = 10) {
     apply({
@@ -221,7 +236,8 @@ export function FabricPanel({ p, edit }) {
     ? samples
     : [...samples, { id: f.sampleId, name: f.name || "Tissu photographié" }];
   function select(value) {
-    if (FABRICS[value])
+    if (value === "inherit") apply(null);
+    else if (FABRICS[value])
       apply({ kind: value, widthCm: value === "stripe" ? 3 : 5, angle: 0 });
     else {
       const photo = options.find((s) => s.id === value);
@@ -238,6 +254,15 @@ export function FabricPanel({ p, edit }) {
         <h3>Tissu</h3>
         <Layers size={15} />
       </div>
+      {zones.length > 0 && (
+        <label className="fabric-zone">
+          Appliquer le tissu à
+          <select value={zone} onChange={(e) => setChosenZone(e.target.value)}>
+            <option value="">Tissu principal</option>
+            {zones.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+        </label>
+      )}
       <div className="fabric-choice">
         <span
           className="cloth-sample fabric-tile"
@@ -247,7 +272,7 @@ export function FabricPanel({ p, edit }) {
                   backgroundImage: 'url("' + url + '")',
                   backgroundSize: "100% 100%",
                 }
-              : { "--cloth": p.settings.color }
+              : { "--cloth": current.settings.color }
           }
         />
         <label>
@@ -257,6 +282,7 @@ export function FabricPanel({ p, edit }) {
             value={selected}
             onChange={(e) => select(e.target.value)}
           >
+            {zone && <option value="inherit">Utiliser le tissu principal</option>}
             <optgroup label="Nuancier de l’atelier">
               {Object.entries(FABRICS).map(([id, name]) => (
                 <option key={id} value={id}>
@@ -288,24 +314,19 @@ export function FabricPanel({ p, edit }) {
               key={c}
               aria-label={label}
               title={label}
-              aria-pressed={p.settings.color?.toLowerCase() === c.toLowerCase()}
+              aria-pressed={current.settings.color?.toLowerCase() === c.toLowerCase()}
               style={{ "--swatch": c }}
-              onClick={() =>
-                edit((old) => ({
-                  ...old,
-                  settings: {
-                    ...old.settings,
-                    color: c,
-                    fabric: old.settings.fabric || { kind: defaultFabric(p) },
-                  },
-                }))
-              }
+              onClick={() => apply(f, c)}
             >
-              {p.settings.color?.toLowerCase() === c.toLowerCase() && (
+              {current.settings.color?.toLowerCase() === c.toLowerCase() && (
                 <Check size={12} strokeWidth={3} />
               )}
             </button>
           ))}
+          <label className="custom-cloth-color" title="Choisir une autre couleur">
+            <input type="color" aria-label="Couleur personnalisée" value={current.settings.color || "#536676"}
+              onChange={(e) => apply(f, e.target.value)} />
+          </label>
         </div>
       )}
       {motif(f.kind) && (
@@ -315,7 +336,7 @@ export function FabricPanel({ p, edit }) {
             min={0.5}
             max={80}
             value={f.widthCm}
-            onChange={(widthCm) => apply({ ...f, widthCm })}
+            onChange={(widthCm) => { if (widthCm !== f.widthCm) apply({ ...f, widthCm }); }}
           />
           <NumberField
             label="Rotation du motif"
@@ -323,7 +344,7 @@ export function FabricPanel({ p, edit }) {
             min={-180}
             max={180}
             value={f.angle}
-            onChange={(angle) => apply({ ...f, angle })}
+            onChange={(angle) => { if (angle !== f.angle) apply({ ...f, angle }); }}
           />
         </div>
       )}
@@ -335,6 +356,11 @@ export function FabricPanel({ p, edit }) {
           <ImagePlus size={15} /> Importer une photo
         </button>
       </div>
+      {zone && override && (
+        <button type="button" className="text-btn fabric-reset" onClick={() => apply(null)}>
+          <RotateCcw size={13} /> Rétablir le tissu principal
+        </button>
+      )}
       <input
         type="file"
         ref={camera}

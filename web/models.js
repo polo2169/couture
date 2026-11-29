@@ -1,6 +1,36 @@
 // The three original blocks omit patternId in saved projects, including earlier files.
 export const MODELS = [
   {
+    id: "a-line-dress",
+    patternId: "a-line-dress",
+    garment: "dress",
+    name: "Robe trapèze",
+    subtitle: "Sans manches · ligne évasée",
+    color: "#648689",
+    description: "Le devant se coupe d’un seul tenant, de l’épaule à l’ourlet. Les côtés s’évasent vers le bas. Un biais finit l’encolure ronde et les emmanchures, et une fermeture invisible ouvre le milieu du dos.",
+    reference: {
+      name: "Robe trapèze · SewSize",
+      url: "https://sewsize.com/fr/patron-robe-trapeze/",
+      detail: "Le tutoriel illustre la coupe évasée, la fermeture invisible au milieu dos et la finition au biais. Le modèle SewSize comporte une pince poitrine.",
+      free: true,
+    },
+  },
+  {
+    id: "gathered-dress",
+    patternId: "gathered-dress",
+    garment: "dress",
+    name: "Robe à taille froncée",
+    subtitle: "Corsage sans manches · jupe froncée",
+    color: "#A8666C",
+    description: "Une couture à la taille réunit le corsage et la jupe. Les fronces réparties autour de la taille donnent son volume à la jupe. La fermeture invisible au milieu du dos traverse la couture de taille.",
+    reference: {
+      name: "Summer Sundress · Pattern Runway pour Peppermint",
+      url: "https://peppermintmag.com/product/issue-24summer-sundress/",
+      detail: "Ce patron publié présente un corsage à découpes princesse et une jupe froncée à la taille. La fiche montre la robe cousue.",
+      free: true,
+    },
+  },
+  {
     id: "five-pocket-jeans",
     patternId: "five-pocket-jeans",
     garment: "trousers",
@@ -162,6 +192,16 @@ export function modelOf(project) {
 
 export function modelFit(patternId, garment, profile) {
   const child = profile === "enfant";
+  if (garment === "dress") {
+    const gathered = patternId === "gathered-dress";
+    return {
+      ease: (gathered ? 8 : 10) - (child ? 2 : 0),
+      hipEase: child ? 6 : 8,
+      flare: gathered ? 10 : 22,
+      hem: 3,
+      ...(gathered && { gatherRatio: 1.65 }),
+    };
+  }
   if (garment === "waistcoat") return { chestEasePercent: 2, tailoringButtons: 6 };
   if (garment === "jacket") return { chestEasePercent: 8, tailoringButtons: 2, backVents: 1 };
   if (patternId === "five-pocket-jeans") return { ease: 2, hipEase: 4, hem: 2 };

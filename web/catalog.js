@@ -6,6 +6,12 @@ export const GARMENTS = {
     panel: "Réglages de la jupe",
     features: ["waistband", "pocket", "pleats", "loops", "slit"],
   },
+  dress: {
+    label: "Robe",
+    title: "Robe trapèze",
+    panel: "Réglages de la robe",
+    features: ["pocket"],
+  },
   shirt: {
     label: "Chemise",
     title: "Chemise droite",
@@ -33,7 +39,7 @@ export const GARMENTS = {
 };
 export const garmentOf = (p) => p?.garment ?? "skirt";
 export const tailoredTop = (garment) => garment === "waistcoat" || garment === "jacket";
-export const upperBody = (garment) => garment === "shirt" || tailoredTop(garment);
+export const upperBody = (garment) => garment === "shirt" || garment === "dress" || tailoredTop(garment);
 export const PROFILES = {
   femme: {
     height: 168,
@@ -120,7 +126,8 @@ export function measureKeys(garment, patternId) {
           "chest",
           "neck",
           "shoulder",
-          ...(garment === "waistcoat" ? [] : ["armLength"]),
+          ...(["shirt", "jacket"].includes(garment) ? ["armLength"] : []),
+          ...(garment === "dress" ? ["hpsToWaistBack", "waistToArmpit", "shoulderSlope"] : []),
           ...(tailoredTop(garment) ? ["hpsToBust", "hpsToWaistBack", "waistToArmpit", "shoulderSlope", "highHip", "waistToHighHip"] : []),
           ...(garment === "jacket" ? ["biceps", "shoulderToElbow", "wrist"] : []),
           ...(["band-blouse", "overshirt"].includes(patternId)
@@ -141,6 +148,12 @@ export function fillMeasures(garment, profile, measured = {}, patternId) {
   };
 }
 export function defaultLength(garment, profile, measures, patternId) {
+  if (garment === "dress") {
+    const lengths = patternId === "gathered-dress"
+      ? { femme: 102, homme: 110, enfant: 73 }
+      : { femme: 96, homme: 103, enfant: 68 };
+    return lengths[profile];
+  }
   if (garment === "trousers")
     return Math.min(155, Math.max(30, (measures.rise ?? PROFILES[profile].rise) + (measures.inseam ?? PROFILES[profile].inseam)));
   if (patternId === "overshirt")
@@ -154,6 +167,17 @@ export function defaultLength(garment, profile, measures, patternId) {
 }
 export function controlLimits(p) {
   switch (garmentOf(p)) {
+    case "dress": {
+      const reference = PROFILES[p.profile];
+      const waistY = p.measures.hpsToWaistBack ??
+        reference.hpsToWaistBack * ((p.measures.height ?? reference.height) / reference.height);
+      return {
+        length: [Math.ceil(waistY + (p.measures.hipDepth ?? reference.hipDepth) + (p.settings.hem ?? 3) + 2), 170],
+        ease: [4, 40],
+        hipEase: [2, 40],
+        flare: [0, 80],
+      };
+    }
     case "waistcoat":
     case "jacket":
     case "shirt":

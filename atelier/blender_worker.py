@@ -93,7 +93,7 @@ def _convert(x, y, z):
     return x/100, -z/100, y/100
 
 
-def _initial(data):
+def _initial(data, material_uvs=None):
     panels = {p["id"]: p for p in data["panels"] if p["id"] in ("front", "back")}
     length = float(data["bodyLength"])
     hip_depth = float(data["measures"].get("hipDepth", 20))
@@ -126,6 +126,10 @@ def _initial(data):
             start = (0 if direction == 1 else 1) if panel_id == "front" else 0.5
             for k, t in enumerate(columns):
                 x_flat = raw * t
+                # Pattern coordinates survive sewing, dart closing and cloth
+                # folds, so the print retains its grain and scale in cm.
+                if material_uvs is not None:
+                    material_uvs.extend((round(direction * x_flat, 5), round(-depth, 5)))
                 x_arc, lift = _fold_x(x_flat, folds, v)
                 u = start + direction * x_arc / circumference
                 # Open the slit slightly and avoid perfectly coincident seam edges.
@@ -195,7 +199,8 @@ def simulate(data):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     _body(bpy, data["measures"])
-    verts, flat, quads, springs, waist, hem, uvs = _initial(data)
+    material_uvs = []
+    verts, flat, quads, springs, waist, hem, uvs = _initial(data, material_uvs)
     mesh = bpy.data.meshes.new("Surfaces cousues")
     mesh.from_pydata(verts, springs, quads)
     mesh.update()
@@ -238,7 +243,7 @@ def simulate(data):
         positions.extend([round(100*x,4), round(100*z,4), round(-100*y,4)])
     final.calc_loop_triangles()
     indices = [i for tri in final.loop_triangles for i in tri.vertices]
-    return {"positions":positions,"indices":indices,"uvs":uvs,
+    return {"positions":positions,"indices":indices,"uvs":uvs,"materialUVs":material_uvs,
             "waistIndices":sorted(waist,key=lambda i:uvs[2*i]),
             "hemIndices":sorted(hem,key=lambda i:uvs[2*i])}
 

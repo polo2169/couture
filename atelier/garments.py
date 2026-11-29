@@ -132,9 +132,10 @@ SHIRT_MODELS = {
 def selected_garment(project):
     """Check the stored model identity without changing historical project data."""
     garment = project.get("garment", "skirt")
+    from .dresses import DRESS_MODELS
     from .trouser_styles import TROUSER_STYLES
 
-    if garment not in ("skirt", "shirt", "trousers", "waistcoat", "jacket"):
+    if garment not in ("skirt", "shirt", "trousers", "waistcoat", "jacket", "dress"):
         raise ValueError("Le vêtement choisi est inconnu.")
     # The original skirt, shirt and trousers deliberately omit patternId.
     if "patternId" in project:
@@ -142,7 +143,7 @@ def selected_garment(project):
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("Le modèle de patron doit être un identifiant.")
         models = {"skirt": (), "shirt": SHIRT_MODELS, "trousers": ("wide-trousers", *TROUSER_STYLES),
-                  "waistcoat": ("tailored-waistcoat",), "jacket": ("suit-jacket",)}
+                  "waistcoat": ("tailored-waistcoat",), "jacket": ("suit-jacket",), "dress": DRESS_MODELS}
         if model_id not in models[garment]:
             raise ValueError("Ce modèle de patron ne correspond pas au vêtement choisi.")
     return garment
@@ -927,6 +928,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
 
 def garment_pattern(project):
     garment = selected_garment(project)
+    from .fabric_zones import shell_layouts
     from .trouser_styles import TROUSER_STYLES, draft_styled_trousers
 
     if garment == "skirt":
@@ -942,6 +944,7 @@ def garment_pattern(project):
     allowance = _number(s, "allowance", 1, 0.3, 4, "La marge de couture")
     model_id = project.get("patternId")
     extra = {"shirt": ("shoulderSlope", "hpsToWaistBack", "waistToArmpit", "biceps", "wrist"),
+             "dress": ("shoulderSlope", "hpsToWaistBack", "waistToArmpit"),
              "trousers": ("crotchToKnee", "knee", "ankle")}.get(garment, ())
     for key in extra:
         if key in measures:
@@ -960,16 +963,16 @@ def garment_pattern(project):
         hem = result["hem"]
     else:
         hem = _number(s, "hem", default_hem, 0.5, 10, "La valeur d’ourlet")
-        draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
+        if garment == "dress":
+            from .dresses import draft_dress
+            draft = draft_dress
+            model_id = model_id or "a-line-dress"
+        else:
+            draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
         result = draft(project, m, s, profile, allowance, hem)
     fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
     material_moves = s.get("materialPlacements", {})
-    if not isinstance(material_moves, dict) or any(
-        key not in FABRICS or not isinstance(v, dict) or not isinstance(v.get("moves"), dict)
-        for key, v in material_moves.items()
-    ):
-        raise ValueError("Le placement par matière est illisible.")
     groups = {}
     for piece in result["pieces"]:
         if "materialCuts" in piece:
@@ -984,11 +987,11 @@ def garment_pattern(project):
                 groups.setdefault(cut["material"], []).append(placed)
         else:
             groups.setdefault(piece.get("material", "fabric"), []).append(piece)
-    layout = _place(groups.pop("fabric"), fabric, fold)
-    _adjust_placement(layout, s.get("placement"))
-    layout.update(reserveCm=reserve, purchaseCm=math.ceil(layout["lengthCm"] + reserve - 1e-8))
+    layout, other_cloths = shell_layouts(project, groups.pop("fabric"), fabric, fold, reserve)
+    if other_cloths:
+        result["materialLayouts"] = other_cloths
     if groups:
-        result["materialLayouts"] = []
+        result.setdefault("materialLayouts", [])
         for material, pieces in groups.items():
             other = _place(pieces, fabric, fold)
             _adjust_placement(other, material_moves.get(material))
