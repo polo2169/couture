@@ -1,0 +1,792 @@
+import * as THREE from "three";
+import { shirtSurface } from "./garment-scene-shirt.js";
+import {
+  TAU,
+  Y,
+  clamp,
+  cm,
+  ellipse,
+  mesh,
+  point,
+  sample,
+  smooth,
+  surfaceMesh,
+  tube,
+} from "./garment-scene-geometry.js";
+
+const { lerp } = THREE.MathUtils;
+const circle = (parent, at, radius, material, n = 64) =>
+  tube(
+    parent,
+    sample(n, (u) => at(u * TAU)),
+    radius,
+    material,
+    n + 2,
+  );
+
+const faceAngles = {
+  front: 0,
+  back: Math.PI,
+  left: Math.PI / 2,
+  right: -Math.PI / 2,
+};
+
+export function waistbandOpenings(d, draft) {
+  const zip = draft?.fasteners?.zip ?? d.s.zipConfig;
+  const buttons = draft?.fasteners?.buttons ?? d.s.buttonConfig;
+  const positions = new Set();
+  if (d.s.fly ?? d.garment === "trousers")
+    positions.add(zip?.position ?? "front");
+  if (
+    d.s.buttons &&
+    buttons?.mode === "opening" &&
+    buttons.orientation === "vertical" &&
+    cm(buttons.offset, 0) === 0
+  )
+    positions.add(buttons.position ?? "front");
+  if (!positions.size && d.garment === "skirt") positions.add("back");
+  return Array.from(positions, (position) => faceAngles[position] ?? 0);
+}
+
+export function makeShirt(parent, d, pal, draft) {
+  const fabric = shirtSurface(parent, d, pal, draft);
+  const chest = draft?.finishedChest ?? d.chest + cm(d.s.ease, 12);
+  if (d.s.pocket) {
+    const width = Math.min(13, chest * 0.105);
+    addPatchPockets(
+      parent,
+      d,
+      pal,
+      fabric,
+      draft,
+      "front",
+      chest / 8 - width / 2,
+      fabric.chestLevel * d.length + 1,
+      width,
+      width * 1.08,
+    );
+  }
+  const darts = draft?.style?.darts ?? [];
+  for (const { place, points } of darts)
+    addSewnDart(parent, d, pal, fabric, place, points);
+  for (const panel of draft?.panels ?? []) {
+    const a = panel.id === "back" ? Math.PI : 0;
+    for (const mark of panel.marks ?? []) {
+      if (mark.type === "dart" && !darts.length)
+        addSewnDart(parent, d, pal, fabric, panel.id, mark.points);
+      if (mark.type !== "slit") continue;
+      for (const offset of [-0.012, 0.012]) {
+        tube(
+          parent,
+          sample(16, (v) =>
+            fabric.atDepth(
+              a + offset,
+              lerp(mark.points[0][1], mark.points.at(-1)[1], v),
+              0.084,
+            ),
+          ),
+          0.084,
+          pal.seam,
+        );
+      }
+    }
+  }
+  return fabric;
+}
+
+// Project a traced seam along the curved cloth, including its intermediate
+// points. A straight 3D chord through the two ends disappears inside the shell.
+function seamPoints(fabric, d, place, points, side, lift) {
+  const path = [];
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1],
+      [x1, y1] = points[i];
+    const count = Math.max(2, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.7));
+    for (let j = i === 1 ? 0 : 1; j <= count; j++) {
+      const t = j / count;
+      path.push(
+        surfaceSpot(
+          fabric,
+          d,
+          place,
+          lerp(y0, y1, t),
+          side * lerp(x0, x1, t),
+          lift,
+        ),
+      );
+    }
+  }
+  return path;
+}
+
+function addSewnDart(parent, d, pal, fabric, place, points) {
+  if (!points?.length || !["front", "back"].includes(place)) return;
+  const traced =
+    points.length === 3
+      ? [
+          [
+            (points[0][0] + points[2][0]) / 2,
+            (points[0][1] + points[2][1]) / 2,
+          ],
+          points[1],
+        ]
+      : points;
+  for (const sign of [-1, 1]) {
+    const line = seamPoints(fabric, d, place, traced, sign, 0.095);
+    if (line.length > 1) tube(parent, line, 0.076, pal.seam, line.length + 1);
+  }
+}
+
+export function makeTrousers(parent, d, pal, draft) {
+  const { s, length } = d;
+  const finishedHip = draft?.finishedHip ?? d.hip + cm(s.hipEase, 4);
+  const [wx, wz] = ellipse(
+    draft?.finishedWaist ?? d.waist + cm(s.ease, 4),
+    1.4,
+  );
+  const [hx, hz] = ellipse(finishedHip, 1.48);
+  const [tx, tz] = ellipse(
+    draft?.finishedThigh ??
+      Math.max(d.thigh + (d.profile === "enfant" ? 4 : 6), finishedHip * 0.55),
+    0.87,
+  );
+  const hemCirc = Math.max(
+    15,
+    clamp((d.thigh + 6) * 0.66, 24, 58) + cm(s.flare, 0),
+  );
+  const [ex, ez] = ellipse(draft?.hemCircumference ?? hemCirc, 1.05);
+  const fork = draft?.crotchY ?? clamp(d.rise - d.beltHeight, 5, length * 0.82);
+  const hipDepth =
+    draft?.hipY ??
+    clamp(Math.min(d.hipDepth, d.rise * 0.76) - d.beltHeight, 2, fork * 0.91);
+  const kneeY =
+    draft?.kneeY ??
+    fork +
+      clamp((0.53 * d.inseam) / (length - fork), 0.27, 0.72) * (length - fork);
+  const seatLift = draft?.backRiseLift ?? Math.min(3, d.rise * 0.085);
+  const wide = draft?.style?.leg === "wide" || d.patternId === "wide-trousers";
+  // Walk each quarter leg at the knee on the stitching line, before adding
+  // the front and back widths to obtain one sewn leg circumference.
+  const kneeMarks = (draft?.panels ?? []).map((panel) => {
+    const marks = panel.marks?.filter(
+      (m) => m.type === "notch" && m.label.includes("Genou"),
+    );
+    return marks?.length === 2
+      ? Math.abs(marks[0].points.at(-1)[0] - marks[1].points[0][0])
+      : 0;
+  });
+  const kneeCirc =
+    draft?.style?.kneeCircumference ??
+    (kneeMarks.length === 2 && kneeMarks.every((n) => n > 0)
+      ? kneeMarks[0] + kneeMarks[1]
+      : lerp(
+          draft?.finishedThigh ?? d.thigh + 6,
+          draft?.hemCircumference ?? hemCirc,
+          0.76,
+        ));
+  const [kx, kz] = ellipse(kneeCirc, 0.97);
+  const stance = Math.max(tx + 0.5, ex + 0.65);
+  function shell(side, u, t, lift = 0) {
+    const depth = clamp(t, 0, 1) * length;
+    const hipMix = smooth(depth / hipDepth);
+    const a = u * Math.PI,
+      b = 2 * a - Math.PI / 2;
+    const lower = depth >= fork;
+    const progress = clamp((depth - fork) / Math.max(1, length - fork), 0, 1);
+    const startFork = hipDepth * 0.37;
+    const join = smooth((depth - startFork) / Math.max(2, fork - startFork));
+    const seatJoin = join ** (1 + 0.55 * Math.cos(a) ** 4);
+    const ratio =
+      depth < kneeY
+        ? smooth((depth - fork) / (kneeY - fork))
+        : smooth((depth - kneeY) / (length - kneeY));
+    const rx = depth < kneeY ? lerp(tx, kx, ratio) : lerp(kx, ex, ratio);
+    const rz = depth < kneeY ? lerp(tz, kz, ratio) : lerp(kz, ez, ratio);
+    const centerX = lerp(tx, stance, smooth(progress));
+    const cb = Math.cos(b),
+      sb = Math.sin(b);
+    const cloth =
+      (wide ? 0.59 : 0.27) *
+      (Math.sin(5 * b + 0.4 * Math.sin(4 * t)) +
+        0.47 * Math.cos(7 * b - 1.2 * t)) *
+      (0.2 + 0.8 * smooth(progress)) *
+      Math.min(1, (1 + sb) * 3);
+    const kneeBreak =
+      0.26 *
+      Math.cos(3 * b + depth * 0.35) *
+      Math.exp(-(((depth - kneeY) / 6) ** 2));
+    const legRad = cloth + kneeBreak + lift;
+    const x = centerX + sb * (rx + legRad);
+    // At the top of each thigh the two quarters meet the centre seam with a
+    // horizontal tangent. Lower down they form a free elliptical leg.
+    const innerBlend =
+      Math.max(0, -sb) ** 2 *
+      (1 - smooth((depth - fork) / Math.max(6, fork * 0.65)));
+    const profileZ = lerp(cb, Math.sign(cb) * smooth(Math.abs(cb)), innerBlend);
+    const z =
+      -0.62 +
+      1.25 * Math.sin(Math.PI * progress) -
+      0.35 * progress +
+      profileZ * (rz + legRad);
+    if (lower) return point(side * x, -depth, z);
+    const gather = draft?.elasticWaist
+      ? 0.52 * Math.cos(18 * a) * (1 - hipMix) ** 2
+      : 0;
+    const pelvisX = lerp(wx, hx, hipMix) + lift + gather;
+    const pelvisZ = lerp(wz, hz, hipMix) + lift + gather;
+    const seat = Math.max(0, -Math.cos(a)) ** 2;
+    // At the fork a single waist tube branches into two closed leg tubes.
+    // The two front and back centre seams meet at one point per leg.
+    return point(
+      side * lerp(pelvisX * Math.sin(a), x, join),
+      -depth + seatLift * seat * (1 - hipMix),
+      lerp(
+        pelvisZ * Math.cos(a) - 0.38 * hipMix - 0.63 * seat * hipMix,
+        z,
+        seatJoin,
+      ),
+    );
+  }
+  const at = (a, t, lift = 0) => {
+    const angle = THREE.MathUtils.euclideanModulo(a, TAU),
+      side = angle > Math.PI ? -1 : 1;
+    return shell(side, (side === 1 ? angle : TAU - angle) / Math.PI, t, lift);
+  };
+  const leg = (side, b, t, lift = 0) => {
+    // At and below the fork, zero on the ring is the front of the leg.
+    const angle = THREE.MathUtils.euclideanModulo(b, TAU);
+    if (t * length >= fork - 0.00001)
+      return shell(
+        side,
+        THREE.MathUtils.euclideanModulo(angle + Math.PI / 2, TAU) / TAU,
+        t,
+        lift,
+      );
+    return shell(side, Math.acos(Math.cos(angle)) / Math.PI, t, lift);
+  };
+  const panels = [];
+  const body = { at, fork, leg, panels, seatLift };
+  body.atDepth = (a, depth, lift) => {
+    const rear = seatLift * Math.max(0, -Math.cos(a)) ** 2;
+    let panelDepth = depth;
+    if (rear && depth < hipDepth) {
+      // At the elevated back waist, invert the height to find the garment row.
+      let lo = 0,
+        hi = hipDepth;
+      for (let i = 0; i < 11; i++) {
+        const mid = (lo + hi) * 0.5;
+        if (mid - rear * (1 - smooth(mid / hipDepth)) < depth) lo = mid;
+        else hi = mid;
+      }
+      panelDepth = (lo + hi) * 0.5;
+    }
+    const waistDepth = -rear;
+    if (depth < waistDepth && d.beltHeight) {
+      return at(a, 0, lift + 0.13).add(
+        point(0, Math.min(waistDepth - depth, d.beltHeight), 0),
+      );
+    }
+    return at(a, clamp(panelDepth / length, 0, 1), lift);
+  };
+  for (const side of [-1, 1]) {
+    panels.push(
+      mesh(
+        parent,
+        surfaceMesh(
+          (u, v) => shell(side, side === 1 ? u : 1 - u, 1 - v),
+          64,
+          54,
+        ),
+        pal.fabric,
+      ),
+    );
+    for (const b of [Math.PI / 2, 1.5 * Math.PI]) {
+      const start = b > Math.PI ? fork / length : 0;
+      tube(
+        parent,
+        sample(30, (u) => leg(side, b, lerp(start, 1, u), 0.055)),
+        0.075,
+        pal.seam,
+      );
+    }
+    for (const depth of [length - 0.12, length - cm(s.hem, 3)]) {
+      circle(
+        parent,
+        (b) => leg(side, b, depth / length, 0.05),
+        0.067,
+        depth > length - 0.2 ? pal.seam : pal.thread,
+        50,
+      );
+    }
+  }
+  for (const angle of [0, Math.PI]) {
+    tube(
+      parent,
+      sample(26, (u) => at(angle, (u * fork) / length, 0.04)),
+      0.067,
+      pal.seam,
+    );
+  }
+  for (const panel of draft?.panels ?? []) {
+    for (const m of panel.marks ?? [])
+      if (m.type === "dart")
+        addSewnDart(parent, d, pal, body, panel.id, m.points);
+  }
+  for (const [place, points] of [
+    ["front", draft?.style?.frontPocketOpening],
+    ["back", draft?.style?.rearWelt],
+  ]) {
+    if (points?.length > 1)
+      for (const side of [-1, 1]) {
+        const path = seamPoints(body, d, place, points, side, 0.16);
+        tube(
+          parent,
+          path,
+          place === "back" ? 0.21 : 0.1,
+          pal.seam,
+          path.length + 1,
+        );
+      }
+  }
+  if (s.pocket && !draft?.style?.rearWelt) {
+    const width = Math.min(14, finishedHip * 0.122);
+    addPatchPockets(
+      parent,
+      d,
+      pal,
+      body,
+      draft,
+      "back",
+      finishedHip / 8 - width / 2,
+      Math.max(3, hipDepth * 0.48),
+      width,
+      width * 1.1,
+    );
+  }
+  if (d.beltHeight) {
+    const band = (a, v, lift = 0) =>
+      at(a, 0, lift + 0.13).add(point(0, d.beltHeight * v, 0));
+    mesh(
+      parent,
+      surfaceMesh((u, v) => band(u * TAU, v), 72, 4),
+      pal.belt,
+    ).userData.zone = "waist";
+    for (const v of [0.05, 0.95])
+      circle(parent, (a) => band(a, v, 0.04), 0.073, pal.thread);
+    const openings = waistbandOpenings(d, draft);
+    for (const a of openings)
+      tube(
+        parent,
+        sample(4, (v) => band(a, v, 0.07)),
+        0.083,
+        pal.seam,
+        5,
+      );
+    const loopCount = draft?.style?.beltLoopCount ?? 5;
+    const loopAngle = draft?.style?.beltLoopWidth
+      ? (draft.style.beltLoopWidth * TAU) / (draft.finishedWaist ?? d.waist)
+      : 0.086;
+    if (s.loops)
+      for (let i = 0; i < loopCount; i++) {
+        const a = (openings[0] ?? 0) + ((i + 0.5) * TAU) / loopCount;
+        mesh(
+          parent,
+          surfaceMesh(
+            (u, v) =>
+              band(
+                a + (u - 0.5) * loopAngle,
+                v,
+                0.25 + 0.1 * Math.sin(v * Math.PI),
+              ),
+            3,
+            5,
+          ),
+          pal.fabric,
+        );
+      }
+  }
+  return {
+    ...body,
+    hipLevel: hipDepth / length,
+    hems: [-1, 1].map((side) => (a, t, lift) => leg(side, a, t, lift)),
+  };
+}
+
+// The same horizontal cross-section is used to display a drafted mark and to
+// convert a click back to the distance on its front, back or side panel.
+function section(fabric, d, place, depth, sign) {
+  const t = clamp(depth / d.length, 0, 1);
+  const centre = place === "front" || place === "back";
+  if (fabric.leg && depth > fabric.fork) {
+    const side = centre ? -sign : place === "left" ? 1 : -1;
+    const axis = centre ? Math.PI * 1.5 : Math.PI * 0.5;
+    const direction = centre ? (place === "front" ? 1 : -1) : -sign;
+    return (f, lift = 0) =>
+      fabric.leg(side, axis + f * Math.PI * direction, t, lift);
+  }
+  const direction = (place === "back" || place === "right" ? 1 : -1) * sign;
+  return (f, lift = 0) => {
+    const a = faceAngles[place] + f * direction * Math.PI * 0.5;
+    return fabric.atDepth
+      ? fabric.atDepth(a, depth, lift)
+      : fabric.at(a, t, lift);
+  };
+}
+
+function surfaceSpot(fabric, d, place, depth, offset, lift = 0) {
+  const at = section(fabric, d, place, depth, Math.sign(offset) || 1);
+  if (Math.abs(offset) < 0.0001) return at(0, lift);
+  const steps = 40;
+  let last = at(0),
+    remaining = Math.abs(offset);
+  for (let i = 1; i <= steps; i++) {
+    const next = at(i / steps),
+      run = next.distanceTo(last);
+    if (run >= remaining) return at((i - 1 + remaining / run) / steps, lift);
+    last = next;
+    remaining -= run;
+  }
+  return at(1, lift);
+}
+
+function fasteningOrigin(fabric, place, length) {
+  if (fabric.leg) return place === "back" ? -fabric.seatLift : 0;
+  if (fabric.frontNeck == null) return 0;
+  if (place === "front") return fabric.frontNeck;
+  if (place === "back") return fabric.backNeck;
+  return fabric.chestLevel * length;
+}
+
+export function pickedButtonPoint(fabric, d, draft, place, hit, settled) {
+  const depth =
+    d.garment === "trousers"
+      ? -hit.point.y
+      : d.garment === "shirt"
+        ? fabric.top - hit.point.y
+        : d.length * (settled?.uvs?.length ? hit.uv.y : 1 - hit.uv.y);
+  const button = draft?.fasteners?.buttons;
+  const origin =
+    button?.position === place
+      ? button.originDepth
+      : fasteningOrigin(fabric, place, d.length);
+  if (depth < origin) return null;
+  let bestDistance = Infinity,
+    offset = 0;
+  const steps = 60;
+  for (const sign of [-1, 1]) {
+    const at = section(fabric, d, place, depth, sign);
+    let length = 0,
+      last = at(0);
+    for (let i = 1; i <= steps; i++) {
+      const next = at(i / steps);
+      const line = new THREE.Line3(last, next);
+      const run = line.distance();
+      if (run > 1e-5) {
+        const f = line.closestPointToPointParameter(hit.point, true);
+        const distance = line
+          .at(f, point(0, 0, 0))
+          .distanceToSquared(hit.point);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          offset = sign * (length + f * run);
+        }
+      }
+      length += run;
+      last = next;
+    }
+  }
+  // Reject hits on the other face or leg. Snap close taps to the centre seam so
+  // a sewn-down opening can be placed with an ordinary mouse or touch screen.
+  if (bestDistance > 1.5 ** 2) return null;
+  return {
+    start: Math.round((depth - origin) * 10) / 10,
+    offset: Math.abs(offset) <= 1 ? 0 : Math.round(offset * 10) / 10,
+  };
+}
+
+function addPatchPockets(
+  parent,
+  d,
+  pal,
+  fabric,
+  draft,
+  place,
+  x,
+  y,
+  width,
+  height,
+) {
+  const marks = draft?.panels
+    ?.find((p) => p.id === place)
+    ?.marks.find((m) => m.type === "pocket-position")?.points;
+  if (marks?.length === 5) {
+    [x, y] = marks[0];
+    width = marks[1][0] - x;
+    height = marks[3][1] - y;
+  }
+  for (const side of [-1, 1]) {
+    const patch = (u, v) => {
+      const depth = y + v * height * (1 - Math.abs(2 * u - 1) * 0.2);
+      return surfaceSpot(fabric, d, place, depth, side * (x + u * width), 0.18);
+    };
+    const reverse = (place === "back") === (side === 1);
+    mesh(
+      parent,
+      surfaceMesh((u, v) => patch(reverse ? 1 - u : u, v), 12, 8),
+      pal.pocket,
+    );
+    for (const edge of [
+      (u) => patch(u, 0),
+      (u) => patch(0, u),
+      (u) => patch(1, u),
+      (u) => patch(u, 1),
+    ]) {
+      tube(parent, sample(16, edge), 0.079, pal.thread, 17);
+    }
+  }
+}
+
+export function makeFasteners(parent, d, pal, fabric, draft) {
+  const settings = d.s,
+    shirt = d.garment === "shirt",
+    trousers = d.garment === "trousers";
+  const origin = (place) => fasteningOrigin(fabric, place, d.length);
+  const buttonsEnabled = settings.buttons ?? shirt;
+  const zipEnabled = settings.fly ?? trousers;
+  const buttonsConfig = settings.buttonConfig,
+    zipConfig = settings.zipConfig;
+  const buttons =
+    draft?.fasteners?.buttons ??
+    (buttonsEnabled && (buttonsConfig || shirt || trousers)
+      ? {
+          position: "front",
+          orientation: "vertical",
+          start: 2,
+          offset: 0,
+          diameter: 1.2,
+          spacing: shirt ? (d.profile === "enfant" ? 6 : 8) : 4,
+          count: shirt ? (d.profile === "enfant" ? 4 : 5) : 3,
+          mode: shirt ? "opening" : "decorative",
+          holeDirection: "vertical",
+          ...buttonsConfig,
+        }
+      : null);
+  const zip =
+    draft?.fasteners?.zip ??
+    (zipEnabled && (zipConfig || buttonsConfig || shirt || trousers)
+      ? {
+          position: "front",
+          length: d.profile === "enfant" ? 10 : 15,
+          visible: true,
+          ...zipConfig,
+        }
+      : null);
+  if (buttons && buttonsEnabled) {
+    const b = buttons,
+      diameter = clamp(cm(b.diameter, 1.2), 0.5, 4),
+      radius = diameter / 2;
+    const dx =
+      (b.orientation === "horizontal"
+        ? 1
+        : b.orientation === "diagonal"
+          ? Math.SQRT1_2
+          : 0) * (b.reverse ? -1 : 1);
+    const dy =
+      b.orientation === "vertical"
+        ? 1
+        : b.orientation === "diagonal"
+          ? Math.SQRT1_2
+          : 0;
+    const start = (b.originDepth ?? origin(b.position)) + cm(b.start, 2),
+      offset = cm(b.offset, 0);
+    const spot = (depth, shift, lift) =>
+      surfaceSpot(fabric, d, b.position, depth, shift, lift);
+    const points =
+      b.points ??
+      Array.from(
+        { length: clamp(Math.floor(cm(b.count, 3)), 1, 30) },
+        (_, i) => ({
+          depth: start + dy * i * cm(b.spacing, 4),
+          offset: offset + dx * i * cm(b.spacing, 4),
+        }),
+      );
+    if (
+      b.mode === "opening" &&
+      points.length &&
+      !(trousers && points.length === 1 && points[0].depth < 0)
+    ) {
+      const first = points[0],
+        last = points.at(-1);
+      const halfWidth = Math.max(2.5, diameter + 1) / 2,
+        pad = halfWidth + 0.25;
+      const edge = b.orientation === "vertical" && Math.abs(offset) < 0.001;
+      const top = edge
+        ? (b.originDepth ?? origin(b.position))
+        : first.depth - pad * dy;
+      const bottom =
+        edge && shirt && ["front", "back"].includes(b.position)
+          ? (fabric.hemDepth?.(faceAngles[b.position]) ?? d.length)
+          : last.depth + pad * dy;
+      const at = (u, v, lift) => {
+        const x =
+          lerp(first.offset - pad * dx, last.offset + pad * dx, v) +
+          (u - 0.5) * 2 * halfWidth * dy;
+        const y = lerp(top, bottom, v) - (u - 0.5) * 2 * halfWidth * dx;
+        return spot(y, x, lift);
+      };
+      // Surface winding follows the local positive offset direction relative to the camera.
+      const reverse = b.position === "back" || b.position === "right";
+      mesh(
+        parent,
+        surfaceMesh((u, v) => at(reverse ? 1 - u : u, v, 0.16), 4, 38),
+        pal.belt,
+      );
+      for (const u of [0.06, 0.94])
+        tube(
+          parent,
+          sample(32, (v) => at(u, v, 0.22)),
+          0.065,
+          pal.thread,
+          36,
+        );
+    }
+    for (const p of points) {
+      const topDepth =
+        (b.originDepth ?? origin(b.position)) - (trousers ? d.beltHeight : 0);
+      if (
+        p.depth < topDepth ||
+        p.depth > (fabric.hemDepth?.(faceAngles[b.position]) ?? d.length)
+      )
+        continue;
+      const here = (lift) => spot(p.depth, p.offset, lift);
+      const out = here(0.8).sub(here(0)).normalize();
+      const hLift = b.mode === "opening" ? 0.25 : 0.075;
+      if (b.mode === "opening") {
+        const half = (diameter + 0.2) / 2,
+          horizontal = b.holeDirection === "horizontal";
+        const hole = (n) =>
+          spot(
+            p.depth + (horizontal ? 0 : n),
+            p.offset + (horizontal ? n : 0),
+            hLift,
+          );
+        tube(
+          parent,
+          sample(4, (v) => hole(lerp(-half, half, v))),
+          0.105,
+          pal.darkMetal,
+          5,
+        );
+        for (const sign of [-1, 1]) {
+          const end = sign * half;
+          tube(
+            parent,
+            [-0.14, 0.14].map((k) =>
+              spot(
+                p.depth + (horizontal ? k : end),
+                p.offset + (horizontal ? end : k),
+                hLift + 0.03,
+              ),
+            ),
+            0.055,
+            pal.thread,
+            4,
+          );
+        }
+      }
+      const group = new THREE.Group();
+      group.position.copy(here(hLift + 0.16));
+      group.quaternion.setFromUnitVectors(Y, out);
+      parent.add(group);
+      mesh(
+        group,
+        new THREE.CylinderGeometry(radius * 0.96, radius, 0.23, 20),
+        pal.button,
+      );
+      for (const x of [-1, 1]) {
+        const hole = mesh(
+          group,
+          new THREE.CylinderGeometry(radius * 0.13, radius * 0.13, 0.02, 8),
+          pal.darkMetal,
+        );
+        hole.position.set(x * radius * 0.31, 0.12, 0);
+      }
+      tube(
+        group,
+        [point(-0.3 * radius, 0.13, 0), point(0.3 * radius, 0.13, 0)],
+        0.044,
+        pal.thread,
+        4,
+      );
+    }
+  }
+  if (zip && zipEnabled) {
+    const start = zip.startDepth ?? origin(zip.position);
+    const end = Math.min(d.length, zip.endDepth ?? start + cm(zip.length, 15));
+    if (end <= start) return;
+    const spot = (depth, offset, lift) =>
+      surfaceSpot(fabric, d, zip.position, depth, offset, lift);
+    const z = (offset, v, lift) => spot(lerp(start, end, v), offset, lift);
+    if (zip.visible) {
+      // One continuous row of staggered teeth on each tape keeps draw calls low.
+      tube(
+        parent,
+        sample(30, (t) => z(0, t, 0.11)),
+        0.33,
+        pal.darkMetal,
+        32,
+        6,
+      );
+      const teeth = clamp(Math.round((end - start) / 0.33), 6, 260);
+      for (const side of [-1, 1]) {
+        tube(
+          parent,
+          sample(2 * teeth, (t) =>
+            z(side * (0.14 + 0.08 * Math.cos(t * teeth * TAU)), t, 0.36),
+          ),
+          0.074,
+          pal.brass,
+          teeth * 2,
+          4,
+        );
+        tube(
+          parent,
+          sample(26, (t) => z(side * 0.43, t, 0.09)),
+          0.062,
+          pal.thread,
+          27,
+        );
+      }
+    } else {
+      tube(
+        parent,
+        sample(26, (t) => z(0, t, 0.074)),
+        0.078,
+        pal.seam,
+        28,
+      );
+    }
+    const size = zip.visible ? 1 : 0.62;
+    const pull = zip.visible ? pal.brass : pal.darkMetal;
+    const startLift = zip.visible ? 0.42 : 0.15;
+    const path = [
+      [0, 0.15],
+      [0.28, 0.4],
+      [0.23, 1.12],
+      [0, 1.22],
+      [-0.18, 1.09],
+      [-0.14, 0.35],
+      [0, 0.15],
+    ];
+    tube(
+      parent,
+      path.map(([x, y]) =>
+        spot(start + y * size, x * size, startLift + 0.13 * size),
+      ),
+      0.085 * size,
+      pull,
+      16,
+      5,
+    );
+  }
+}

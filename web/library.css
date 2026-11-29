@@ -1,0 +1,72 @@
+.library-project-actions {
+  display: flex;
+  gap: 0.55rem;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.library-file {
+  display: none;
+}
+.library .card-actions.library-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.library-card-actions .outline {
+  margin-right: auto;
+}
+.library-card-actions .icon-btn {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+}
+.library-card-actions .remove-project:hover {
+  color: var(--rust);
+}
+.library-notice,
+.library-undo {
+  color: var(--ink);
+  font-size: 0.9rem;
+  margin: 0.7rem 0;
+}
+.library-undo {
+  border: 1px solid var(--line);
+  border-radius: 0.45rem;
+  background: var(--paper);
+  padding: 0.7rem 0.85rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.library-undo .text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+.library-empty {
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: var(--muted);
+  border: 1px dashed var(--line);
+  border-radius: 0.6rem;
+}
+.library-empty h2 {
+  font: normal 1.8rem/1.2 var(--serif);
+  color: var(--ink);
+  margin: 0.6rem 0;
+}
+.library-empty p {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .library .project-bar {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+  .library-project-actions {
+    width: 100%;
+  }
+}

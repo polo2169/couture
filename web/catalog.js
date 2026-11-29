@@ -1,0 +1,196 @@
+import { modelFit } from "./models";
+export const GARMENTS = {
+  skirt: {
+    label: "Jupe",
+    title: "Jupe droite",
+    panel: "Réglages de la jupe",
+    features: ["waistband", "pocket", "pleats", "loops", "slit"],
+  },
+  shirt: {
+    label: "Chemise",
+    title: "Chemise droite",
+    panel: "Réglages de la chemise",
+    features: ["pocket"],
+  },
+  trousers: {
+    label: "Pantalon",
+    title: "Pantalon droit",
+    panel: "Réglages du pantalon",
+    features: ["pocket", "loops"],
+  },
+};
+export const garmentOf = (p) => p?.garment ?? "skirt";
+export const PROFILES = {
+  femme: {
+    height: 168,
+    waist: 72,
+    hip: 96,
+    hipDepth: 20,
+    chest: 92,
+    neck: 36,
+    shoulder: 38,
+    armLength: 59,
+    wrist: 16,
+    inseam: 77,
+    rise: 26,
+    thigh: 56,
+  },
+  homme: {
+    height: 178,
+    waist: 84,
+    hip: 100,
+    hipDepth: 22,
+    chest: 100,
+    neck: 40,
+    shoulder: 44,
+    armLength: 63,
+    wrist: 18,
+    inseam: 81,
+    rise: 28,
+    thigh: 60,
+  },
+  enfant: {
+    height: 128,
+    waist: 59,
+    hip: 69,
+    hipDepth: 14,
+    chest: 65,
+    neck: 29,
+    shoulder: 30,
+    armLength: 43,
+    wrist: 13,
+    inseam: 58,
+    rise: 21,
+    thigh: 39,
+  },
+};
+export const MEASURES = {
+  height: ["Stature", 60, 230],
+  waist: ["Tour de taille", 34, 200],
+  hip: ["Tour de bassin", 36, 220],
+  hipDepth: ["Hauteur de bassin", 7, 45],
+  chest: ["Tour de poitrine", 42, 210],
+  neck: ["Tour de cou", 22, 65],
+  wrist: ["Tour de poignet", 8, 38],
+  shoulder: ["Carrure d’épaule à épaule", 20, 75],
+  armLength: ["Longueur de bras", 18, 95],
+  inseam: ["Entrejambe", 15, 120],
+  rise: ["Hauteur de montant", 12, 48],
+  thigh: ["Tour de cuisse", 20, 125],
+};
+export function measureKeys(garment, patternId) {
+  return [
+    "height",
+    "waist",
+    "hip",
+    "hipDepth",
+    ...(garment === "shirt"
+      ? [
+          "chest",
+          "neck",
+          "shoulder",
+          "armLength",
+          ...(["band-blouse", "overshirt"].includes(patternId)
+            ? ["wrist"]
+            : []),
+        ]
+      : garment === "trousers"
+        ? ["rise", "inseam", "thigh"]
+        : []),
+  ];
+}
+export function fillMeasures(garment, profile, measured = {}, patternId) {
+  return {
+    ...Object.fromEntries(
+      measureKeys(garment, patternId).map((k) => [k, PROFILES[profile][k]]),
+    ),
+    ...measured,
+  };
+}
+export function defaultLength(garment, profile, measures, patternId) {
+  if (garment === "trousers")
+    return Math.min(155, Math.max(30, measures.rise + measures.inseam));
+  if (patternId === "overshirt")
+    return { femme: 72, homme: 78, enfant: 56 }[profile];
+  if (patternId === "band-blouse")
+    return { femme: 60, homme: 65, enfant: 47 }[profile];
+  if (garment === "shirt") return { femme: 65, homme: 72, enfant: 51 }[profile];
+  return profile === "enfant" ? 40 : 60;
+}
+export function controlLimits(p) {
+  switch (garmentOf(p)) {
+    case "shirt":
+      return {
+        length: [25, 120],
+        ease: [3, 40],
+        hipEase: [2, 45],
+        flare: [-12, 30],
+      };
+    case "trousers":
+      return {
+        length: [Math.max(30, Math.ceil((p.measures.rise || 26) + 4)), 155],
+        ease: [0, 30],
+        hipEase: [2, 45],
+        flare: [-16, 30],
+      };
+    default:
+      return {
+        length: [Math.floor(p.measures.hipDepth + 10), 105],
+        ease: [0, 16],
+        hipEase: [0, 20],
+        flare: [-6, 40],
+      };
+  }
+}
+export const POSITIONS = {
+  front: "Devant",
+  back: "Dos",
+  left: "Côté gauche",
+  right: "Côté droit",
+};
+export function defaultButtons(garment, profile) {
+  const shirt = garment === "shirt",
+    child = profile === "enfant";
+  return {
+    position: "front",
+    orientation: "vertical",
+    count: shirt ? (child ? 4 : 5) : 3,
+    spacing: shirt ? (child ? 6 : 8) : 4,
+    start: 2,
+    offset: 0,
+    mode: shirt ? "opening" : "decorative",
+    diameter: 1.2,
+    holeDirection: "vertical",
+  };
+}
+export const defaultZip = (profile) => ({
+  position: "front",
+  length: profile === "enfant" ? 10 : 15,
+  visible: true,
+});
+export function switchFit(old, type, length) {
+  const g = garmentOf(old);
+  const next = { ...old.settings, length };
+  const currentFit = modelFit(old.patternId, g, old.profile);
+  const targetFit = modelFit(old.patternId, g, type);
+  for (const field of ["ease", "hipEase"]) {
+    if (old.settings[field] === currentFit[field])
+      next[field] = targetFit[field];
+  }
+  for (const [key, factory] of [
+    ["buttonConfig", (p) => defaultButtons(g, p)],
+    ["zipConfig", defaultZip],
+  ]) {
+    if (old.settings[key]) {
+      const prev = factory(old.profile),
+        target = factory(type);
+      next[key] = Object.fromEntries(
+        Object.entries(old.settings[key]).map(([k, v]) => [
+          k,
+          prev[k] === v ? target[k] : v,
+        ]),
+      );
+    }
+  }
+  return next;
+}

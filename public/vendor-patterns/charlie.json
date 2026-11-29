@@ -1,0 +1,120 @@
+{
+  "profile": "homme",
+  "garment": "trousers",
+  "patternId": "charlie",
+  "measures": {
+    "chest": 100,
+    "waist": 81,
+    "hip": 102,
+    "hipDepth": 27,
+    "neck": 38,
+    "shoulder": 45,
+    "armLength": 63,
+    "inseam": 78,
+    "rise": 34,
+    "thigh": 62.5,
+    "wrist": 17.5,
+    "biceps": 35
+  },
+  "settings": {
+    "length": 105.09,
+    "waistband": true,
+    "loops": true,
+    "fly": true,
+    "pocket": true,
+    "buttons": true,
+    "buttonConfig": {
+      "position": "front",
+      "mode": "opening",
+      "orientation": "horizontal",
+      "holeDirection": "horizontal",
+      "count": 1,
+      "originDepth": -3,
+      "start": 1.2,
+      "offset": 1.32,
+      "points": [
+        {
+          "offset": 1.32,
+          "depth": -1.8
+        }
+      ]
+    },
+    "zipConfig": {
+      "position": "front",
+      "visible": false,
+      "length": 15.14
+    }
+  },
+  "draft": {
+    "patternId": "charlie",
+    "garment": "trousers",
+    "finishedWaist": 93.76,
+    "finishedHip": 107.1,
+    "finishedThigh": 68.58,
+    "hemCircumference": 47.15,
+    "crotchY": 18.22,
+    "hipY": 10.58,
+    "kneeY": 47.77,
+    "backRiseLift": 2.54,
+    "style": {
+      "waistbandHeight": 3,
+      "beltLoopCount": 8,
+      "beltLoopWidth": 0.75,
+      "kneeCircumference": 47.15,
+      "frontPocketOpening": [
+        [
+          16.39,
+          -0.59
+        ],
+        [
+          19.33,
+          10.68
+        ],
+        [
+          20.18,
+          15.5
+        ]
+      ],
+      "rearWelt": [
+        [
+          6.55,
+          2.4
+        ],
+        [
+          19.99,
+          4.9
+        ]
+      ]
+    },
+    "fasteners": {
+      "zip": {
+        "position": "front",
+        "visible": false,
+        "length": 15.14
+      },
+      "buttons": {
+        "position": "front",
+        "mode": "opening",
+        "orientation": "horizontal",
+        "holeDirection": "horizontal",
+        "count": 1,
+        "originDepth": -3,
+        "start": 1.2,
+        "offset": 1.32,
+        "points": [
+          {
+            "offset": 1.32,
+            "depth": -1.8
+          }
+        ]
+      }
+    }
+  },
+  "provenance": {
+    "designPackage": "@freesewing/charlie@4.10.2",
+    "bodyModel": "cisMaleAdult38",
+    "options": {},
+    "units": "cm",
+    "measurements": "Repères de couture du tracé à plat, hors marges. La stature du mannequin et le tombé ne sont pas fournis par FreeSewing."
+  }
+}

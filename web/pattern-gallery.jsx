@@ -1,0 +1,556 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Box,
+  Download,
+  Grid2X2,
+  Minus,
+  Plus,
+  RotateCcw,
+} from "lucide-react";
+import { MODELS, modelById } from "./models";
+import { api, fmt, makeProject } from "./project";
+import { createScene } from "./scene";
+import { PatternBoard } from "./workbench";
+import "./pattern-gallery.css";
+
+const categories = {
+  all: "Tous",
+  shirt: "Chemises et blouses",
+  trousers: "Pantalons",
+  skirt: "Jupes",
+};
+const poses = {
+  iso: "Perspective",
+  front: "Devant",
+  back: "Dos",
+  left: "Côté",
+};
+async function readLocal(path, signal, format = "json") {
+  const res = await fetch(path, { signal });
+  if (!res.ok) throw new Error("Le fichier du patron est indisponible.");
+  return res[format]();
+}
+function PatternScene({ project, draft }) {
+  const host = useRef(null),
+    scene = useRef(null);
+  const [error, setError] = useState("");
+  const [pose, setPose] = useState("iso");
+  useEffect(() => {
+    let instance;
+    try {
+      instance = createScene(host.current);
+      scene.current = instance;
+      instance.update(project);
+      instance.setPattern(draft);
+      instance.setView("iso");
+      instance.setGuides(false);
+      setError("");
+      setPose("iso");
+    } catch {
+      setError(
+        "Le mannequin n’a pas pu être affiché. Les pièces à plat restent accessibles.",
+      );
+    }
+    return () => {
+      instance?.dispose();
+      scene.current = null;
+    };
+  }, [project, draft]);
+  return (
+    <div className="model-viewport graph">
+      <div ref={host} className="scene-host" />
+      <div className="gallery-camera">
+        {Object.entries(poses).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={pose === id}
+            onClick={() => {
+              scene.current?.setView(id);
+              setPose(id);
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="gallery-zoom">
+        {[
+          [Plus, "Agrandir le mannequin", () => scene.current?.zoom(1.2)],
+          [Minus, "Réduire le mannequin", () => scene.current?.zoom(1 / 1.2)],
+          [
+            RotateCcw,
+            "Recadrer",
+            () => {
+              scene.current?.reset();
+              setPose("iso");
+            },
+          ],
+        ].map(([Icon, label, act]) => (
+          <button
+            type="button"
+            key={label}
+            aria-label={label}
+            title={label}
+            onClick={act}
+          >
+            <Icon size={16} />
+          </button>
+        ))}
+      </div>
+      {error && (
+        <p className="viewer-message" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SourceDrawing({ model }) {
+  const [sheet, setSheet] = useState(null),
+    [selected, select] = useState(""),
+    [crop, setCrop] = useState(null),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const control = new AbortController();
+    readLocal(model.previewUrl, control.signal, "text")
+      .then((text) => {
+        const xml = new DOMParser().parseFromString(text, "image/svg+xml");
+        if (xml.documentElement.localName !== "svg")
+          throw new Error("Plan illisible.");
+        setSheet(xml);
+      })
+      .catch((e) => {
+        if (!control.signal.aborted) setError(e.message);
+      });
+    return () => control.abort();
+  }, [model.previewUrl]);
+  const parts = sheet ? [...sheet.querySelectorAll("g[data-piece]")] : [];
+  useEffect(() => {
+    if (!sheet || !selected) {
+      setCrop(null);
+      return;
+    }
+    const copy = sheet.documentElement.cloneNode(true);
+    const part = [...copy.querySelectorAll("g[data-piece]")].find(
+      (g) => g.dataset.piece === selected,
+    );
+    if (!part) return;
+    for (const g of copy.querySelectorAll("g[data-piece]"))
+      if (g !== part) g.remove();
+    if (part.dataset.viewbox)
+      copy.setAttribute("viewBox", part.dataset.viewbox);
+    copy.removeAttribute("width");
+    copy.removeAttribute("height");
+    const url = URL.createObjectURL(
+      new Blob([new XMLSerializer().serializeToString(copy)], {
+        type: "image/svg+xml",
+      }),
+    );
+    setCrop({ id: selected, url });
+    return () => URL.revokeObjectURL(url);
+  }, [sheet, selected]);
+  return (
+    <div className="source-drawing graph">
+      {parts.length > 0 && (
+        <label>
+          Pièce à examiner{" "}
+          <select value={selected} onChange={(e) => select(e.target.value)}>
+            <option value="">Planche complète</option>
+            {parts.map((g) => (
+              <option key={g.dataset.piece} value={g.dataset.piece}>
+                {g.dataset.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : (
+        <img
+          src={selected && crop?.id === selected ? crop.url : model.previewUrl}
+          alt={
+            selected
+              ? parts.find((g) => g.dataset.piece === selected)?.dataset.label
+              : "Pièces du patron " + model.name
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+function PatternCard({ model, external, select }) {
+  return (
+    <a
+      className={"pattern-card " + (external ? "source-card" : "")}
+      href={"#patrons/" + model.id}
+      onClick={(e) => {
+        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
+          e.preventDefault();
+          select(model.id);
+        }
+      }}
+    >
+      <div className="pattern-image">
+        <img
+          src={
+            external
+              ? model.previewUrl
+              : "/model-previews/" + model.id + ".webp"
+          }
+          alt={
+            external
+              ? "Planche de " + model.name
+              : model.name + " sur le mannequin, de trois quarts et de dos"
+          }
+          loading="lazy"
+        />
+      </div>
+      <div className="pattern-card-copy">
+        <h3>{model.name}</h3>
+        <p>{external ? model.designer : model.subtitle}</p>
+      </div>
+    </a>
+  );
+}
+
+function PatternDetail({ model, external, source, back, start }) {
+  const [own, setOwn] = useState(false),
+    [view, setView] = useState(external ? "flat" : "model"),
+    [result, setResult] = useState(null),
+    [error, setError] = useState("");
+  const local = useMemo(
+    () =>
+      external
+        ? null
+        : makeProject(
+            model.name,
+            model.garment,
+            own ? source : null,
+            model.patternId,
+          ),
+    [model, source, own, external],
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(null);
+    setError("");
+    let work;
+    if (external && model.sceneUrl)
+      work = readLocal(model.sceneUrl, controller.signal).then((scene) => ({
+        project: { ...scene, garment: model.garment },
+        draft: scene.draft,
+      }));
+    else if (!external)
+      work = api("pattern", "POST", local, { signal: controller.signal }).then(
+        (draft) => ({ project: local, draft }),
+      );
+    work
+      ?.then((x) => {
+        if (!controller.signal.aborted) setResult(x);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
+  }, [model, external, local]);
+  const draft = result?.draft;
+  const base = external ? model.designer : "Lisière";
+  return (
+    <main className="pattern-gallery detail-page">
+      <button type="button" className="back-to-patterns" onClick={back}>
+        <ArrowLeft size={16} />
+        Tous les patrons
+      </button>
+      <header className="catalog-heading">
+        <h1>{model.name}</h1>
+        <p>
+          {base} <span>·</span> {categories[model.garment]}
+        </p>
+      </header>
+      <div className="pattern-details">
+        <section className="preview-pane" aria-label="Visualisation du patron">
+          <div className="preview-tabs">
+            {(!external || model.sceneUrl) && (
+              <button
+                type="button"
+                aria-pressed={view === "model"}
+                onClick={() => setView("model")}
+              >
+                <Box size={16} />
+                Mannequin 3D
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={view === "flat"}
+              onClick={() => setView("flat")}
+            >
+              <Grid2X2 size={16} />
+              Pièces à plat
+            </button>
+          </div>
+          {view === "flat" && external ? (
+            <SourceDrawing model={model} />
+          ) : error ? (
+            <p className="viewer-empty" role="alert">
+              {error}
+            </p>
+          ) : draft ? (
+            view === "flat" ? (
+              <div className="catalog-flat graph">
+                <PatternBoard draft={draft} project={local} />
+              </div>
+            ) : (
+              <PatternScene project={result.project} draft={draft} />
+            )
+          ) : (
+            <p className="viewer-empty" role="status">
+              Calcul du mannequin et des pièces…
+            </p>
+          )}
+        </section>
+        <aside className="pattern-info">
+          <h2>La coupe</h2>
+          <p>{model.description}</p>
+          {external ? (
+            <>
+              <dl>
+                <div>
+                  <dt>Création</dt>
+                  <dd>{model.designer}</dd>
+                </div>
+                <div>
+                  <dt>Gabarit fourni</dt>
+                  <dd>{model.sizeLabel}</dd>
+                </div>
+                <div>
+                  <dt>Pièces du patron</dt>
+                  <dd>{model.pieceCount}</dd>
+                </div>
+                <div>
+                  <dt>Licence</dt>
+                  <dd>
+                    <a href={model.licenseUrl} target="_blank" rel="noreferrer">
+                      {model.license}
+                    </a>
+                  </dd>
+                </div>
+              </dl>
+              {view === "model" && (
+                <p className="model-note">
+                  Aperçu paramétrique aux mesures de cette planche.
+                </p>
+              )}
+              <a
+                className="primary catalog-primary"
+                href={model.fileUrl}
+                download
+              >
+                <Download size={16} />
+                Télécharger le tracé SVG
+              </a>
+              <a
+                className="source-link"
+                href={model.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Voir le patron chez FreeSewing <ArrowUpRight size={15} />
+              </a>
+            </>
+          ) : (
+            <>
+              <div className="specimen-profile">
+                <label>
+                  Mensurations de l’aperçu
+                  <select
+                    value={own ? "own" : "standard"}
+                    onChange={(e) => setOwn(e.target.value === "own")}
+                  >
+                    <option value="standard">
+                      Mannequin de référence · femme
+                    </option>
+                    {source && (
+                      <option value="own">
+                        Mannequin du projet · {source.profile}
+                      </option>
+                    )}
+                  </select>
+                </label>
+              </div>
+              {draft && (
+                <dl>
+                  <div>
+                    <dt>
+                      {model.garment === "shirt"
+                        ? "Poitrine finie"
+                        : "Taille finie"}
+                    </dt>
+                    <dd>
+                      {fmt(draft.finishedChest ?? draft.finishedWaist)} cm
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>
+                      {model.garment === "trousers"
+                        ? "Tour de bas de jambe"
+                        : "Longueur"}
+                    </dt>
+                    <dd>
+                      {fmt(
+                        model.garment === "trousers"
+                          ? draft.hemCircumference
+                          : draft.length,
+                      )}{" "}
+                      cm
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Pièces du patron</dt>
+                    <dd>{draft.pieces.length}</dd>
+                  </div>
+                </dl>
+              )}
+              <button
+                className="primary catalog-primary"
+                type="button"
+                onClick={() => start(model)}
+              >
+                <Plus size={16} />
+                Créer un projet à mes mesures
+              </button>
+              {model.reference && (
+                <div className="reference-link">
+                  <h3>Patron publié de coupe proche</h3>
+                  <a
+                    href={model.reference.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {model.reference.name}
+                    <ArrowUpRight size={15} />
+                  </a>
+                  <p>{model.reference.detail}</p>
+                </div>
+              )}
+            </>
+          )}
+        </aside>
+      </div>
+    </main>
+  );
+}
+
+export function PatternGallery({ source, activeId, select, start }) {
+  const [filter, setFilter] = useState("all"),
+    [external, setExternal] = useState(null),
+    [failure, setFailure] = useState(""),
+    [retry, setRetry] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    setFailure("");
+    readLocal("/vendor-patterns/index.json", c.signal)
+      .then((list) => {
+        if (!c.signal.aborted) setExternal(list);
+      })
+      .catch(() => {
+        if (!c.signal.aborted)
+          setFailure("Les patrons FreeSewing n’ont pas pu être chargés.");
+      });
+    return () => c.abort();
+  }, [retry]);
+  const current =
+    modelById(activeId) || external?.find((x) => x.id === activeId);
+  if (current)
+    return (
+      <PatternDetail
+        key={current.id}
+        model={current}
+        external={!modelById(current.id)}
+        source={source}
+        back={() => select("")}
+        start={start}
+      />
+    );
+  const visible = (list) =>
+    list.filter((x) => filter === "all" || x.garment === filter);
+  const loadingError = failure && (
+    <p role="alert">
+      {failure}{" "}
+      <button className="text-btn" onClick={() => setRetry((v) => v + 1)}>
+        Réessayer
+      </button>
+    </p>
+  );
+  if (activeId)
+    return (
+      <main className="pattern-gallery">
+        <h1>Bibliothèque de patrons</h1>
+        {loadingError || (
+          <p role="status">
+            {external ? "Ce patron est introuvable." : "Chargement du patron…"}
+          </p>
+        )}
+        <button className="outline" onClick={() => select("")}>
+          Tous les patrons
+        </button>
+      </main>
+    );
+  const local = visible(MODELS),
+    published = visible(external || []);
+  return (
+    <main className="pattern-gallery">
+      <header className="catalog-heading">
+        <h1>Bibliothèque de patrons</h1>
+        <p>
+          Examine les pièces à plat et la coupe sur le mannequin avant de
+          choisir ton modèle.
+        </p>
+      </header>
+      <div className="catalog-filter" aria-label="Type de vêtement">
+        {Object.entries(categories).map(([id, name]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <section>
+        <div className="collection-heading">
+          <h2>Modèles sur mesure</h2>
+          <span>Atelier Lisière</span>
+        </div>
+        <div className="pattern-grid">
+          {local.map((m) => (
+            <PatternCard key={m.id} model={m} select={select} />
+          ))}
+        </div>
+      </section>
+      {(published.length > 0 || !external) && (
+        <section>
+          <div className="collection-heading">
+            <h2>Patrons publiés</h2>
+            <span>FreeSewing</span>
+          </div>
+          {loadingError ||
+            (!external && <p role="status">Chargement des planches…</p>)}
+          <div className="pattern-grid">
+            {published.map((m) => (
+              <PatternCard key={m.id} model={m} external select={select} />
+            ))}
+          </div>
+        </section>
+      )}
+    </main>
+  );
+}

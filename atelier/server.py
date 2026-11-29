@@ -1,0 +1,251 @@
+"""Service local de Lisière. Les projets et leur géométrie restent sur le Mac."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+from contextlib import asynccontextmanager, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+
+from .profiles import router as profiles_router
+from .garments import selected_garment
+from .pattern import pattern
+from .pdf_export import export_pdf
+from .drape import drape_status, request_drape
+
+ROOT = Path(__file__).resolve().parents[1]
+DATA = Path(os.environ.get("LISIERE_DATA", ROOT / ".atelier-data"))
+DEFAULT = {
+    "name": "Jupe droite", "profile": "femme",
+    "measures": {"height": 168, "waist": 72, "hip": 96, "hipDepth": 20},
+    "settings": {"length": 60, "ease": 4, "hipEase": 4, "flare": 4, "hem": 3,
+                 "allowance": 1, "fabricWidth": 140, "fabricFold": True, "waistband": True,
+                 "color": "#A65F48", "pocket": False, "pleats": False, "buttons": False,
+                 "loops": False, "slit": False, "fly": False},
+}
+
+@contextmanager
+def database():
+    db = sqlite3.connect(DATA / "projets.sqlite", timeout=8)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys = ON")
+    try:
+        with db:
+            yield db
+    finally:
+        db.close()
+
+def timestamp():
+    return datetime.now(timezone.utc).isoformat()
+
+def insert(db, project):
+    identity = uuid4().hex
+    db.execute("INSERT INTO projects VALUES (?,?,?,?)",
+               (identity, json.dumps(project, ensure_ascii=False, allow_nan=False), 1, timestamp()))
+    return identity
+
+def record(row):
+    return {"id": row["id"], "project": json.loads(row["data"]),
+            "revision": row["revision"], "updated": row["updated"]}
+
+def find(db, identity):
+    row = db.execute("SELECT * FROM projects WHERE id=?", (identity,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Ce projet est introuvable.")
+    return record(row)
+
+EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
+    created TEXT NOT NULL, project_data TEXT NOT NULL, pdf BLOB NOT NULL,
+    UNIQUE(project_id, revision, pattern_revision)
+)"""
+
+
+def initialize_exports(db):
+    # An updated drawing can create another edition of the same saved project.
+    # SQLite requires a table rebuild to change the original UNIQUE constraint.
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version == 0:
+        old = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exports'").fetchone()
+        if old:
+            db.execute("ALTER TABLE exports RENAME TO exports_v1")
+        db.execute(EXPORT_SCHEMA)
+        if old:
+            fields = "id, project_id, revision, pattern_revision, name, created, project_data, pdf"
+            db.execute(f"INSERT INTO exports ({fields}) SELECT {fields} FROM exports_v1")
+            db.execute("DROP TABLE exports_v1")
+        db.execute("PRAGMA user_version=1")
+
+
+@asynccontextmanager
+async def lifespan(_app):
+    DATA.mkdir(parents=True, exist_ok=True)
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL, updated TEXT NOT NULL)")
+        initialize_exports(db)
+        db.execute("CREATE TABLE IF NOT EXISTS initialisation(version INTEGER PRIMARY KEY)")
+        if db.execute("INSERT OR IGNORE INTO initialisation VALUES (1)").rowcount:
+            insert(db, DEFAULT)
+    yield
+
+app = FastAPI(title="Lisière", docs_url=None, redoc_url=None, lifespan=lifespan)
+
+app.include_router(profiles_router)
+
+@app.middleware("http")
+async def local_requests(request: Request, call_next):
+    if request.url.path.startswith("/api/"):
+        origin = request.headers.get("origin")
+        host = request.headers.get("host", "").split(":")[0]
+        if origin and urlsplit(origin).hostname != host:
+            return JSONResponse({"detail":"La requête doit venir de l’atelier local."}, 403)
+        if int(request.headers.get("content-length") or 0) > 250_000:
+            return JSONResponse({"detail":"Projet trop volumineux."}, 413)
+    return await call_next(request)
+
+def project_data(data):
+    if not isinstance(data, dict) or not isinstance(data.get("settings"), dict) or not isinstance(data.get("measures"), dict):
+        raise HTTPException(422, "Le projet doit contenir des mensurations et des réglages.")
+    if data.get("profile") not in ("femme","homme","enfant"):
+        raise HTTPException(422, "Choisis une base de mannequin.")
+    selected_garment(data)
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        raise HTTPException(422, "Le nom du projet doit comporter entre 1 et 100 caractères.")
+    return data
+
+@app.exception_handler(ValueError)
+async def invalid(_request, error):
+    return JSONResponse({"detail": str(error)}, 422)
+
+@app.get("/api/projects")
+def list_projects():
+    with database() as db:
+        return [record(row) for row in db.execute("SELECT * FROM projects ORDER BY updated DESC")]
+
+@app.post("/api/projects", status_code=201)
+def create(data: dict):
+    with database() as db:
+        return find(db, insert(db, project_data(data)))
+
+@app.put("/api/projects/{identity}")
+def save(identity: str, data: dict):
+    project = project_data(data.get("project"))
+    with database() as db:
+        result = db.execute("UPDATE projects SET data=?, revision=revision+1, updated=? WHERE id=? AND revision=?",
+                            (json.dumps(project, ensure_ascii=False, allow_nan=False), timestamp(), identity, data.get("revision")))
+        if not result.rowcount:
+            find(db, identity)
+            raise HTTPException(409, "Une autre fenêtre a modifié ce projet. Enregistre une copie pour conserver tes retouches.")
+        return find(db, identity)
+
+@app.delete("/api/projects/{identity}")
+def remove(identity: str, revision: int):
+    with database() as db:
+        if not db.execute("DELETE FROM projects WHERE id=? AND revision=?", (identity,revision)).rowcount:
+            find(db, identity)
+            raise HTTPException(409, "Le projet a changé. Rouvre la liste avant de le supprimer.")
+    return Response(status_code=204)
+
+@app.post("/api/pattern")
+def draft(data: dict):
+    return pattern(project_data(data))
+
+@app.post("/api/export")
+def export(data: dict):
+    return Response(export_pdf(project_data(data)), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="patron-lisiere-A4.pdf"'})
+
+
+EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created"
+
+
+def export_record(row):
+    return {
+        "id": row["id"], "projectId": row["project_id"], "revision": row["revision"],
+        "patternRevision": row["pattern_revision"], "name": row["name"], "created": row["created"],
+        "url": f"/api/projects/{row['project_id']}/exports/{row['id']}",
+    }
+
+
+@app.post("/api/projects/{identity}/export")
+def freeze_export(identity: str, data: dict):
+    revision = data.get("revision")
+    if type(revision) is not int or not 1 <= revision < 2**63:
+        raise HTTPException(422, "Indique la révision enregistrée que tu souhaites valider.")
+    with database() as db:
+        # Serialize the check and creation. A concurrent edit either precedes
+        # approval (conflict), or starts after this exact revision is frozen.
+        db.execute("BEGIN IMMEDIATE")
+        saved = find(db, identity)
+        if saved["revision"] != revision:
+            # An old approval request can only return an already frozen file.
+            previous = db.execute(
+                f"SELECT {EXPORT_FIELDS} FROM exports WHERE project_id=? AND revision=? ORDER BY created DESC LIMIT 1",
+                (identity, revision),
+            ).fetchone()
+            if previous:
+                return export_record(previous)
+            raise HTTPException(409, "Le projet a changé. Vérifie la dernière version avant de la valider.")
+        project = saved["project"]
+        pattern_revision = pattern(project)["revision"]
+        existing = db.execute(
+            f"SELECT {EXPORT_FIELDS} FROM exports WHERE project_id=? AND revision=? AND pattern_revision=?",
+            (identity, revision, pattern_revision),
+        ).fetchone()
+        if existing:
+            return export_record(existing)
+        pdf = export_pdf(project)
+        snapshot_id = uuid4().hex
+        db.execute(
+            """INSERT INTO exports
+               (id, project_id, revision, pattern_revision, name, created, project_data, pdf)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (snapshot_id, identity, revision, pattern_revision, project["name"], timestamp(),
+             json.dumps(project, ensure_ascii=False, allow_nan=False), pdf),
+        )
+        row = db.execute(f"SELECT {EXPORT_FIELDS} FROM exports WHERE id=?", (snapshot_id,)).fetchone()
+        return export_record(row)
+
+
+@app.get("/api/projects/{identity}/exports")
+def list_exports(identity: str):
+    with database() as db:
+        find(db, identity)
+        rows = db.execute(f"SELECT {EXPORT_FIELDS} FROM exports WHERE project_id=? ORDER BY revision DESC, created DESC",
+                          (identity,))
+        return [export_record(row) for row in rows]
+
+
+@app.get("/api/projects/{identity}/exports/{snapshot_id}")
+def download_export(identity: str, snapshot_id: str):
+    with database() as db:
+        row = db.execute("SELECT revision, pdf FROM exports WHERE project_id=? AND id=?",
+                         (identity, snapshot_id)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Ce dossier de coupe est introuvable.")
+        return Response(row["pdf"], media_type="application/pdf", headers={
+            "Content-Disposition": f'attachment; filename="patron-lisiere-r{row["revision"]}-A4.pdf"'
+        })
+
+@app.post("/api/drape")
+def simulate(data: dict):
+    project = project_data(data)
+    pattern(project)
+    return request_drape(project)
+
+@app.post("/api/drape/status")
+def simulation_status(data: dict):
+    return drape_status(project_data(data))
+
+if (ROOT / "dist").is_dir():
+    app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="atelier")

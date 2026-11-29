@@ -1,0 +1,58 @@
+# Lisière — atelier de couture
+
+Lisière permet d’ajuster une jupe, une chemise ou un pantalon en toile de coton sur un mannequin femme, homme ou enfant, puis d’imprimer le patron et le plan de coupe à la maison. Le Mac conserve les projets et effectue les calculs. Un PC ou un iPad du foyer accède au même atelier dans son navigateur.
+
+## Démarrer sur le Mac
+
+1. Installez Python 3.10 ou plus récent et une version LTS de Node.js avec npm. Pour le drapé physique, installez aussi Blender dans le dossier Applications. L’aperçu interactif et le patron fonctionnent indépendamment de Blender.
+2. Double-cliquez sur **Lancer Lisière.command** dans le Finder. Le premier lancement télécharge les dépendances et prépare l’interface. Une fois l’installation terminée, les polices, les modèles et les calculs sont disponibles localement.
+3. L’atelier s’ouvre sur le Mac. Pour l’utiliser sur l’iPad ou sur un autre ordinateur connecté au Wi-Fi du foyer, saisissez l’adresse **Sur le Wi-Fi** affichée dans le Terminal. Gardez le Mac éveillé. Les appareils qui accèdent à cette adresse partagent les projets et peuvent les modifier.
+4. Pour arrêter le service, appuyez sur **Ctrl+C** dans le Terminal. Un deuxième double-clic pendant que Lisière fonctionne rouvre l’atelier.
+
+[Ouvrir Lisière sur le Mac](http://127.0.0.1:8765)
+
+## Essayer les vêtements
+
+Ouvrez **Patrons** pour comparer six modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)
+
+**Créer un projet à mes mesures** reprend le mannequin actif. Vous pouvez aussi choisir le modèle dans **Nouveau vêtement**. Complétez la poitrine, la carrure et le poignet pour une chemise à poignets, ou le montant et l’entrejambe pour un pantalon. Réglez ensuite la longueur et l’aisance.
+
+La collection **Patrons publiés** comprend les chemises Simon et Simone et le chino Charlie de Joost De Cock. Chaque fiche présente les mesures du spécimen, ses pièces, son aperçu 3D paramétrique et son tracé FreeSewing téléchargeable à l’échelle en SVG. Ces planches sont fournies à des mensurations fixes. Le lien vers FreeSewing permet de configurer le patron d’origine. [Simon](https://freesewing.eu/designs/simon/) · [Simone](https://freesewing.eu/designs/simone/) · [Charlie](https://freesewing.eu/designs/charlie/)
+
+Dans **Fermetures → Boutons**, choisissez le devant, le dos ou un côté. **Placer sur le mannequin** permet de pointer le premier bouton. Vous pouvez aussi saisir sa hauteur et son décalage en centimètres. Réglez la direction, le sens, le nombre, l’espacement et le diamètre. Les boutons décoratifs génèrent des points de pose. Le boutonnage ouvrant ajoute les pattes, la ligne d’ouverture et les boutonnières. Dans **Braguette / zip**, choisissez la couture, la longueur et la pose visible ou invisible. Ces choix se retrouvent dans la liste de fournitures et le patron A4.
+
+Pour la jupe, choisissez un mannequin et réglez la longueur. Activez la poche plaquée, puis comparez sa position sur la jupe avec ses repères sur le patron. Les finitions disponibles comprennent la ceinture, les passants, les plis, les boutons, la braguette et la fente dos. L’outil de découpe relie un point du milieu à un point du côté sur un panneau.
+
+Dans **Mes profils**, conservez des prises de mesures datées et appliquez-les à d’autres projets. La bibliothèque **Mes projets** permet aussi de sauvegarder et d’importer les réglages d’un projet en JSON. La copie du dossier de données inclut aussi les PDF validés et les fiches familiales.
+
+Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, ses instructions et les pièces à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages.
+
+Les trois vêtements ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
+
+## Données et réglages de lancement
+
+Les projets résident dans `.atelier-data/projets.sqlite`. Pour sauvegarder la bibliothèque, arrêtez Lisière et copiez le dossier `.atelier-data`. Pour la restaurer, replacez votre copie dans le dossier du projet pendant que le serveur est arrêté.
+
+Lorsque vous validez une version pour l’export, Lisière conserve ses mensurations, ses réglages et le PDF correspondant dans la même base. Vous pouvez télécharger le même dossier après de nouvelles retouches. Si une mise à jour du tracé change le patron, valider à nouveau enregistre une nouvelle édition et conserve le PDF précédent. La suppression d’un projet efface aussi ses dossiers validés.
+
+Les commandes suivantes se lancent depuis le dossier contenant le lanceur. Pour réserver l’accès au Mac, utilisez le premier exemple. Pour choisir un autre port, utilisez le second.
+
+```sh
+LISIERE_LAN=0 "./Lancer Lisière.command"
+LISIERE_PORT=8770 "./Lancer Lisière.command"
+```
+
+Le lanceur accepte aussi `LISIERE_OPEN=0` pour garder le navigateur fermé et `LISIERE_DATA` pour choisir le dossier de stockage. `ATELIER_BLENDER` accepte le chemin complet vers le binaire Blender.
+
+## Développement
+
+L’interface utilise React, Three.js et Vite. L’API Python s’appuie sur FastAPI et SQLite. Le patron de jupe et le placement sont dans `atelier/pattern.py`, les patrons de chemise et de pantalon dans `atelier/garments.py`, et la construction des ouvertures dans `atelier/fastenings.py`. Les tracés sont calculés en centimètres. ReportLab produit le PDF et Blender calcule le drapé en tâche de fond. Les trois mannequins sont des formes paramétriques générées par l’application.
+
+Après le premier lancement, démarrez le serveur avec le lanceur puis exécutez `npm run dev` dans un autre terminal pour travailler sur l’interface. Vite redirige les appels API vers le port 8765. Le lanceur reconstruit l’interface de distribution au prochain démarrage si ses sources ont changé.
+
+```sh
+.venv/bin/python -m unittest discover -s tests -v
+ATELIER_TEST_BLENDER=1 .venv/bin/python -m unittest discover -s tests -p test_drape.py -v
+```
+
+Le second test lance Blender en arrière-plan sur les trois profils. Il a été vérifié avec Blender 4.4.3 sur le Mac M1 Pro.

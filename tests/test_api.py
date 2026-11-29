@@ -1,0 +1,241 @@
+"""Exercise the FastAPI entry points against a separate, temporary family database."""
+import asyncio
+from copy import deepcopy
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from atelier import server
+
+
+async def request(method, url, data=None, origin=None):
+    """Issue an ASGI request in-process, including the normal middleware stack."""
+    path, _, query = url.partition("?")
+    headers = [(b"host", b"atelier.test"), (b"content-type", b"application/json")]
+    if origin:
+        headers.append((b"origin", origin.encode()))
+    scope = {
+        "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
+        "query_string": query.encode(), "headers": headers,
+        "client": ("127.0.0.1", 12000), "server": ("atelier.test", 80), "http_version": "1.1",
+    }
+    payload = json.dumps(data).encode() if data is not None else b""
+    delivered = False
+    messages = []
+
+    async def receive():
+        nonlocal delivered
+        if delivered:
+            await asyncio.Event().wait()
+        delivered = True
+        return {"type":"http.request", "body":payload, "more_body":False}
+
+    async def send(message):
+        messages.append(message)
+
+    await server.app(scope, receive, send)
+    start = next(m for m in messages if m["type"] == "http.response.start")
+    body = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
+    return start["status"], body, dict(start["headers"])
+
+
+class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="lisiere-test-")
+        self.addCleanup(directory.cleanup)
+        data_patch = patch.object(server, "DATA", Path(directory.name))
+        data_patch.start()
+        self.addCleanup(data_patch.stop)
+        self.lifespan = server.lifespan(server.app)
+        await self.lifespan.__aenter__()
+        self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
+
+    async def test_new_garments_do_not_queue_a_skirt_simulation(self):
+        for garment in ("shirt", "trousers"):
+            project = {**server.DEFAULT, "garment":garment, "settings":{"fabricWidth":140}}
+            for path in ("/api/drape", "/api/drape/status"):
+                status, body, _ = await request("POST", path, project)
+                self.assertEqual(status, 422)
+                self.assertIn("jupe", json.loads(body)["detail"])
+
+    async def test_two_windows_saving_same_revision(self):
+        data = deepcopy(server.DEFAULT)
+        status, body, _ = await request("POST", "/api/projects", data, origin="http://atelier.test")
+        self.assertEqual(status, 201)
+        record = json.loads(body)
+        endpoint = "/api/projects/" + record["id"]
+        old = record["revision"]
+
+        async def save(name):
+            project = dict(data, name=name)
+            status, body, _ = await request("PUT", endpoint, {"project":project, "revision":old})
+            return status, json.loads(body)
+
+        responses = await asyncio.gather(save("Jupe à poches"), save("Jupe midi"))
+        self.assertCountEqual([r[0] for r in responses], [200,409])
+        winner = next(record for status, record in responses if status == 200)
+        status, body, _ = await request("GET", "/api/projects")
+        self.assertEqual(status, 200)
+        saved = next(p for p in json.loads(body) if p["id"] == winner["id"])
+        self.assertEqual(saved, winner)
+        self.assertEqual(saved["revision"], old+1)
+        self.assertEqual((await request("DELETE", f"{endpoint}?revision={old}"))[0], 409)
+        self.assertEqual((await request("DELETE", f"{endpoint}?revision={old+1}"))[0], 204)
+
+    async def test_catalog_project_keeps_model_on_edit_export_and_reopen(self):
+        project = {"name":"Blouse de Camille","garment":"shirt","patternId":"band-blouse",
+                   "profile":"femme","measures":{"wrist":19},"settings":{}}
+        status, body, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status, 201)
+        row = json.loads(body)
+        path = "/api/projects/" + row["id"]
+        edited = {**project, "name":"Blouse ajustée", "settings":{"length":68}}
+        status, body, _ = await request("PUT", path, {"revision":row["revision"], "project":edited})
+        self.assertEqual(status, 200)
+        saved = json.loads(body)
+        version = {"revision":saved["revision"]}
+        status, body, _ = await request("POST", path + "/export", version)
+        self.assertEqual(status, 200)
+        edition = json.loads(body)
+        async with server.lifespan(server.app):
+            rows = json.loads((await request("GET", "/api/projects"))[1])
+            reopened = next(r for r in rows if r["id"] == row["id"])
+            self.assertEqual(reopened, saved)
+            self.assertEqual(reopened["project"], edited)
+            status, body, _ = await request("POST", "/api/pattern", reopened["project"])
+            self.assertEqual(status, 200)
+            draft = json.loads(body)
+            self.assertEqual(draft["patternId"], "band-blouse")
+            self.assertEqual(draft["style"]["collar"], "band")
+            self.assertEqual(draft["length"], 68)
+            self.assertEqual(draft["revision"], edition["patternRevision"])
+            status, pdf, _ = await request("GET", edition["url"])
+            self.assertEqual(status, 200)
+            self.assertIn(draft["revision"].encode(), pdf)
+
+    async def test_invalid_catalog_identity_is_rejected_before_writing(self):
+        original = json.loads((await request("GET", "/api/projects"))[1])
+        row = original[0]
+        path = "/api/projects/" + row["id"]
+        for garment, model in [("skirt","overshirt"), ("shirt","wide-trousers"),
+                               ("trousers","band-blouse"), ("shirt","inconnu"),
+                               ("skirt",""), ("shirt",None), ("trousers",{}), ("shirt",False)]:
+            with self.subTest(garment=garment, model=model):
+                invalid = {**row["project"], "garment":garment, "patternId":model}
+                for endpoint in ("/api/projects", "/api/pattern", "/api/export"):
+                    self.assertEqual((await request("POST", endpoint, invalid))[0], 422)
+                status, _, _ = await request("PUT", path, {"revision":row["revision"], "project":invalid})
+                self.assertEqual(status, 422)
+                with self.assertRaises(ValueError):
+                    server.pattern(invalid)
+        self.assertEqual(json.loads((await request("GET", "/api/projects"))[1]), original)
+
+    async def test_seed_is_not_recreated_after_deletion_and_restart(self):
+        data = json.loads((await request("GET", "/api/projects"))[1])
+        self.assertEqual(len(data), 1)
+        initial = data[0]
+        status, _, _ = await request("DELETE", f"/api/projects/{initial['id']}?revision={initial['revision']}")
+        self.assertEqual(status, 204)
+        async with server.lifespan(server.app):
+            self.assertEqual(json.loads((await request("GET", "/api/projects"))[1]), [])
+
+    async def test_pattern_and_vector_pdf_agree_on_revision_input(self):
+        data = deepcopy(server.DEFAULT)
+        data["settings"]["pocket"] = True
+        status, body, _ = await request("POST", "/api/pattern", data)
+        self.assertEqual(status,200)
+        pattern_data = json.loads(body)
+        self.assertIn("pocket", {p["id"] for p in pattern_data["pieces"]})
+        status, pdf, headers = await request("POST", "/api/export",data)
+        self.assertEqual(status,200)
+        self.assertEqual(headers[b"content-type"],b"application/pdf")
+        self.assertTrue(pdf.startswith(b"%PDF-"))
+        self.assertIn(pattern_data["revision"].encode(),pdf)
+        self.assertIn(b"%%EOF",pdf[-60:])
+        data["measures"]["hip"] = 0
+        self.assertEqual((await request("POST","/api/pattern",data))[0],422)
+        self.assertEqual((await request("POST","/api/export",data))[0],422)
+
+    async def test_foreign_origin_does_not_create_a_project(self):
+        status, _, _ = await request("POST","/api/projects",server.DEFAULT,origin="https://example.org")
+        self.assertEqual(status,403)
+        self.assertEqual(len(json.loads((await request("GET","/api/projects"))[1])),1)
+
+    async def test_frozen_exports_are_idempotent_and_survive_edits(self):
+        saved = json.loads((await request("GET", "/api/projects"))[1])[0]
+        path = "/api/projects/" + saved["id"]
+        version = {"revision": saved["revision"]}
+        requests = [request("POST", path + "/export", version) for _ in range(2)]
+        first, second = await asyncio.gather(*requests)
+        self.assertEqual(first[0], 200)
+        self.assertEqual(first, second)
+        archive = json.loads(first[1])
+        status, original, _ = await request("GET", archive["url"])
+        self.assertEqual(status, 200)
+        self.assertIn(archive["patternRevision"].encode(), original)
+
+        changed = deepcopy(saved["project"])
+        changed["settings"]["ease"] += 2
+        updated = json.loads((await request("PUT", path, {**version, "project":changed}))[1])
+        second_version = {"revision": updated["revision"]}
+        newer = json.loads((await request("POST", path + "/export", second_version))[1])
+        self.assertNotEqual(archive["patternRevision"], newer["patternRevision"])
+        self.assertNotEqual(original, (await request("GET", newer["url"]))[1])
+        self.assertEqual(json.loads((await request("POST", path + "/export", version))[1]), archive)
+
+        async with server.lifespan(server.app):
+            self.assertEqual(json.loads((await request("GET", path + "/exports"))[1]), [newer, archive])
+            self.assertEqual((await request("GET", archive["url"]))[1], original)
+
+        other = json.loads((await request("POST", "/api/projects", changed))[1])
+        other_path = f"/api/projects/{other['id']}/exports/{archive['id']}"
+        self.assertEqual((await request("GET", other_path))[0], 404)
+        self.assertEqual((await request("DELETE", path + f"?revision={updated['revision']}"))[0], 204)
+        self.assertEqual((await request("GET", archive["url"]))[0], 404)
+        with server.database() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM exports").fetchone()[0], 0)
+
+    async def test_old_pleated_pdf_survives_new_drawing_for_same_saved_project(self):
+        project = deepcopy(server.DEFAULT)
+        project["settings"]["pleats"] = True
+        saved = json.loads((await request("POST", "/api/projects", project))[1])
+        path = "/api/projects/" + saved["id"]
+        old_bytes = b"%PDF-1.4 frozen original"
+        # Recreate the pre-upgrade archive, including its original uniqueness
+        # rule, in this test's temporary SQLite file.
+        with server.database() as db:
+            db.execute("DROP TABLE exports")
+            db.execute(server.EXPORT_SCHEMA.replace("UNIQUE(project_id, revision, pattern_revision)",
+                                                    "UNIQUE(project_id, revision)"))
+            db.execute("PRAGMA user_version=0")
+            db.execute("INSERT INTO exports VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                       ("old", saved["id"], 1, "old-pattern", project["name"], "2026-01-01",
+                        json.dumps(project), old_bytes))
+        async with server.lifespan(server.app):
+            version = {"revision": saved["revision"]}
+            editions = await asyncio.gather(*[request("POST", path + "/export", version) for _ in range(2)])
+            self.assertEqual(editions[0], editions[1])
+            self.assertEqual(editions[0][0], 200)
+            corrected = json.loads(editions[0][1])
+            self.assertNotEqual(corrected["id"], "old")
+            self.assertEqual(corrected["patternRevision"], server.pattern(project)["revision"])
+            history = json.loads((await request("GET", path + "/exports"))[1])
+            self.assertEqual([r["id"] for r in history], [corrected["id"], "old"])
+            self.assertEqual((await request("GET", history[1]["url"]))[1], old_bytes)
+            self.assertIn(corrected["patternRevision"].encode(), (await request("GET", corrected["url"]))[1])
+            self.assertEqual((await request("GET", "/api/projects"))[0], 200)
+
+    async def test_stale_or_unproducible_revision_creates_no_export(self):
+        saved = json.loads((await request("GET", "/api/projects"))[1])[0]
+        path = "/api/projects/" + saved["id"]
+        for revision in (0, False, "1"):
+            self.assertEqual((await request("POST", path + "/export", {"revision":revision}))[0], 422)
+        self.assertEqual((await request("POST", path + "/export", {"revision":saved["revision"]+1}))[0], 409)
+        version = {"revision":saved["revision"]}
+        with patch.object(server, "export_pdf", side_effect=ValueError("Échec du PDF")):
+            self.assertEqual((await request("POST", path + "/export", version))[0], 422)
+        self.assertEqual(json.loads((await request("GET", path + "/exports"))[1]), [])
+        self.assertEqual((await request("POST", path + "/export", version))[0], 200)

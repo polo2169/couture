@@ -1,0 +1,192 @@
+{
+  "profile": "femme",
+  "garment": "shirt",
+  "patternId": "simone",
+  "measures": {
+    "chest": 92.5,
+    "waist": 75,
+    "hip": 101,
+    "hipDepth": 25,
+    "neck": 34,
+    "shoulder": 41.5,
+    "armLength": 59,
+    "inseam": 76.5,
+    "rise": 27,
+    "thigh": 57,
+    "wrist": 16.5,
+    "biceps": 27
+  },
+  "settings": {
+    "length": 68.11,
+    "buttons": true,
+    "fly": false,
+    "pocket": false,
+    "waistband": false,
+    "buttonConfig": {
+      "position": "front",
+      "orientation": "vertical",
+      "mode": "opening",
+      "points": [
+        {
+          "offset": 0,
+          "depth": 8.78
+        },
+        {
+          "offset": 0,
+          "depth": 12.27
+        },
+        {
+          "offset": 0,
+          "depth": 19.24
+        },
+        {
+          "offset": 0,
+          "depth": 26.21
+        },
+        {
+          "offset": 0,
+          "depth": 33.19
+        },
+        {
+          "offset": 0,
+          "depth": 40.16
+        },
+        {
+          "offset": 0,
+          "depth": 47.14
+        },
+        {
+          "offset": 0,
+          "depth": 54.11
+        }
+      ],
+      "count": 8,
+      "start": 3.49,
+      "originDepth": 5.29,
+      "offset": 0,
+      "spacing": 6.97,
+      "holeDirection": "vertical"
+    }
+  },
+  "draft": {
+    "patternId": "simone",
+    "garment": "shirt",
+    "style": {
+      "collar": "point",
+      "shoulderExtension": 0,
+      "shoulderDrop": 3.12,
+      "sleeveStyle": "short",
+      "sleeveLength": 23.6,
+      "sleeveBicep": 34.82,
+      "wristOpening": 31.56,
+      "cuffHeight": 0,
+      "yokeDepth": 10.47,
+      "backPleatIntake": 0,
+      "backPleatOffset": 0,
+      "neckCircumference": 34.64,
+      "backHemDrop": -3.11,
+      "sideHemLift": 0,
+      "standHeight": 2.72,
+      "collarHeight": 3.36,
+      "frontNeckDepth": 5.29,
+      "backNeckDepth": 1.7,
+      "darts": [
+        {
+          "place": "front",
+          "points": [
+            [
+              26.99,
+              26.49
+            ],
+            [
+              11.77,
+              27.73
+            ],
+            [
+              26.73,
+              30.8
+            ]
+          ]
+        },
+        {
+          "place": "back",
+          "points": [
+            [
+              13.43,
+              27.96
+            ],
+            [
+              13.43,
+              48.88
+            ]
+          ]
+        }
+      ]
+    },
+    "waistY": 42.61,
+    "finishedChest": 103.97,
+    "finishedHip": 103.5,
+    "finishedWaist": 89.07,
+    "hemCircumference": 103.5,
+    "armholeDepth": 22.78,
+    "hipY": 55.11,
+    "fasteners": {
+      "buttons": {
+        "position": "front",
+        "orientation": "vertical",
+        "mode": "opening",
+        "points": [
+          {
+            "offset": 0,
+            "depth": 8.78
+          },
+          {
+            "offset": 0,
+            "depth": 12.27
+          },
+          {
+            "offset": 0,
+            "depth": 19.24
+          },
+          {
+            "offset": 0,
+            "depth": 26.21
+          },
+          {
+            "offset": 0,
+            "depth": 33.19
+          },
+          {
+            "offset": 0,
+            "depth": 40.16
+          },
+          {
+            "offset": 0,
+            "depth": 47.14
+          },
+          {
+            "offset": 0,
+            "depth": 54.11
+          }
+        ],
+        "count": 8,
+        "start": 3.49,
+        "originDepth": 5.29,
+        "offset": 0,
+        "spacing": 6.97,
+        "holeDirection": "vertical"
+      }
+    }
+  },
+  "provenance": {
+    "designPackage": "@freesewing/simone@4.10.2",
+    "bodyModel": "cisFemaleAdult34",
+    "options": {
+      "sleeveStyle": "short",
+      "backDarts": "always",
+      "hemStyle": "straight"
+    },
+    "units": "cm",
+    "measurements": "Repères de couture du tracé à plat, hors marges. La stature du mannequin et le tombé ne sont pas fournis par FreeSewing."
+  }
+}

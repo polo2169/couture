@@ -1,0 +1,176 @@
+{
+  "profile": "homme",
+  "garment": "shirt",
+  "patternId": "simon",
+  "measures": {
+    "chest": 100,
+    "waist": 81,
+    "hip": 102,
+    "hipDepth": 27,
+    "neck": 38,
+    "shoulder": 45,
+    "armLength": 63,
+    "inseam": 78,
+    "rise": 34,
+    "thigh": 62.5,
+    "wrist": 17.5,
+    "biceps": 35
+  },
+  "settings": {
+    "length": 75,
+    "buttons": true,
+    "fly": false,
+    "pocket": false,
+    "waistband": false,
+    "buttonConfig": {
+      "position": "front",
+      "orientation": "vertical",
+      "mode": "opening",
+      "points": [
+        {
+          "offset": 0,
+          "depth": 10.49
+        },
+        {
+          "offset": 0,
+          "depth": 14.22
+        },
+        {
+          "offset": 0,
+          "depth": 21.67
+        },
+        {
+          "offset": 0,
+          "depth": 29.12
+        },
+        {
+          "offset": 0,
+          "depth": 36.58
+        },
+        {
+          "offset": 0,
+          "depth": 44.03
+        },
+        {
+          "offset": 0,
+          "depth": 51.48
+        },
+        {
+          "offset": 0,
+          "depth": 58.94
+        }
+      ],
+      "count": 8,
+      "start": 3.72,
+      "originDepth": 6.77,
+      "offset": 0,
+      "spacing": 7.46,
+      "holeDirection": "vertical"
+    }
+  },
+  "draft": {
+    "patternId": "simon",
+    "garment": "shirt",
+    "style": {
+      "collar": "point",
+      "shoulderExtension": 0.45,
+      "shoulderDrop": 3.51,
+      "sleeveStyle": "long",
+      "sleeveLength": 65.21,
+      "sleeveBicep": 44.37,
+      "wristOpening": 26.77,
+      "cuffHeight": 6.3,
+      "cuffCircumference": 21.53,
+      "cuffFinish": "pleats",
+      "yokeDepth": 12.08,
+      "backPleatIntake": 1.89,
+      "backPleatOffset": 1.58,
+      "neckCircumference": 38.71,
+      "backHemDrop": 0,
+      "sideHemLift": 7.5,
+      "standHeight": 3.04,
+      "collarHeight": 3.76,
+      "frontNeckDepth": 6.77,
+      "backNeckDepth": 1.9,
+      "darts": [
+        {
+          "place": "back",
+          "points": [
+            [
+              14.79,
+              32.75
+            ],
+            [
+              14.79,
+              56.75
+            ]
+          ]
+        }
+      ]
+    },
+    "waistY": 47,
+    "finishedChest": 115,
+    "finishedHip": 97.61,
+    "finishedWaist": 93.15,
+    "hemCircumference": 97.61,
+    "armholeDepth": 27.99,
+    "hipY": 60,
+    "fasteners": {
+      "buttons": {
+        "position": "front",
+        "orientation": "vertical",
+        "mode": "opening",
+        "points": [
+          {
+            "offset": 0,
+            "depth": 10.49
+          },
+          {
+            "offset": 0,
+            "depth": 14.22
+          },
+          {
+            "offset": 0,
+            "depth": 21.67
+          },
+          {
+            "offset": 0,
+            "depth": 29.12
+          },
+          {
+            "offset": 0,
+            "depth": 36.58
+          },
+          {
+            "offset": 0,
+            "depth": 44.03
+          },
+          {
+            "offset": 0,
+            "depth": 51.48
+          },
+          {
+            "offset": 0,
+            "depth": 58.94
+          }
+        ],
+        "count": 8,
+        "start": 3.72,
+        "originDepth": 6.77,
+        "offset": 0,
+        "spacing": 7.46,
+        "holeDirection": "vertical"
+      }
+    }
+  },
+  "provenance": {
+    "designPackage": "@freesewing/simon@4.10.2",
+    "bodyModel": "cisMaleAdult38",
+    "options": {
+      "boxPleat": true,
+      "hemStyle": "baseball"
+    },
+    "units": "cm",
+    "measurements": "Repères de couture du tracé à plat, hors marges. La stature du mannequin et le tombé ne sont pas fournis par FreeSewing."
+  }
+}

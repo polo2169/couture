@@ -1,0 +1,47 @@
+[
+  {
+    "id": "simon",
+    "name": "Simon",
+    "garment": "shirt",
+    "designer": "Joost De Cock",
+    "description": "Chemise boutonnée à col à pointes. Le pli creux sous l’empiècement, les pans arrondis et les manches longues à patte et poignet caractérisent cette version.",
+    "sourceUrl": "https://freesewing.eu/designs/simon/",
+    "license": "MIT",
+    "licenseUrl": "https://codeberg.org/freesewing/freesewing/src/branch/develop/LICENSE",
+    "previewUrl": "/vendor-patterns/simon-pieces.svg",
+    "fileUrl": "/vendor-patterns/simon.svg",
+    "sceneUrl": "/vendor-patterns/simon.json",
+    "sizeLabel": "Poitrine 100 · taille 81 · bassin 102 cm",
+    "pieceCount": 10
+  },
+  {
+    "id": "simone",
+    "name": "Simone",
+    "garment": "shirt",
+    "designer": "Joost De Cock",
+    "description": "Chemisier ajusté à la poitrine, avec des pinces latérales devant et des pinces de taille au dos. Cette version associe un col à pointes, des manches courtes et un bas droit.",
+    "sourceUrl": "https://freesewing.eu/designs/simone/",
+    "license": "MIT",
+    "licenseUrl": "https://codeberg.org/freesewing/freesewing/src/branch/develop/LICENSE",
+    "previewUrl": "/vendor-patterns/simone-pieces.svg",
+    "fileUrl": "/vendor-patterns/simone.svg",
+    "sceneUrl": "/vendor-patterns/simone.json",
+    "sizeLabel": "Poitrine 92,5 · taille 75 · bassin 101 cm",
+    "pieceCount": 7
+  },
+  {
+    "id": "charlie",
+    "name": "Charlie",
+    "garment": "trousers",
+    "designer": "Joost De Cock",
+    "description": "Chino à ceinture rapportée, braguette, poches avant obliques et poches dos passepoilées. Le patron comprend les fonds et parementures de poche ainsi que les passants.",
+    "sourceUrl": "https://freesewing.eu/designs/charlie/",
+    "license": "MIT",
+    "licenseUrl": "https://codeberg.org/freesewing/freesewing/src/branch/develop/LICENSE",
+    "previewUrl": "/vendor-patterns/charlie-pieces.svg",
+    "fileUrl": "/vendor-patterns/charlie.svg",
+    "sceneUrl": "/vendor-patterns/charlie.json",
+    "sizeLabel": "Taille 81 · bassin 102 · entrejambe 78 cm",
+    "pieceCount": 12
+  }
+]

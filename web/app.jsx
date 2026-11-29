@@ -1,0 +1,583 @@
+import React, { useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  BookOpen,
+  ChevronRight,
+  CircleHelp,
+  Copy,
+  Download,
+  FolderOpen,
+  Layers,
+  Pencil,
+  Plus,
+  Redo2,
+  Ruler,
+  Scissors,
+  SlidersHorizontal,
+  Undo2,
+  UserRound,
+} from "lucide-react";
+import "@fontsource/dm-sans/latin-400.css";
+import "@fontsource/dm-sans/latin-500.css";
+import "@fontsource/dm-sans/latin-600.css";
+import "@fontsource/dm-sans/latin-700.css";
+import "@fontsource/instrument-serif/latin-400.css";
+import { api, fmt, useWorkspace } from "./project";
+import { GarmentPanel, IconButton, MannequinPanel } from "./panels";
+import { Workbench } from "./workbench";
+import { PatternGallery } from "./pattern-gallery";
+import { Library } from "./library";
+import { ProfilesDialog } from "./profiles";
+import { CutDialog, Dialog, ExportDialog, Guide, NameDialog } from "./dialogs";
+import { FasteningDialog } from "./fastening-dialog";
+import { GARMENTS, garmentOf } from "./catalog";
+import "./style.css";
+
+function Brand() {
+  return (
+    <div className="brand">
+      <svg
+        className="brand-mark"
+        aria-hidden="true"
+        viewBox="0 0 43 43"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <g transform="rotate(-26 21 21)">
+          <path d="M12 7h18a1.5 1.5 0 0 1 0 3H12a1.5 1.5 0 0 1 0-3zm0 23h18a1.5 1.5 0 0 1 0 3H12a1.5 1.5 0 0 1 0-3zm3-20v20m12-20v20m-12-16 12-3m-12 7 12-3m-12 7 12-3m-12 7 12-3m-12 7 12-3" />
+          <path d="M29 31q8 1 5 6-3 4-7 0" />
+        </g>
+      </svg>
+      <span>Lisière</span>
+    </div>
+  );
+}
+function Stats({ draft, p }) {
+  return (
+    <div className="stats">
+      {[
+        [
+          Ruler,
+          garmentOf(p) === "shirt" ? "Poitrine finie" : "Taille finie",
+          fmt(
+            garmentOf(p) === "shirt"
+              ? draft?.finishedChest
+              : draft?.finishedWaist,
+          ),
+          "cm",
+        ],
+        [Layers, "Pièces du patron", draft?.pieces?.length ?? "—", ""],
+        [
+          Scissors,
+          "Métrage net",
+          draft
+            ? (draft.layout.lengthCm / 100).toLocaleString("fr-FR", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })
+            : "—",
+          "m",
+        ],
+      ].map(([Icon, label, value, unit]) => (
+        <div key={label}>
+          <Icon size={17} />
+          <span>{label}</span>
+          <b>
+            {value} <small>{unit}</small>
+          </b>
+        </div>
+      ))}
+    </div>
+  );
+}
+function App() {
+  const ws = useWorkspace(),
+    p = ws.project;
+  const [compact, setCompact] = useState(
+    () => matchMedia("(max-width:1040px)").matches,
+  );
+  useEffect(() => {
+    const q = matchMedia("(max-width:1040px)");
+    const update = () => setCompact(q.matches);
+    q.addEventListener("change", update);
+    return () => q.removeEventListener("change", update);
+  }, []);
+  const [route, setRoute] = useState(() => location.hash.slice(1));
+  const [newModel, setNewModel] = useState(null);
+  const [section, activeModel] = route.split("/");
+  const page =
+    section === "patrons"
+      ? "patrons"
+      : section === "projets"
+        ? "library"
+        : "atelier";
+  function setPage(page, id) {
+    const next =
+      page === "patrons"
+        ? id
+          ? "patrons/" + id
+          : "patrons"
+        : page === "library"
+          ? "projets"
+          : "atelier";
+    if (location.hash.slice(1) !== next) location.hash = next;
+    setRoute(next);
+  }
+  useEffect(() => {
+    const sync = () => setRoute(location.hash.slice(1));
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  function newProject(model) {
+    setNewModel(model || null);
+    setModal("new");
+  }
+  const [view, setView] = useState("3d"),
+    [tab, setTab] = useState("coupe"),
+    [drawer, setDrawer] = useState(""),
+    [modal, setModal] = useState(""),
+    [draft, setDraft] = useState(null),
+    [calcError, setCalcError] = useState(""),
+    [notice, setNotice] = useState("");
+  const [trace, setTrace] = useState(null),
+    [cutInitial, setCutInitial] = useState(null);
+  const [picking, setPicking] = useState(null);
+  const [buttonInitial, setButtonInitial] = useState(null);
+  function endPick(point) {
+    setButtonInitial({ ...picking, ...point });
+    setPicking(null);
+    setModal("buttons");
+  }
+  function startPick(config) {
+    setPicking(config);
+    setTrace(null);
+    setModal("");
+    setView("3d");
+  }
+  function startCut() {
+    setDrawer("");
+    setPicking(null);
+    setCutInitial(null);
+    setModal("cut");
+  }
+  function tracePoint(depth) {
+    if (!trace) return;
+    const y = Math.round(depth * 2) / 2;
+    if (trace.centerY === undefined) {
+      setTrace({ ...trace, centerY: y });
+      return;
+    }
+    setCutInitial({ panel: trace.panel, centerY: trace.centerY, sideY: y });
+    setTrace(null);
+    setModal("cut");
+  }
+  const notify = (msg) => setNotice(msg);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(""), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!p) return;
+    let live = true;
+    const c = new AbortController();
+    const t = setTimeout(
+      () =>
+        api("pattern", "POST", p, { signal: c.signal })
+          .then((x) => {
+            if (live) {
+              setDraft(x);
+              setCalcError("");
+            }
+          })
+          .catch((e) => {
+            if (live && e.name !== "AbortError") {
+              setDraft(null);
+              setCalcError(e.message);
+            }
+          }),
+      70,
+    );
+    return () => {
+      live = false;
+      clearTimeout(t);
+      c.abort();
+    };
+  }, [p]);
+  useEffect(() => {
+    const handler = (e) => {
+      const tag = e.target.tagName;
+      if (
+        modal ||
+        page !== "atelier" ||
+        ["INPUT", "SELECT", "TEXTAREA"].includes(tag)
+      )
+        return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) ws.redo();
+        else ws.undo();
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [ws, modal, page]);
+  async function library() {
+    if (!p) {
+      setPage("library");
+      return;
+    }
+    try {
+      await ws.list();
+      setPage("library");
+      setDrawer("");
+    } catch (e) {
+      notify(e.message);
+    }
+  }
+  function selectZone(k) {
+    setTab("coupe");
+    const el = document.getElementById("reg-" + k);
+    if (el && getComputedStyle(el).display !== "none")
+      el.focus({ preventScroll: true });
+  }
+  function close() {
+    setModal("");
+  }
+  const left = p && (
+      <MannequinPanel
+        p={p}
+        edit={ws.edit}
+        profiles={() => {
+          setDrawer("");
+          setModal("profiles");
+        }}
+        guide={() => {
+          setDrawer("");
+          setModal("guide");
+        }}
+      />
+    ),
+    right = p && (
+      <GarmentPanel
+        p={p}
+        edit={ws.edit}
+        tab={tab}
+        setTab={setTab}
+        onCut={startCut}
+        onFastening={(kind) => {
+          setDrawer("");
+          setPicking(null);
+          setButtonInitial(null);
+          setModal(kind);
+        }}
+      />
+    );
+  return (
+    <>
+      <header className="topbar">
+        <button
+          className="brand-button"
+          aria-label="Lisière, ouvrir l’atelier"
+          onClick={() => setPage("atelier")}
+        >
+          <Brand />
+        </button>
+        <i className="header-divider" />
+        <nav className="main-nav">
+          <button
+            className={page === "atelier" ? "active" : ""}
+            onClick={() => setPage("atelier")}
+          >
+            <Scissors size={16} />
+            Atelier
+          </button>
+          <button
+            className={page === "patrons" ? "active" : ""}
+            onClick={() => setPage("patrons")}
+          >
+            <BookOpen size={16} />
+            Patrons
+          </button>
+          <button
+            className={page === "library" ? "active" : ""}
+            onClick={library}
+          >
+            <FolderOpen size={16} />
+            Mes projets
+          </button>
+        </nav>
+        <div className="header-right">
+          <span className="save-state">
+            <i />
+            {ws.status}
+          </span>
+          <button
+            className="help-btn"
+            title="Aide de l’atelier"
+            aria-label="Aide de l’atelier"
+            onClick={() => setModal("help")}
+          >
+            <CircleHelp size={19} />
+          </button>
+        </div>
+      </header>
+      {page === "patrons" ? (
+        <PatternGallery
+          source={p}
+          activeId={activeModel}
+          select={(id) => setPage("patrons", id)}
+          start={newProject}
+        />
+      ) : !p && ws.status !== "Bibliothèque vide" ? (
+        <main className="loading">
+          <h1>Atelier Lisière</h1>
+          <p>{ws.error || "Ouverture du projet…"}</p>
+          {ws.error && (
+            <button className="outline" onClick={() => location.reload()}>
+              Réessayer
+            </button>
+          )}
+        </main>
+      ) : page === "library" || !p ? (
+        <main className="shell">
+          <Library
+            ws={ws}
+            onOpen={async (row) => {
+              await ws.open(row);
+              setDraft(null);
+              setCalcError("");
+              setTrace(null);
+              setPicking(null);
+              setPage("atelier");
+              setView("3d");
+            }}
+            onNew={() => newProject()}
+            onEmpty={() => setPage("library")}
+          />
+        </main>
+      ) : (
+        <main className="shell">
+          <div className="project-bar">
+            <div className="project-name">
+              <div className="crumb">
+                <button onClick={library}>Mes projets</button>
+                <ChevronRight size={12} />
+                <span>Atelier de patronage</span>
+              </div>
+              <div className="title-line">
+                <h1>{p.name}</h1>
+                <button
+                  className="rename"
+                  aria-label="Renommer le projet"
+                  title="Renommer le projet"
+                  onClick={() => setModal("rename")}
+                >
+                  <Pencil size={15} />
+                </button>
+              </div>
+            </div>
+            <div className="project-actions">
+              <button
+                type="button"
+                className="outline new-garment"
+                onClick={() => newProject()}
+              >
+                <Plus size={16} />
+                Nouveau vêtement
+              </button>
+              <div className="history">
+                <IconButton
+                  icon={Undo2}
+                  label="Annuler"
+                  disabled={!ws.canUndo}
+                  onClick={ws.undo}
+                />
+                <IconButton
+                  icon={Redo2}
+                  label="Rétablir"
+                  disabled={!ws.canRedo}
+                  onClick={ws.redo}
+                />
+              </div>
+              <button
+                className="primary export-trigger"
+                disabled={!!calcError || !draft}
+                onClick={() => setModal("export")}
+              >
+                <Download size={17} />
+                Exporter le patron
+              </button>
+            </div>
+          </div>
+          {ws.error && (
+            <div className="notice warning" role="alert">
+              {ws.error}
+              <button onClick={() => setModal("copy")}>
+                Enregistrer une copie
+              </button>
+            </div>
+          )}
+          <div className="mobile-controls">
+            <button className="outline" onClick={() => setDrawer("left")}>
+              <UserRound size={15} />
+              Mannequin
+            </button>
+            <button className="outline" onClick={() => setDrawer("right")}>
+              <SlidersHorizontal size={15} />
+              {GARMENTS[garmentOf(p)].panel}
+            </button>
+          </div>
+          <div className="workspace">
+            <div className="left-column">{!compact && left}</div>
+            <div className="center-column">
+              <Workbench
+                p={p}
+                edit={ws.edit}
+                draft={draft}
+                view={view}
+                setView={setView}
+                calcError={calcError}
+                onSelect={selectZone}
+                trace={trace}
+                onTracePoint={tracePoint}
+                picking={picking}
+                onButtonPoint={endPick}
+                cancelPick={() => endPick({})}
+                cancelTrace={() => setTrace(null)}
+              />
+              <Stats draft={draft} p={p} />
+            </div>
+            <div className="right-column">{!compact && right}</div>
+          </div>
+          <div className="workspace-foot">
+            <span>
+              <i /> Atelier local
+            </span>
+            <button onClick={() => setModal("copy")}>
+              <Copy size={13} />
+              Dupliquer le projet
+            </button>
+          </div>
+        </main>
+      )}
+      {drawer && p && (
+        <Dialog
+          close={() => setDrawer("")}
+          title={drawer === "left" ? "Mannequin" : GARMENTS[garmentOf(p)].panel}
+        >
+          <div className="drawer-panel">{drawer === "left" ? left : right}</div>
+          <button className="primary full" onClick={() => setDrawer("")}>
+            Revenir au modèle
+          </button>
+        </Dialog>
+      )}
+      {["buttons", "zip"].includes(modal) && p && (
+        <FasteningDialog
+          p={p}
+          kind={modal}
+          edit={ws.edit}
+          close={close}
+          initial={modal === "buttons" ? buttonInitial : null}
+          onPick={startPick}
+        />
+      )}
+      {modal === "profiles" && p && (
+        <ProfilesDialog p={p} edit={ws.edit} close={close} />
+      )}
+      {modal === "guide" && (
+        <Guide close={close} garment={garmentOf(p)} patternId={p?.patternId} />
+      )}
+      {modal === "help" && (
+        <Dialog title="Utiliser l’atelier" close={close}>
+          <p>
+            Choisis un mannequin et entre ses mensurations. Tourne autour du
+            vêtement au doigt ou à la souris. Pour le modifier directement,
+            active « Retoucher », puis fais glisser la ligne de poitrine ou de
+            taille, le bassin ou l’ourlet.
+          </p>
+          <p>
+            « Patron à plat » montre les pièces et leurs coutures. Dans « Plan
+            de coupe », règle la largeur de ton tissu pour obtenir le métrage.
+            L’export A4 rassemble le dossier prêt à imprimer.
+          </p>
+          <p>
+            Les projets sont enregistrés sur le Mac. Depuis un iPad, ouvre
+            l’adresse indiquée par le lanceur sur le même réseau Wi-Fi.
+          </p>
+          <button className="outline" onClick={() => setModal("guide")}>
+            <BookOpen size={15} />
+            Guide de mesure
+          </button>
+        </Dialog>
+      )}
+      {modal === "export" && p && (
+        <ExportDialog
+          projectId={ws.activeId}
+          flush={ws.flush}
+          p={p}
+          draft={draft}
+          error={calcError}
+          edit={ws.edit}
+          close={close}
+        />
+      )}
+      {modal === "cut" && p && (
+        <CutDialog
+          p={p}
+          draft={draft}
+          edit={ws.edit}
+          close={close}
+          initial={cutInitial}
+          onTrace={(panel) => {
+            setModal("");
+            setView("3d");
+            setTrace({ panel });
+          }}
+        />
+      )}
+      {["new", "rename", "copy"].includes(modal) && (
+        <NameDialog
+          kind={modal}
+          initialModel={newModel}
+          browse={() => {
+            close();
+            setPage("patrons");
+          }}
+          initial={
+            modal === "rename"
+              ? p.name
+              : modal === "copy"
+                ? p.name + " — copie"
+                : newModel?.name || "Jupe droite"
+          }
+          close={close}
+          submit={async (name, garment, patternId) => {
+            if (modal === "rename") {
+              ws.edit((o) => ({ ...o, name }));
+              await ws.flush();
+            } else {
+              await ws.create(name, modal === "copy", garment, patternId);
+              setDraft(null);
+              setCalcError("");
+              setTrace(null);
+              setPicking(null);
+              setTab("coupe");
+              setPage("atelier");
+              setView("3d");
+            }
+          }}
+        />
+      )}
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

@@ -1,0 +1,767 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?><svg
+ xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" xml:lang="fr" xmlns:freesewing="http://freesewing.org/namespaces/freesewing" freesewing="4.10.2" class="freesewing" width="1507.17mm" height="938.28mm" viewBox="0 0 1507.17 938.28"
+>
+<title>Simon · FreeSewing</title><metadata>MIT License
+
+Copyright (c) 2022 Joost De Cock
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the &quot;Software&quot;), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED &quot;AS IS&quot;, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+</metadata>
+<style type="text/css"> <![CDATA[ 
+
+/* Sample classes */
+svg.freesewing path.sample {
+  stroke-width: 0.75
+}
+svg.freesewing path.sample-focus {
+  stroke-width: 1.5; fill: rgba(0,0,0,0.1)
+}
+/* Paperless grid */
+svg.freesewing path.grid {
+  stroke: #555;
+  stroke-width: 0.3;
+}
+svg.freesewing path.gridline {
+  stroke: #555;
+  stroke-width: 0.2;
+  fill: none;
+}
+svg.freesewing path.gridline-lg {
+  stroke: #777;
+  stroke-width: 0.2;
+  stroke-dasharray: 1.5,1.5;
+  fill: none;
+}
+svg.freesewing path.gridline-sm {
+  stroke: #999;
+  stroke-width: 0.1;
+  fill: none;
+}
+svg.freesewing path.gridline-xs {
+  stroke: #999;
+  stroke-width: 0.1;
+  stroke-dasharray: 0.5,0.5;
+  fill: none;
+}
+svg.freesewing path.gridbox {
+  fill: url(#grid);
+}
+  /* Reset */
+  svg.freesewing path,
+  svg.freesewing circle,
+  svg.freesewing rect {
+    fill: none;
+    stroke: none;
+  }
+
+  /* Defaults */
+  svg.freesewing path,
+  svg.freesewing circle {
+    stroke: #000;
+    stroke-opacity: 1;
+    stroke-width: 0.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* Stroke classes */
+  svg.freesewing .fabric {
+    stroke-width: 0.6;
+    stroke: #212121;
+  }
+  svg.freesewing .lining {
+    stroke-width: 0.6;
+    stroke: #10b981;
+  }
+  svg.freesewing .interfacing {
+    stroke-width: 0.6;
+    stroke: #a3a3a3;
+  }
+  svg.freesewing .canvas {
+    stroke-width: 0.6;
+    stroke: #d97706;
+  }
+  svg.freesewing .various {
+    stroke-width: 0.6;
+    stroke: #ef4444;
+  }
+  svg.freesewing .note {
+    stroke-width: 0.4;
+    stroke: #8b5cf6;
+  }
+  svg.freesewing .mark {
+    stroke-width: 0.4;
+    stroke: #3b82f6;
+  }
+  svg.freesewing .contrast {
+    stroke-width: 0.8;
+    stroke: #ec4899;
+  }
+
+  svg.freesewing .stroke-xs {
+    stroke-width: 0.1;
+  }
+  svg.freesewing .stroke-sm {
+    stroke-width: 0.2;
+  }
+  svg.freesewing .stroke-lg {
+    stroke-width: 0.6;
+  }
+  svg.freesewing .stroke-xl {
+    stroke-width: 1;
+  }
+  svg.freesewing .stroke-xxl,
+  svg.freesewing .stroke-2xl {
+    stroke-width: 2;
+  }
+  svg.freesewing .stroke-3xl {
+    stroke-width: 3;
+  }
+  svg.freesewing .stroke-4xl {
+    stroke-width: 4;
+  }
+
+  svg.freesewing .sa {
+    stroke-dasharray: 0.4, 0.8;
+  }
+  svg.freesewing .help {
+    stroke-width: 0.2;
+    stroke-dasharray: 15, 1.5, 1, 1.5;
+  }
+  svg.freesewing .dotted {
+    stroke-dasharray: 0.4, 0.8;
+  }
+  svg.freesewing .dashed {
+    stroke-dasharray: 1, 1.5;
+  }
+  svg.freesewing .lashed {
+    stroke-dasharray: 6, 6;
+  }
+  svg.freesewing .hidden {
+    stroke: none;
+    fill: none;
+  }
+  svg.freesewing .no-stroke { stroke: none !important; }
+  svg.freesewing .no-fill { fill: none !important; }
+  svg.freesewing .muted {
+    stroke-opacity: 0.15;
+    fill-opacity: 0.15;
+  }
+
+  /* Fill classes */
+  svg.freesewing .fill-fabric {
+    fill: #212121;
+  }
+  svg.freesewing .fill-lining {
+    fill: #10b981;
+  }
+  svg.freesewing .fill-interfacing {
+    fill: #a3a3a3;
+  }
+  svg.freesewing .fill-canvas {
+    fill: #d97706;
+  }
+  svg.freesewing .fill-various {
+    fill: #ef4444;
+  }
+  svg.freesewing .fill-note {
+    fill: #8b5cf6;
+  }
+  svg.freesewing .fill-mark {
+    fill: #3b82f6;
+  }
+  svg.freesewing .fill-contrast {
+    fill: #ec4899;
+  }
+
+  /* Text */
+  svg.freesewing text {
+    font-size: 5px;
+    font-family: -apple-system, system-ui, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+      Arial, sans-serif;
+    fill: #000;
+    text-anchor: start;
+    font-weight: 200;
+    dominant-baseline: ideographic;
+  }
+  svg.freesewing .text-xs {
+    font-size: 3px;
+  }
+  svg.freesewing .text-sm {
+    font-size: 4px;
+  }
+  svg.freesewing .text-lg {
+    font-size: 7px;
+  }
+  svg.freesewing .text-xl {
+    font-size: 9px;
+  }
+  svg.freesewing .text-xxl {
+    font-size: 12px;
+  }
+  svg.freesewing .text-4xl {
+    font-size: 36px;
+  }
+
+  svg.freesewing .center {
+    text-anchor: middle;
+  }
+  svg.freesewing .baseline-center {
+    alignment-baseline: central;
+    dominant-baseline: central;
+  }
+
+  svg.freesewing .right {
+    text-anchor: end;
+  }
+
+  /* Bartack */
+  svg.freesewing path.bartack {
+    stroke-width: 2;
+    stroke: #fd7e14;
+    stroke-linecap: butt;
+  }
+
+]]>
+</style>
+<defs>
+ button="
+<g id="button"
+transform="scale(1)">
+  <circle
+    cx="0" cy="0" r="3.4"
+    class="mark"
+  ></circle>
+  <circle cx="-1" cy="-1" r="0.5" class="no-stroke fill-mark"></circle>
+  <circle cx="1"  cy="-1" r="0.5" class="no-stroke fill-mark"></circle>
+  <circle cx="1"  cy="1"  r="0.5" class="no-stroke fill-mark"></circle>
+  <circle cx="-1" cy="1"  r="0.5" class="no-stroke fill-mark"></circle>
+</g>" buttonhole="
+<g id="buttonhole"
+transform="scale(1)">
+  <path
+    class="mark"
+    d="M -1,-5 L 1,-5 L 1,5 L -1,5 z"
+  ></path>
+</g>" buttonhole-start="
+<g id="buttonhole-start"
+transform="scale(1)">
+  <path
+    class="mark"
+    d="M -1,-10 L 1,-10 L 1,0 L -1,0 z"
+  ></path>
+</g>" buttonhole-end="
+<g id="buttonhole-end"
+transform="scale(1)">
+  <path
+    class="mark"
+    d="M -1,0 L 1,0 L 1,10 L -1,10 z"
+  ></path>
+</g>" snap-stud-grad="
+<radialGradient id="snap-stud-grad" cx="50%" cy="50%" r="50%" fx="50%" fy="50%"
+transform="scale(1)">
+  <stop offset="30%" style="stop-color:rgb(235,235,235); stop-opacity:1"></stop>
+  <stop offset="80%" style="stop-color:rgb(100,100,100);stop-opacity:1"></stop>
+</radialGradient>" snap-stud="
+<g id="snap-stud"
+transform="scale(1)">
+  <circle id="snap-stud-circle-edge" cx="0" cy="0" r="3.4"
+    style="stroke:#666;fill:#dddddd;stroke-width:0.3;"
+  ></circle>
+  <circle id="snap-stud-circle-middle" cx="0" cy="0" r="1.8"
+    style="stroke:none;fill:url(#snap-stud-grad);"
+  ></circle>
+  <path
+    id="snap-stud-lines" style="fill:none;stroke:#666; stroke-width:0.2;"
+    d="M -2,0 L -3,0 M 2,0 L 3,0 M 0,2 L 0,3 M 0,-2 L 0,-3 M 1.5,1.5 L 2.1,2.1 M -1.5,1.5 L -2.1,2.1 M -1.5,-1.5 L -2.1,-2.1 M 1.5,-1.5 L 2.1,-2.1"
+  ></path>
+</g>" snap-socket="
+<g id="snap-socket"
+transform="scale(1)">
+  <circle id="snap-socket-circle-edge" cx="0" cy="0" r="3.4"
+    style="stroke:#666;fill:#bbbbbb;stroke-width:0.3;"
+  ></circle>
+  <circle id="snap-socket-circle-middle" cx="0" cy="0" r="2"
+    style="stroke:#666;fill:#dddddd; stroke-width:0.4;"
+  ></circle>
+  <path
+    style="fill:none;stroke:#666; stroke-width:0.5;"
+    d="M -1.7,-1 L -1.7,1 M 1.7,-1 L 1.7,1" id="snap-socket-lines"
+  ></path>
+</g>" eyelet="
+<g id="eyelet">
+  <circle id="eyelet-circle" cx="0" cy="0" r="3.4" class="no-full stroke-mark mark" stroke-width="1" fill="none" stroke="currentColor">
+  </circle>
+</g>" cutonfoldFrom="
+<marker orient="auto" refY="0" refX="0" id="cutonfoldFrom" style="overflow:visible;" markerWidth="12" markerHeight="8" transform="scale(1)">
+	<path class="note fill-note" d="M 0,0 L 12,-4 C 10,-2 10,2 12,4 z" transform="scale(1)"/>
+</marker>" cutonfoldTo="
+<marker orient="auto" refY="0" refX="0" id="cutonfoldTo" style="overflow:visible;" markerWidth="12" markerHeight="8" transform="scale(1)">
+	<path class="note fill-note" d="M 0,0 L -12,-4 C -10,-2 -10,2 -12,4 z" transform="scale(1)"/>
+</marker>" dimensionFrom="
+<marker orient="auto" refY="0" refX="0" id="dimensionFrom" style="overflow:visible;" markerWidth="12" markerHeight="8">
+	<path class="mark fill-mark" d="M 0,0 L 12,-4 C 10,-2 10,2 12,4 z" transform="scale(1)"/>
+</marker>" dimensionTo="
+<marker orient="auto" refY="0" refX="0" id="dimensionTo" style="overflow:visible;" markerWidth="12" markerHeight="8">
+	<path class="mark fill-mark" d="M 0,0 L -12,-4 C -10,-2 -10,2  -12,4 z" transform="scale(1)"/>
+</marker>" grainlineFrom="
+<marker orient="auto" refY="0" refX="0" id="grainlineFrom" style="overflow:visible;" markerWidth="12" markerHeight="8">
+	<path class="note fill-note" d="M -10,0 L 2,-4 C 0,-2 0,2  2,4 z" transform="scale(1)"/>
+</marker>" grainlineTo="
+<marker orient="auto" refY="0" refX="0" id="grainlineTo" style="overflow:visible;" markerWidth="12" markerHeight="8">
+	<path class="note fill-note" d="M 10,0 L -2,-4 C 0,-2 -2,2  -2,4 z" transform="scale(1)"/>
+</marker>" logo="<g id="logo" transform="scale(2) translate(-12.55 -18)"><path class="logo" fill="currentColor" d="m18.56 0c-0.4945 0.3515-0.469 0.3065-0.8685 0.437-0.916 0.2995-1.7945 0.135-2.837 0.048-0.3135-0.035-0.6245-0.0555-0.928-0.0575-1.5325-0.0105-2.834 0.439-3.0805 1.694-0.4545 0.2755-0.8725 0.609-1.2865 0.943-0.884 0.6975-1.5495 1.55-2.0035 2.5775-0.62 1.5175-0.06 3.146 0.2175 4.684 0.066 0.36 0.135 0.703 0.172 0.8355 0.0525 0.1865 0.145 0.3645 0.2455 0.5245 0.0235 4e-3 0.1475-0.187 0.177-0.2715 0.043-0.123 0.0385-0.3205-0.0085-0.4905-0.104-0.3825-0.203-0.693-0.2115-0.849-0.015-0.293 0.042-0.5635 0.149-0.6975 0.038-0.0475 0.125 0.1975 0.1025 0.2885-0.0265 0.1095-0.0465 0.297-0.038 0.3835 0.0235 0.293 0.0665 0.6065 0.12 0.8805 0.0685 0.3535 0.098 0.5805 0.0855 0.6685-9e-3 0.064-0.039 0.1285-0.154 0.3265-0.1 0.1735-0.152 0.314-0.16 0.438-0.0085 0.121 0.028 0.4235 0.062 0.4975 0.0495 0.1155 0.1985 0.237 0.3285 0.267 0.1245 0.0475 0.187 0.146 0.251 0.2565 0.1555 0.2965 0.2755 0.6575 0.3945 1.2015 0.058 0.2605 0.1065 0.493 0.122 0.615-0.96 1e-3 -2.1895 0.0015-3.3095 0.0015-0.377 6e-3 -1.058-0.171-1.6825-0.212-0.0905-0.977-0.5195-2.112-1.2535-2.178-0.501-0.0455-0.9165 0.145-1.268 0.9365l0.01 0.0425c0.2075-0.1735 0.4265-0.704 1.2155-0.6675 0.606 0.0275 0.808 1.1745 0.868 1.8645-0.369 0.027-0.683 0.1405-0.847 0.424h-0.0035c0 5e-4 0 0.0015 0.0015 0.0025-0.0015 1e-3 -0.0015 2e-3 -0.0015 3e-3h0.0035c0.169 0.2905 0.4945 0.403 0.877 0.4255 0.2555 7.225 7.047 8.157 8.903 8.157 6.924 0 9.348-4.705 9.7125-6.5685 0.1705 0.794-0.3665 1.8055-0.495 2.552 1.4605-1.6885 1.1965-3.312 0.9295-4.945 0.222 0.264 0.5225 0.4275 0.93 0.337-0.2905-0.194-0.6845-0.058-0.9205-0.8765-0.103-0.3535-0.192-0.6185-0.2805-0.841-0.191-0.7165-0.462-1.401-0.795-2.068-0.281-0.7235-0.0955-1.1925-0.1235-1.8135 0.5055 1.667 0.8215 2.1105 1.4115 2.285-1.484-1.788-0.976-4.5565-1.8145-7.0275 0.3795 0.223 0.8125 0.29 1.2735 0.0175-0.446-0.127-0.891 0.2085-1.531-0.732-0.5405-1.0515-1.3235-1.828-2.2735-2.513-0.509-0.332-1.074-0.555-1.642-0.762 0.5785-0.145 1.2245-0.66 1.2545-1.0445zm-0.9705 5.5535c0.762 0.278 1.602 1.334 1.5925 2.37v0.058c-0.0205 1.407-0.66 2.1635-0.633 3.1005 0.0345 1.1035 0.5095 1.4885 0.604 1.6725-0.162-0.6805-0.257-1.5365-0.043-2.2145 0.275-0.872 0.5525-1.594 0.5325-2.277-0.01-0.16-0.078-0.7585-0.1235-1.0235 0.817 1.179-0.177 2.8935 0.109 4.0155 0.497 1.9545 2.7245 2.2015 2.0615 6.1395-0.5835 3.462-4.5815 6.0895-8.6795 6.0895-3.038 0-8.3025-1.6815-8.5625-7.646 0.6175-0.044 1.2815-0.216 1.654-0.21 1.126 0 2.412 5e-4 3.381 1e-3 0.182 0.821 0.3185 1.019 1.009 1.566 0.768 0.604 0.947 0.6775 2.083 0.6885 1.1365 0.0115 1.4735-0.232 2.576-1.275 0.238-0.279 0.341-0.6445 0.4565-0.988 1.134-0.0105 1.961-0.0305 2.7745-0.0685 0.8285-0.0375 0.9455 0 2.2805-0.1375-1.335-0.1375-1.452-0.1-2.2805-0.138-0.792-0.036-1.594-0.0565-2.6785-0.0665 0.091-0.4085 0.221-0.8075 0.3595-1.202 0.0855-0.2325 0.186-0.459 0.289-0.6845l0.1125-0.035c0.217-0.077 0.409-0.242 0.4855-0.465 0.0985-0.2955 0.0285-0.6275-0.162-0.869-0.0655-0.0905-0.147-0.206-0.1805-0.257-0.1005-0.159-0.103-0.2475-0.018-0.8385 0.0715-0.495 0.0795-0.754 0.03-1.005-0.01-0.1435-0.011-0.4385-0.0155-0.518 0.038 0.021 0.1205 0.209 0.204 0.4635 0.083 0.2555 0.0965 0.3085 0.1155 0.526 0.021 0.247-0.0715 0.43-0.1475 0.7985-0.038 0.19-0.0715 0.3665-0.0715 0.3905 0 0.0255 0.018 0.0795 0.037 0.1215 0.0445 0.094 0.128 0.226 0.1435 0.226 0.2725-0.3005 0.4325-0.6715 0.575-1.048 0.15-0.426 0.194-0.878 0.299-1.3165 0.085-0.382 0.183-0.7645 0.2135-1.1565 0.0615-0.765 0.0255-1.305-0.1435-2.102-0.0405-0.18-0.1575-0.5235-0.239-0.6855zm-2.68 3.7685c0.2925-0.0035 0.582 0.032 0.8575 0.1115 0.3745 0.1435 0.427 0.478 0.496 0.8535 0.0385 0.24 0.037 0.4125-0.0065 0.6945-0.0305 0.409-0.193 0.7255-0.548 0.948-0.5355 0.099-1.108 0.1945-1.562-0.16-0.381-0.525-0.6105-1.1885-0.523-1.8355 0.0555-0.2655 0.179-0.4035 0.433-0.486 0.2735-0.0785 0.563-0.1215 0.853-0.126zm-4.4415 0.0475c0.2735-0.0025 0.55 0.0265 0.702 0.1235 0.6525 0.4415 0.443 1.16 0.185 1.7905-0.3755 0.8255-1.1875 0.795-1.9745 0.7885-0.4355-0.1275-0.4755-0.4845-0.5385-0.866-0.054-0.3685-0.169-0.7635-0.073-1.134 0.2465-0.596 1.1475-0.6645 1.699-0.7025zm9.9515 0.103c0.0035 1.5865 0.2745 2.366 0.8185 3.4895-0.3205-0.6115-0.7785-0.9595-0.949-1.6905-0.326-1.4115 0.0255-1.3325 0.1305-1.799zm-7.9065 1.149c0.086 0.087 0.1275 0.207 0.202 0.3025 0.0575-0.0985 0.1165-0.1965 0.1905-0.284 0.0385 1e-3 0.0855 0.077 0.128 0.213 0.182 0.503 0.2175 1.0565 0.4535 1.54 0.2205 0.35-0.0805 0.554-0.411 0.57-0.241-5e-4 -0.343-0.165-0.4845-0.328-0.0365 0.1065-0.106 0.175-0.189 0.247-0.211 0.177-0.6245 0.1115-0.6885-0.1675 0.085-0.533 0.3565-1.0225 0.5345-1.5335 0.0885-0.1865 0.0895-0.3295 0.2645-0.5595zm-3.096 2.6925c0.1065 0 0.399 0.1985 0.4585 0.3105 0.041 0.0745 0.1345 0.3645 0.141 0.435 0.0105 0.084-0.015 0.283-0.041 0.337-0.019 0.0385-0.0335 0.044-0.0555 0.019-0.0185-0.021-0.2635-0.491-0.42-0.802-0.123-0.249-0.136-0.2995-0.083-0.2995zm6.111 0.1555c4e-3 5e-4 0.01 2e-3 0.0155 0.0035 0.033 0.0135 0.01 0.1305-0.114 0.5555-0.0235 0.128-0.0805 0.229-0.164 0.313-0.0275 0-0.04-0.032-0.083-0.2095-0.0365-0.1515-0.0405-0.2865-0.015-0.4075 0.044-0.1515 0.222-0.198 0.3605-0.255zm-0.7415 0.9265c0.0105-2e-3 0.0205 0.0035 0.0335 0.014 0.045 0.0315 0.0515 0.1145 0.0215 0.277-0.0365 0.209-0.0445 0.232-0.0985 0.2535-0.0235 0.0105-0.0655 0.018-0.0935 0.018-0.0505-9e-3 -0.0635-0.05-0.0515-0.112 0-0.13 0.038-0.243 0.124-0.3765 0.0325-0.05 0.049-0.0715 0.0645-0.074zm-4.3165 0.0095c0.0345 0 0.1385 0.075 0.177 0.127 0.043 0.055 0.092 0.3825 0.0645 0.439-0.0315 0.071-0.1855 0.0355-0.228-0.053-0.026-0.053-0.0875-0.339-0.0875-0.407 0-0.063 0.0305-0.106 0.074-0.106zm3.9455 0.0865c0.042 0.06 0.053 0.137 0.044 0.306l-0.0085 0.154-0.044 0.044c-0.0265 0.0245-0.0715 0.0545-0.0985 0.067-0.0595 0.028-0.105 0.0305-0.1135 8e-3 -0.01-0.03 7e-3 -0.221 0.0255-0.2855 0.0215-0.0665 0.118-0.265 0.15-0.307 0.0145-0.0385 0.0315 0.0095 0.045 0.0135zm-2.5105-9e-3c0.0905 0.023 0.1305 0.1045 0.18 0.1785l0.0335 0.066-0.047 0.1635c-0.025 0.09-0.0515 0.171-0.0595 0.18-9e-3 0.01-0.0425 0.015-0.092 0.0145-0.132-0.0035-0.147-9e-3 -0.1825-0.063l-0.033-0.049 0.028-0.1375c0.0405-0.198 0.06-0.2575 0.105-0.3085 0.0235-0.0275 0.047-0.0425 0.0675-0.0445zm-0.8355 0.1415 0.0745 0.0745 0.0125 0.1685c0.0065 0.092 0.0095 0.1775 0.0045 0.188-0.0045 0.0145-0.0315 0.0185-0.115 0.0185h-0.1085c-0.058-0.0635-0.076-0.141-0.1005-0.221-0.057-0.2405-0.057-0.35 2e-3 -0.3645 0.0965 6e-3 0.16 0.076 0.2305 0.136zm2.9-0.1155c0.118 0.0315 0.0945 0.219 0.094 0.353-9e-3 0.217-0.0175 0.262-0.0455 0.29-0.0485 0.0485-0.1835 0.0215-0.249-0.0505-0.0215-0.026-0.0235-0.034-0.0065-0.1395 0.0195-0.1285 0.0445-0.2085 0.1-0.3185 0.0405-0.079 0.0785-0.1285 0.107-0.1345zm-2.663 0.01c0.0065-5e-4 0.017 0 0.027 1e-3 0.075 6e-3 0.145 0.055 0.207 0.145l0.05 0.0735c0.0045 0.1205 0 0.2475-0.0215 0.3595-0.013 0.0065-0.067 0.0165-0.12 0.0215-0.092 0.0085-0.1005 0.0065-0.1325-0.0215-0.0445-0.038-0.057-0.1085-0.068-0.3425-0.0065-0.191-2e-3 -0.2335 0.058-0.2365zm1.1345 0.04c0.0805 0.017 0.1315 0.06 0.154 0.1305 0.018 0.0605 0.029 0.399 0.0115 0.4225-6e-3 0.01-0.044 0.0225-0.0875 0.028-0.162 0.0205-0.305 5e-3 -0.319-0.0335-0.018-0.044 0.1025-0.48 0.147-0.534 0.019-0.042 0.065-0.0095 0.094-0.0135zm1.049 3e-3c0.0355-0.0035 0.0735 0.0305 0.1105 0.103 0.03 0.0605 0.0345 0.0815 0.0345 0.217 0 0.108-0.0065 0.1545-0.018 0.1645-0.01 8e-3 -0.0505 0.0225-0.0935 0.0335-0.075 0.0195-0.0915 0.0215-0.115 0.0135l-0.1125-0.0205 0.0085-0.067c8e-3 -0.0875 0.0655-0.2815 0.106-0.3655 0.024-0.05 0.0515-0.075 0.0795-0.0785zm-0.489 0.0015c0.0235-1e-3 0.0345 0.0045 0.0495 0.021 0.0355 0.042 0.0805 0.166 0.109 0.2985 0.038 0.1865 0.038 0.186-0.0435 0.2105-0.0355 0.011-0.1105 0.0225-0.164 0.0255-0.1765 9e-3 -0.19-0.0015-0.1685-0.1575 0.017-0.139 0.0855-0.358 0.115-0.374 0.032-0.017 0.069-0.0165 0.1025-0.024zm-8.9965 0.7045c0.0015-5e-4 0.0035 0 0.0035 0 0.0045 0.0975 0.0045 0.196 0.0065 0.294-0.2475-0.019-0.4295-0.078-0.4295-0.1475 0-0.0685 0.1755-0.127 0.4195-0.1465zm0.4325 0.0085c0.2005 0.025 0.339 0.0775 0.3365 0.138 0 0.061-0.134 0.113-0.333 0.1375-2e-3 -0.0915-2e-3 -0.1835-0.0035-0.2755zm9.363 0.2665c0.017-0.0015 0.0245-3e-3 0.0505-5e-4 0.104 0.0105 0.119 0.017 0.119 0.052 0 0.046-0.079 0.1845-0.1325 0.2325-0.025 0.024-0.0595 0.044-0.0715 0.044-0.06 0-0.095-0.1265-0.067-0.243 0.017-0.063 0.048-0.0825 0.1015-0.085zm-0.3775 0.0415c0.0465-4e-3 0.0915 0.0085 0.1365 0.0145-0.013 0.1315-0.072 0.239-0.1815 0.3105-0.027 0-0.0405-0.0515-0.0405-0.164 0-0.134 7e-3 -0.1595 0.0855-0.161zm-0.414 0.0485c0.0965 0 0.1815 0.0045 0.1855 0.01 0.018 0.017-0.034 0.146-0.1105 0.277-0.0655 0.1165-0.075 0.125-0.1155 0.128-0.159-0.018-0.1545-0.2045-0.179-0.3325 0-0.076 0.017-0.0825 0.2195-0.0825zm-1.5045 0.0145c0.1105 2e-3 0.1535 0.0185 0.1535 0.061 0 0.054-0.041 0.1615-0.0645 0.175-0.0355 0.0195-0.0385 0.0185-0.1085-0.0545-0.1105-0.124-0.123-0.147 0.0195-0.1815zm0.532 0.0055c2e-3 3e-3 0.0235 0.042 0.045 0.086 0.047 0.0915 0.0505 0.1315 0.017 0.162-0.079 0.045-0.0955 0.0195-0.167-0.026-0.083-0.0785-0.1485-0.184-0.127-0.206 0.074-0.0265 0.1555-0.0165 0.232-0.016zm0.211 0.0025 0.1975 0.0035c0.077 0 0.1435 4e-3 0.147 0.01 0.0135 0.012-0.03 0.269-0.0535 0.327-0.027 0.065-0.1215 0.0655-0.1705-0.0115-0.07-0.1105-0.116-0.2035-0.1175-0.2675z"/></g>" notch="
+<g id="notch" transform="scale(1)">
+  <circle cy="0" cx="0" r="1.4" class="fill-note"></circle>
+  <circle cy="0" cx="0" r="2.8" class="note"></circle>
+</g>" bnotch="
+<g id="bnotch" transform="scale(1)">
+  <path d="M -1.1 -1.1 L 1.1 1.1 M 1.1 -1.1 L -1.1 1.1" class="note"></path>
+  <circle cy="0" cx="0" r="2.8" class="note"></circle>
+</g>" pleat="
+<marker id="pleatTo" markerWidth="10" markerHeight="6" orient="auto" refY="3" refX="10">
+	<path d="M 10,3 L 0,0 C 2,2 2,4 0,6 z" class="fill-note note" transform="scale(1)" />
+</marker>
+" sewTogetherStart="
+<marker id="sewTogetherStart" markerWidth="10" markerHeight="6" orient="auto" refX="1" refY="2">
+	<path d="M 0,2 L 6,0 C 5,1 5,3 6,4 z" class="fill-note note" transform="scale(1)" />
+</marker>" sewTogetherEnd="
+<marker id="sewTogetherEnd" markerWidth="10" markerHeight="6" orient="auto" refX="6" refY="2">
+	<path d="M 6,2 L 0,0 C 1,1 1,3 0,4 z" class="fill-note note" transform="scale(1)" />
+</marker>" sewTogetherCross="
+<marker id="sewTogetherCross" markerWidth="5" markerHeight="5" orient="auto" refX="2.5" refY="2.5">
+  <path d="M 0,0 L 5,5 M 5,0 L 0,5" class="note" transform="scale(1)" />
+</marker>"
+</defs>
+
+
+<!-- Start of group #fs-container -->
+<g id="fs-container">
+
+<!-- Start of group #fs-stack-simon.back -->
+<g id="fs-stack-simon.back"  transform="translate(1276.8572904505154, -108.78927599672082)">
+
+<!-- Start of group #fs-stack-simon.back-part-simon.back -->
+<g id="fs-stack-simon.back-part-simon.back"  transform="translate(-77.52000000000001, 0)">
+<path  class="fabric" id="fs-1" d="M 0,750 L 120.75,750 C 181.13,750 181.13,675 241.5,675 L 241.5,600 C 241.5,567.5 246.53,535 246.53,470 C 246.53,374.98 296.95,279.95 296.95,279.95 C 280.76,279.95 260.86,266.26 253.38,258.77 C 238.4,243.8 232.2,208.15 232.2,157.52 C 232.2,144.18 232.26,131.97 232.41,120.79 L 0,120.79 z" />
+<path  class="fabric sa" id="fs-2" d="M 251.5,675 L 251.5,600 C 251.5,579.17 253.57,558.34 255.05,528.94 C 255.87,512.99 256.52,493.84 256.52,470.5 L 256.53,470 C 256.53,423.26 268.89,376.98 281.17,342.36 C 293.28,308.23 305.39,285.4 305.84,284.54 L 296.95,269.95 C 294.17,269.95 291.25,269.36 288.32,268.46 C 281.48,266.35 274.67,262.53 269.19,258.75 C 265.52,256.22 262.46,253.71 260.45,251.7 C 246.52,237.78 242.2,204.01 242.2,157.52 C 242.2,144.18 242.26,131.97 242.41,120.79 L 232.41,110.79 L 0,110.79" />
+<path  class="note" marker-start="url(#cutonfoldFrom)" marker-end="url(#cutonfoldTo)" data-text="plugin-annotations:cutOnFoldAndGrainline" data-text-class="center fill-note" id="fs-3" d="M 0,152.25 L 15,152.25 L 15,718.54 L 0,718.54" />
+<text><textPath xlink:href="#fs-3"  startOffset="50%" ><tspan  class="center fill-note">Au pli / droit-fil</tspan></textPath>
+</text>
+<path  class="contrast help" id="fs-4" d="M 0,280 L 287.5,280" />
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine" id="fs-5" d="M 0,280 L 287.5,280" />
+<text><textPath xlink:href="#fs-5"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine</tspan></textPath>
+</text>
+<path  class="contrast help" id="fs-6" d="M 0,470 L 287.5,470" />
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine" id="fs-7" d="M 0,470 L 287.5,470" />
+<text><textPath xlink:href="#fs-7"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille</tspan></textPath>
+</text>
+<path  class="fabric" id="fs-8" d="M 147.92,327.46 C 147.92,327.46 134.26,441.49 134.26,470 C 134.26,489.5 147.92,567.5 147.92,567.5 C 147.92,567.5 161.57,489.5 161.57,470 C 161.57,441.49 147.92,327.46 147.92,327.46 z" />
+<path  class="fabric sa" id="fs-9" d="M 0,780 L 120.75,780 C 173.08,780 189.46,737.84 222.59,711.54 C 227.51,707.63 233.44,705 241.5,705" />
+<path  class="fabric sa" id="fs-10" d="M 0,750 L 0,780M 241.5,705 L 251.5,675M 0,110.79 L 0,120.79" />
+<path  class="fabric stroke-sm dashed" id="fs-11" d="M 15.75,120.79 L 15.75,243.8M 20.48,120.79 L 20.48,243.8M 25.2,120.79 L 25.2,243.8" />
+<text  class="text-4xl fill-note font-bold left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 74.2375 279.95)" x="74.24" y="279.95"><tspan>3 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 74.2375 279.95)" x="74.24" y="283.95"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 74.2375 279.95)" class="text-lg fill-current font-bold left" x="74.24" y="295.95"><tspan>Dos </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 74.2375 279.95)" x="74.24" y="303.95"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 74.2375 279.95)" x="74.24" y="311.95"><tspan>Couper 1 au pli dans tissu principal</tspan><tspan x="74.24" dy="8"> </tspan>
+</text>
+<use x="74.24" y="374.98" xlink:href="#logo"  transform="translate(74.24, 374.98) scale(1) translate(-74.24, -374.98)"></use>
+<use x="232.41" y="120.79" xlink:href="#notch"  transform="translate(232.41, 120.79) scale(1) translate(-232.41, -120.79)"></use>
+</g>
+<!-- end of group #fs-stack-simon.back-part-simon.back -->
+</g>
+<!-- end of group #fs-stack-simon.back -->
+
+<!-- Start of group #fs-stack-simon.buttonholePlacket -->
+<g id="fs-stack-simon.buttonholePlacket"  transform="translate(1464.8372904505154, 675.2107240032792)">
+
+<!-- Start of group #fs-stack-simon.buttonholePlacket-part-simon.buttonholePlacket -->
+<g id="fs-stack-simon.buttonholePlacket-part-simon.buttonholePlacket"  transform="translate(0, 0)">
+</g>
+<!-- end of group #fs-stack-simon.buttonholePlacket-part-simon.buttonholePlacket -->
+</g>
+<!-- end of group #fs-stack-simon.buttonholePlacket -->
+
+<!-- Start of group #fs-stack-simon.buttonPlacket -->
+<g id="fs-stack-simon.buttonPlacket"  transform="translate(1468.8372904505154, 675.2107240032792)">
+
+<!-- Start of group #fs-stack-simon.buttonPlacket-part-simon.buttonPlacket -->
+<g id="fs-stack-simon.buttonPlacket-part-simon.buttonPlacket"  transform="translate(0, 0)">
+</g>
+<!-- end of group #fs-stack-simon.buttonPlacket-part-simon.buttonPlacket -->
+</g>
+<!-- end of group #fs-stack-simon.buttonPlacket -->
+
+<!-- Start of group #fs-stack-simon.collar -->
+<g id="fs-stack-simon.collar"  transform="translate(587.0489957209124, 640.8237182527465)">
+
+<!-- Start of group #fs-stack-simon.collar-part-simon.collar -->
+<g id="fs-stack-simon.collar-part-simon.collar"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-12" d="M 0,37.57 C 132.14,37.57 188.78,50.79 188.78,50.79 L 193.75,-6.08 C 193.75,-6.08 132.14,0 94.39,0 L 0,0 L -94.39,0 C -132.14,0 -193.75,-6.08 -193.75,-6.08 L -188.78,50.79 C -188.78,50.79 -132.14,37.57 0,37.57 z" />
+<path  class="fabric dashed" id="fs-13" d="M 193.75,-6.08 C 193.75,-6.08 132.14,1.13 94.39,1.13 L -94.39,1.13 C -132.14,1.13 -193.75,-6.08 -193.75,-6.08" />
+<path  class="dotted" id="fs-14" d="M 0,0 L 0,37.57" />
+<path  class="fabric sa" id="fs-15" d="M 0,47.57 C 66.68,47.57 113.48,50.85 143.64,54.13 C 172.35,57.25 185.74,60.36 186.68,60.57 L 198.74,51.66 L 203.71,-5.21 L 192.79,-16.03 C 190.82,-15.84 131.78,-10 94.39,-10 L 0,-10 L -94.39,-10 C -104.77,-10 -116.81,-10.45 -128.85,-11.09 L -128.31,-11.08 C -138.52,-11.63 -148.73,-12.33 -157.93,-13.03 C -177.11,-14.48 -192.02,-15.95 -193,-16.05 L -203.71,-5.21 L -198.74,51.66 L -186.68,60.57 C -185.74,60.36 -172.35,57.25 -143.64,54.13 C -113.48,50.85 -66.68,47.57 0,47.57 z" />
+<path  class="dotted" id="fs-16" d="M 192.62,-16.01 C 191.64,-15.9 176.73,-14.16 157.33,-12.41 L 157.57,-12.44 C 148.37,-11.61 138.16,-10.78 127.95,-10.13 C 116.4,-9.39 104.58,-8.87 94.39,-8.87 L -94.39,-8.87 C -104.58,-8.87 -116.4,-9.39 -128.21,-10.15 C -138.42,-10.8 -148.63,-11.63 -157.83,-12.46 C -176.97,-14.18 -191.88,-15.93 -192.86,-16.04" />
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-17" d="M -118.93,18.22 L 118.93,18.22" />
+<text><textPath xlink:href="#fs-17"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<path  class="hidden" data-text-dy="8" data-text-class="text-sm fill-note center" data-text="simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:cutUndercollarSmaller" id="fs-18" d="M -193.75,-6.08 C -193.75,-6.08 -132.14,1.13 -94.39,1.13 L 94.39,1.13 C 132.14,1.13 193.75,-6.08 193.75,-6.08" />
+<text><textPath xlink:href="#fs-18"  startOffset="50%" ><tspan  dy="8" class="text-sm fill-note center">Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Recouper le dessous de col légèrement plus petit</tspan></textPath>
+</text>
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.6, 0, 0, 0.6, 8, 7.514880000000002) rotate(0 20 18.787200000000002)" x="20" y="18.79"><tspan>7 + 8 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.6, 0, 0, 0.6, 8, 7.514880000000002) rotate(0 20 18.787200000000002)" x="20" y="22.79"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.6, 0, 0, 0.6, 8, 7.514880000000002) rotate(0 20 18.787200000000002)" class="text-lg fill-current font-bold left" x="20" y="34.79"><tspan>Col et dessous de col </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.6, 0, 0, 0.6, 8, 7.514880000000002) rotate(0 20 18.787200000000002)" x="20" y="42.79"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.6, 0, 0, 0.6, 8, 7.514880000000002) rotate(0 20 18.787200000000002)" x="20" y="50.79"><tspan>Couper 1 dans tissu principal</tspan><tspan x="20" dy="8"> Couper 1 dans tissu principal</tspan><tspan x="20" dy="8"> Couper 1 dans entoilage</tspan><tspan x="20" dy="8"> Couper 1 dans entoilage</tspan><tspan x="20" dy="8"> </tspan>
+</text>
+<use x="0" y="37.57" xlink:href="#notch"  transform="translate(0, 37.57) scale(1) translate(0, -37.57)"></use>
+<use x="188.78" y="50.79" xlink:href="#notch"  transform="translate(188.78, 50.79) scale(1) translate(-188.78, -50.79)"></use>
+<use x="-188.78" y="50.79" xlink:href="#notch"  transform="translate(-188.78, 50.79) scale(1) translate(188.78, -50.79)"></use>
+<use x="193.75" y="-6.08" xlink:href="#notch"  transform="translate(193.75, -6.08) scale(1) translate(-193.75, 6.08)"></use>
+<use x="-193.75" y="-6.08" xlink:href="#notch"  transform="translate(-193.75, -6.08) scale(1) translate(193.75, 6.08)"></use>
+<use x="-94.39" y="0" xlink:href="#notch"  transform="translate(-94.39, 0) scale(1) translate(94.39, 0)"></use>
+<use x="94.39" y="0" xlink:href="#notch"  transform="translate(94.39, 0) scale(1) translate(-94.39, 0)"></use>
+</g>
+<!-- end of group #fs-stack-simon.collar-part-simon.collar -->
+</g>
+<!-- end of group #fs-stack-simon.collar -->
+
+<!-- Start of group #fs-stack-simon.collarStand -->
+<g id="fs-stack-simon.collarStand"  transform="translate(596.1580773010039, 730.584808786303)">
+
+<!-- Start of group #fs-stack-simon.collarStand-part-simon.collarStand -->
+<g id="fs-stack-simon.collarStand-part-simon.collarStand"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-19" d="M 0,15.2 C 38.76,15.2 96.21,20.94 134.94,22.29 C 154.31,22.97 173.96,22.97 193.34,23.31 L 208.54,23.58 C 208.8,8.38 209.07,-6.82 193.87,-7.08 C 178.67,-7.35 155.37,-7.41 136,-8.09 C 97.27,-9.44 38.76,-15.2 0,-15.2 C -38.76,-15.2 -97.27,-9.44 -136,-8.09 C -155.37,-7.41 -178.67,-7.35 -193.87,-7.08 C -203.36,-7.58 -202.33,13.33 -202.83,22.82 L -193.34,23.31 C -173.96,22.97 -154.31,22.97 -134.94,22.29 C -96.21,20.94 -38.76,15.2 0,15.2 z" />
+<path  class="fabric sa" id="fs-20" d="M 0,25.2 C 19.18,25.2 42.97,26.63 66.77,28.21 C 70,28.43 73.23,28.65 76.44,28.86 C 97.2,30.27 117.49,31.68 134.27,32.27 L 134.59,32.28 C 153.96,32.96 173.61,32.97 192.99,33.31 L 208.36,33.58 L 218.54,23.75 C 218.57,21.76 218.61,19.77 218.61,17.81 C 218.61,2.95 215.24,-8.53 206.5,-13.77 C 203.27,-15.71 199.23,-16.99 194.05,-17.08 C 178.85,-17.35 155.55,-17.41 136.18,-18.09 C 97.62,-19.44 39.11,-25.19 0.35,-25.19 C -38.76,-25.2 -97.27,-19.44 -136,-18.09 C -155.72,-17.41 -179.02,-17.34 -194.22,-17.08 L -193.35,-17.07 C -193.46,-17.08 -193.57,-17.08 -193.68,-17.08 C -199.99,-17.09 -204.59,-14.4 -207.8,-9.06 C -210.42,-4.72 -211.86,2.3 -212.33,9.49 C -212.53,12.46 -212.6,15.44 -212.66,18.06 C -212.72,19.97 -212.76,21.36 -212.82,22.56 L -203.35,32.8 L -193.86,33.3 L -193.17,33.31 C -173.79,32.97 -154.14,32.97 -134.77,32.29 C -117.81,31.7 -97.52,30.29 -76.76,28.88 L -76.43,28.86 C -73.22,28.65 -69.99,28.43 -66.76,28.21 C -42.97,26.63 -19.18,25.2 0,25.2 z" />
+<path  class="dotted" id="fs-21" d="M 193.87,-7.08 L 193.34,23.31M 0,-15.2 L 0,15.2M -193.87,-7.08 L -193.34,23.31" />
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-22" d="M -174.24,8.11 L 174.24,8.11" />
+<text><textPath xlink:href="#fs-22"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.6, 0, 0, 0.6, 8, 9.797174393178826e-16) rotate(0 20 2.4492935982947065e-15)" x="20" y="0"><tspan>6 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.6, 0, 0, 0.6, 8, 9.797174393178826e-16) rotate(0 20 2.4492935982947065e-15)" x="20" y="4"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.6, 0, 0, 0.6, 8, 9.797174393178826e-16) rotate(0 20 2.4492935982947065e-15)" class="text-lg fill-current font-bold left" x="20" y="16"><tspan>Pied de col </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.6, 0, 0, 0.6, 8, 9.797174393178826e-16) rotate(0 20 2.4492935982947065e-15)" x="20" y="24"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.6, 0, 0, 0.6, 8, 9.797174393178826e-16) rotate(0 20 2.4492935982947065e-15)" x="20" y="32"><tspan>Couper 2 en miroir dans tissu principal</tspan><tspan x="20" dy="8"> Couper 2 en miroir dans entoilage</tspan><tspan x="20" dy="8"> </tspan>
+</text>
+<use x="193.87" y="-7.08" xlink:href="#notch"  transform="translate(193.87, -7.08) scale(1) translate(-193.87, 7.08)"></use>
+<use x="193.34" y="23.31" xlink:href="#notch"  transform="translate(193.34, 23.31) scale(1) translate(-193.34, -23.31)"></use>
+<use x="-193.34" y="23.31" xlink:href="#notch"  transform="translate(-193.34, 23.31) scale(1) translate(193.34, -23.31)"></use>
+<use x="-193.87" y="-7.08" xlink:href="#notch"  transform="translate(-193.87, -7.08) scale(1) translate(193.87, 7.08)"></use>
+<use x="208.54" y="23.58" xlink:href="#notch"  transform="translate(208.54, 23.58) scale(1) translate(-208.54, -23.58)"></use>
+<use x="-202.83" y="22.82" xlink:href="#notch"  transform="translate(-202.83, 22.82) scale(1) translate(202.83, -22.82)"></use>
+<use x="-193.61" y="8.11" xlink:href="#button"  transform="translate(-193.61, 8.11) scale(1) translate(193.61, -8.11)"></use>
+<use x="190.61" y="8.06" xlink:href="#buttonhole"  data-rotate="271" transform="translate(190.61, 8.06) scale(1) translate(-190.61, -8.06) rotate(271, 190.61, 8.06)"></use>
+</g>
+<!-- end of group #fs-stack-simon.collarStand-part-simon.collarStand -->
+</g>
+<!-- end of group #fs-stack-simon.collarStand -->
+
+<!-- Start of group #fs-stack-simon.cuff -->
+<g id="fs-stack-simon.cuff"  transform="translate(1209.3372904505154, 685.2107240032792)">
+
+<!-- Start of group #fs-stack-simon.cuff-part-simon.cuff -->
+<g id="fs-stack-simon.cuff-part-simon.cuff"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-23" d="M 0,21 L 0,63 L 241.5,63 L 241.5,21 L 220.5,0 L 21,0 L 0,21 z" />
+<path  class="fabric sa" id="fs-24" d="M -10,21 L -10,63 L 0,73 L 241.5,73 L 251.5,63 L 251.5,21 L 248.57,13.93 L 227.57,-7.07 L 220.5,-10 L 21,-10 L 13.93,-7.07 L -7.07,13.93 z" />
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.8, 0, 0, 0.8, 24.14999999999999, 6.299999999999997) rotate(0 120.74999999999999 31.5)" x="120.75" y="31.5"><tspan>11 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.8, 0, 0, 0.8, 24.14999999999999, 6.299999999999997) rotate(0 120.74999999999999 31.5)" x="120.75" y="35.5"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.8, 0, 0, 0.8, 24.14999999999999, 6.299999999999997) rotate(0 120.74999999999999 31.5)" class="text-lg fill-current font-bold left" x="120.75" y="47.5"><tspan>Poignet </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.8, 0, 0, 0.8, 24.14999999999999, 6.299999999999997) rotate(0 120.74999999999999 31.5)" x="120.75" y="55.5"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.8, 0, 0, 0.8, 24.14999999999999, 6.299999999999997) rotate(0 120.74999999999999 31.5)" x="120.75" y="63.5"><tspan>Couper 4 en miroir dans tissu principal</tspan><tspan x="120.75" dy="8"> Couper 2 en miroir dans entoilage</tspan><tspan x="120.75" dy="8"> </tspan>
+</text>
+<use x="228.37" y="31.5" xlink:href="#button"  transform="translate(228.37, 31.5) scale(1) translate(-228.37, -31.5)"></use>
+<use x="13.13" y="31.5" xlink:href="#buttonhole"  data-rotate="90" transform="translate(13.13, 31.5) scale(1) translate(-13.13, -31.5) rotate(90, 13.13, 31.5)"></use>
+<use x="202.12" y="31.5" xlink:href="#button"  transform="translate(202.12, 31.5) scale(1) translate(-202.12, -31.5)"></use>
+</g>
+<!-- end of group #fs-stack-simon.cuff-part-simon.cuff -->
+</g>
+<!-- end of group #fs-stack-simon.cuff -->
+
+<!-- Start of group #fs-stack-simon.frontRight -->
+<g id="fs-stack-simon.frontRight"  transform="translate(1079.3172904505154, 11.743700647852352)">
+
+<!-- Start of group #fs-stack-simon.frontRight-part-simon.frontRight -->
+<g id="fs-stack-simon.frontRight-part-simon.frontRight"  transform="translate(77.52000000000001, 0)">
+<path  class="contrast help" id="fs-25" d="M 0,280 L -287.5,280" />
+<path  class="contrast help" id="fs-26" d="M 0,470 L -287.5,470" />
+<path  class="fabric" id="fs-27" d="M 0,750 L -123.27,750 C -184.9,750 -184.9,675 -246.53,675 L -246.53,600 C -246.53,567.5 -246.53,535 -246.53,470 C -246.53,374.98 -287.5,279.95 -287.5,279.95 C -271.31,279.95 -251.41,266.26 -243.93,258.77 C -228.95,243.8 -220.75,208.15 -220.75,157.52 C -220.75,96.3 -223.99,58.95 -229.5,35.09 L -77.52,0 C -67.37,43.98 -34.04,67.67 0,67.67 L 28.5,67.67 L 28.5,750 L 0,750 z" />
+<path  class="fabric sa" id="fs-28" d="M -261.53,675 L -261.53,600 C -261.53,567.5 -261.53,535 -261.53,470 C -261.53,423.54 -271.51,377.55 -281.43,343.16 C -291.2,309.3 -300.96,286.64 -301.33,285.75" />
+<path  class="fabric sa" id="fs-29" d="M -287.5,269.95 C -284.72,269.95 -281.8,269.36 -278.87,268.46 C -272.03,266.35 -265.22,262.53 -259.74,258.75 C -256.07,256.22 -253.01,253.71 -251,251.7 C -237.07,237.78 -230.75,204.08 -230.75,157.52 C -230.75,97.44 -233.84,60.76 -239.24,37.34 L -231.75,25.34 L -79.77,-9.74 L -67.78,-2.25 C -60.79,28.01 -41.59,47.72 -19,54.76 C -12.83,56.69 -6.43,57.67 0,57.67 L 38.5,57.67 L 38.5,780 L 0,780" />
+<path  class="fabric sa" id="fs-30" d="M 0,780 L -123.27,780 C -176.48,780 -192.98,737.86 -226.6,711.72 C -231.79,707.69 -238.05,705 -246.53,705" />
+<path  class="fabric sa" id="fs-31" d="M -246.53,705 L -261.53,675M -301.33,285.75 L -287.5,269.95" />
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine" id="fs-32" d="M -287.5,280 L 0,280" />
+<text><textPath xlink:href="#fs-32"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine</tspan></textPath>
+</text>
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine" id="fs-33" d="M -287.5,470 L 0,470" />
+<text><textPath xlink:href="#fs-33"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille</tspan></textPath>
+</text>
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-34" d="M -49.31,715.88 L -49.31,101.78" />
+<text><textPath xlink:href="#fs-34"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<path  class="scalebox imperial fill-current" id="fs-35" d="M -174.07,444.6 L -174.07,495.4 L -72.47,495.4 L -72.47,444.6 L -174.07,444.6 z" />
+<path  class="scalebox metric fill-bg" id="fs-36" d="M -173.27,445 L -173.27,495 L -73.27,495 L -73.27,445 L -173.27,445 z" />
+<path  class="hidden" data-text-dy="9" data-text-class="text-sm fill-note center" data-text="simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance" id="fs-37" d="M -261.53,675 L -261.53,600 C -261.53,567.5 -261.53,535 -261.53,470 C -261.53,423.54 -271.51,377.55 -281.43,343.16 C -291.2,309.3 -300.96,286.64 -301.33,285.75" />
+<text><textPath xlink:href="#fs-37"  startOffset="50%" ><tspan  dy="9" class="text-sm fill-note center">Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue</tspan></textPath>
+</text>
+<path  class="help" data-text="simon:matchHere" data-text-class="text-xs center" id="fs-38" d="M 0,67.67 L 0,750" />
+<text><textPath xlink:href="#fs-38"  startOffset="50%" ><tspan  class="text-xs center">Aligner ici</tspan></textPath>
+</text>
+<path  class="dotted" id="fs-39" d="M -9.5,750 L -9.5,67.05" />
+<path  class="dotted" id="fs-40" d="M 9.5,67.67 L 9.5,750" />
+<text  class="text-xs bold" x="-168.27" y="455"><tspan>FreeSewing </tspan>
+</text>
+<text  class="text bold" x="-168.27" y="465"><tspan>Simon button-down shirt v4.10.2 </tspan>
+</text>
+<text  class="text-xs" x="-168.27" y="477"><tspan>Soutenez FreeSewing </tspan>
+</text>
+<text  class="text-sm fill-note bold" x="-168.27" y="482"><tspan>FreeSewing.org/patrons/join </tspan>
+</text>
+<text  class="text-xs center" x="-123.27" y="490"><tspan>Le bord intérieur blanc doit mesurer 10cm x 5cm </tspan>
+</text>
+<text  class="text-xs center" x="-123.27" y="494"><tspan>Le bord extérieur noir doit mesurer 4&#8220; x 2&#8220; </tspan>
+</text>
+<text  class="text-4xl fill-note font-bold left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 -111.375 157.51867384363155)" x="-111.37" y="157.52"><tspan>1 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 -111.375 157.51867384363155)" x="-111.37" y="161.52"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 -111.375 157.51867384363155)" class="text-lg fill-current font-bold left" x="-111.37" y="173.52"><tspan>Devant droit </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 -111.375 157.51867384363155)" x="-111.37" y="181.52"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 -111.375 157.51867384363155)" x="-111.37" y="189.52"><tspan>Couper 1 dans tissu principal</tspan><tspan x="-111.37" dy="8"> </tspan>
+</text>
+<use x="-246.53" y="470" xlink:href="#notch"  transform="translate(-246.53, 470) scale(1) translate(246.53, -470)"></use>
+<use x="-220.75" y="157.52" xlink:href="#notch"  transform="translate(-220.75, 157.52) scale(1) translate(220.75, -157.52)"></use>
+<use x="-246.53" y="600" xlink:href="#notch"  transform="translate(-246.53, 600) scale(1) translate(246.53, -600)"></use>
+<use x="0" y="600" xlink:href="#notch"  transform="translate(0, 600) scale(1) translate(0, -600)"></use>
+<use x="0" y="470" xlink:href="#notch"  transform="translate(0, 470) scale(1) translate(0, -470)"></use>
+<use x="-287.5" y="279.95" xlink:href="#notch"  transform="translate(-287.5, 279.95) scale(1) translate(287.5, -279.95)"></use>
+<use x="0" y="279.95" xlink:href="#notch"  transform="translate(0, 279.95) scale(1) translate(0, -279.95)"></use>
+<use x="-9.5" y="67.05" xlink:href="#notch"  transform="translate(-9.5, 67.05) scale(1) translate(9.5, -67.05)"></use>
+<use x="9.5" y="67.67" xlink:href="#notch"  transform="translate(9.5, 67.67) scale(1) translate(-9.5, -67.67)"></use>
+<use x="0" y="67.67" xlink:href="#notch"  transform="translate(0, 67.67) scale(1) translate(0, -67.67)"></use>
+<use x="-9.5" y="750" xlink:href="#notch"  transform="translate(-9.5, 750) scale(1) translate(9.5, -750)"></use>
+<use x="9.5" y="750" xlink:href="#notch"  transform="translate(9.5, 750) scale(1) translate(-9.5, -750)"></use>
+<use x="0" y="750" xlink:href="#notch"  transform="translate(0, 750) scale(1) translate(0, -750)"></use>
+<use x="0" y="142.19" xlink:href="#button"  transform="translate(0, 142.19) scale(1) translate(0, -142.19)"></use>
+<use x="0" y="216.72" xlink:href="#button"  transform="translate(0, 216.72) scale(1) translate(0, -216.72)"></use>
+<use x="0" y="291.25" xlink:href="#button"  transform="translate(0, 291.25) scale(1) translate(0, -291.25)"></use>
+<use x="0" y="365.77" xlink:href="#button"  transform="translate(0, 365.77) scale(1) translate(0, -365.77)"></use>
+<use x="0" y="440.3" xlink:href="#button"  transform="translate(0, 440.3) scale(1) translate(0, -440.3)"></use>
+<use x="0" y="514.83" xlink:href="#button"  transform="translate(0, 514.83) scale(1) translate(0, -514.83)"></use>
+<use x="0" y="589.35" xlink:href="#button"  transform="translate(0, 589.35) scale(1) translate(0, -589.35)"></use>
+<use x="0" y="104.93" xlink:href="#button"  transform="translate(0, 104.93) scale(1) translate(0, -104.93)"></use>
+</g>
+<!-- end of group #fs-stack-simon.frontRight-part-simon.frontRight -->
+</g>
+<!-- end of group #fs-stack-simon.frontRight -->
+
+<!-- Start of group #fs-stack-simon.frontLeft -->
+<g id="fs-stack-simon.frontLeft"  transform="translate(155.52, 11.743700647852352)">
+
+<!-- Start of group #fs-stack-simon.frontLeft-part-simon.frontLeft -->
+<g id="fs-stack-simon.frontLeft-part-simon.frontLeft"  transform="translate(-77.52000000000001, 0)">
+<path  class="contrast help" id="fs-41" d="M 0,280 L 287.5,280" />
+<path  class="contrast help" id="fs-42" d="M 0,470 L 287.5,470" />
+<path  class="fabric" id="fs-43" d="M 0,750 L 123.27,750 C 184.9,750 184.9,675 246.53,675 L 246.53,600 C 246.53,567.5 246.53,535 246.53,470 C 246.53,374.98 287.5,279.95 287.5,279.95 C 271.31,279.95 251.41,266.26 243.93,258.77 C 228.95,243.8 220.75,208.15 220.75,157.52 C 220.75,96.3 223.99,58.95 229.5,35.09 L 77.52,0 C 67.37,43.98 34.04,67.67 0,67.67 L -76,67.67 L -76,750 z" />
+<path  class="fabric sa" id="fs-44" d="M 261.53,675 L 261.53,600 C 261.53,567.5 261.53,535 261.53,470 C 261.53,423.54 271.51,377.55 281.43,343.16 C 291.2,309.3 300.96,286.64 301.33,285.75" />
+<path  class="fabric sa" id="fs-45" d="M 287.5,269.95 C 284.72,269.95 281.8,269.36 278.87,268.46 C 272.03,266.35 265.22,262.53 259.74,258.75 C 256.07,256.22 253.01,253.71 251,251.7 C 237.07,237.78 230.75,204.08 230.75,157.52 C 230.75,97.44 233.84,60.76 239.24,37.34 L 231.75,25.34 L 79.77,-9.74 L 67.78,-2.25 C 60.79,28.01 41.59,47.72 19,54.76 C 12.83,56.69 6.43,57.67 0,57.67 L -76,57.67 L -76,67.67M -76,750 L -76,780 L 0,780" />
+<path  class="fabric sa" id="fs-46" d="M 0,780 L 123.27,780 C 176.48,780 192.98,737.86 226.6,711.72 C 231.79,707.69 238.05,705 246.53,705" />
+<path  class="fabric sa" id="fs-47" d="M 246.53,705 L 261.53,675M 301.33,285.75 L 287.5,269.95" />
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:chestLine" id="fs-48" d="M 0,280 L 287.5,280" />
+<text><textPath xlink:href="#fs-48"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de poitrine</tspan></textPath>
+</text>
+<path  class="hidden" data-text-dy="-1" data-text-class="center contrast help" data-text="simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:waistLine" id="fs-49" d="M 0,470 L 287.5,470" />
+<text><textPath xlink:href="#fs-49"  startOffset="50%" ><tspan  dy="-1" class="center contrast help">Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Ligne de taille</tspan></textPath>
+</text>
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-50" d="M 49.31,715.88 L 49.31,101.78" />
+<text><textPath xlink:href="#fs-50"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<path  class="hidden" data-text-dy="-2" data-text-class="text-sm fill-note center" data-text="simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance" id="fs-51" d="M 261.53,675 L 261.53,600 C 261.53,567.5 261.53,535 261.53,470 C 261.53,423.54 271.51,377.55 281.43,343.16 C 291.2,309.3 300.96,286.64 301.33,285.75" />
+<text><textPath xlink:href="#fs-51"  startOffset="50%" ><tspan  dy="-2" class="text-sm fill-note center">Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue</tspan></textPath>
+</text>
+<path  class="help" data-text="simon:matchHere" data-text-class="text-xs center" id="fs-52" d="M 0,67.67 L 0,750" />
+<text><textPath xlink:href="#fs-52"  startOffset="50%" ><tspan  class="text-xs center">Aligner ici</tspan></textPath>
+</text>
+<path  class="dotted" id="fs-53" d="M -15.2,750 L -15.2,67.67" />
+<path  class="dotted" id="fs-54" d="M -45.6,750 L -45.6,67.67" />
+<text  class="text-4xl fill-note font-bold left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 111.375 157.51867384363155)" x="111.38" y="157.52"><tspan>2 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 111.375 157.51867384363155)" x="111.38" y="161.52"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 111.375 157.51867384363155)" class="text-lg fill-current font-bold left" x="111.38" y="173.52"><tspan>Devant gauche </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 111.375 157.51867384363155)" x="111.38" y="181.52"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 111.375 157.51867384363155)" x="111.38" y="189.52"><tspan>Couper 1 dans tissu principal</tspan><tspan x="111.38" dy="8"> </tspan>
+</text>
+<use x="246.53" y="470" xlink:href="#notch"  transform="translate(246.53, 470) scale(1) translate(-246.53, -470)"></use>
+<use x="220.75" y="157.52" xlink:href="#notch"  transform="translate(220.75, 157.52) scale(1) translate(-220.75, -157.52)"></use>
+<use x="246.53" y="600" xlink:href="#notch"  transform="translate(246.53, 600) scale(1) translate(-246.53, -600)"></use>
+<use x="0" y="600" xlink:href="#notch"  transform="translate(0, 600) scale(1) translate(0, -600)"></use>
+<use x="0" y="470" xlink:href="#notch"  transform="translate(0, 470) scale(1) translate(0, -470)"></use>
+<use x="287.5" y="279.95" xlink:href="#notch"  transform="translate(287.5, 279.95) scale(1) translate(-287.5, -279.95)"></use>
+<use x="0" y="279.95" xlink:href="#notch"  transform="translate(0, 279.95) scale(1) translate(0, -279.95)"></use>
+<use x="0" y="67.67" xlink:href="#notch"  transform="translate(0, 67.67) scale(1) translate(0, -67.67)"></use>
+<use x="0" y="750" xlink:href="#notch"  transform="translate(0, 750) scale(1) translate(0, -750)"></use>
+<use x="-15.2" y="67.67" xlink:href="#notch"  transform="translate(-15.2, 67.67) scale(1) translate(15.2, -67.67)"></use>
+<use x="-45.6" y="67.67" xlink:href="#notch"  transform="translate(-45.6, 67.67) scale(1) translate(45.6, -67.67)"></use>
+<use x="-15.2" y="750" xlink:href="#notch"  transform="translate(-15.2, 750) scale(1) translate(15.2, -750)"></use>
+<use x="-45.6" y="750" xlink:href="#notch"  transform="translate(-45.6, 750) scale(1) translate(45.6, -750)"></use>
+<use x="0" y="142.19" xlink:href="#buttonhole"  transform="translate(0, 142.19) scale(1) translate(0, -142.19)"></use>
+<use x="0" y="216.72" xlink:href="#buttonhole"  transform="translate(0, 216.72) scale(1) translate(0, -216.72)"></use>
+<use x="0" y="291.25" xlink:href="#buttonhole"  transform="translate(0, 291.25) scale(1) translate(0, -291.25)"></use>
+<use x="0" y="365.77" xlink:href="#buttonhole"  transform="translate(0, 365.77) scale(1) translate(0, -365.77)"></use>
+<use x="0" y="440.3" xlink:href="#buttonhole"  transform="translate(0, 440.3) scale(1) translate(0, -440.3)"></use>
+<use x="0" y="514.83" xlink:href="#buttonhole"  transform="translate(0, 514.83) scale(1) translate(0, -514.83)"></use>
+<use x="0" y="589.35" xlink:href="#buttonhole"  transform="translate(0, 589.35) scale(1) translate(0, -589.35)"></use>
+<use x="0" y="104.93" xlink:href="#buttonhole"  transform="translate(0, 104.93) scale(1) translate(0, -104.93)"></use>
+</g>
+<!-- end of group #fs-stack-simon.frontLeft-part-simon.frontLeft -->
+</g>
+<!-- end of group #fs-stack-simon.frontLeft -->
+
+<!-- Start of group #fs-stack-simon.sleeve -->
+<g id="fs-stack-simon.sleeve"  transform="translate(614.9673405656285, 166.9707825766906)">
+
+<!-- Start of group #fs-stack-simon.sleeve-part-simon.sleeve -->
+<g id="fs-stack-simon.sleeve-part-simon.sleeve"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-55" d="M -74.81,434.35 L -74.81,276.85" />
+<path  class="dotted" id="fs-56" d="M 0,439.08 L 0,344.58M 7.88,439.08 L 7.88,344.58M 15.75,439.08 L 15.75,344.58M 59.06,443.8 L 59.06,349.3M 66.94,443.8 L 66.94,349.3M 74.81,443.8 L 74.81,349.3" />
+<path  class="fabric" id="fs-57" d="M 133.87,439.08 L 221.83,0 C 221.83,0 202.94,-3.33 168.4,-24 C 116.6,-55 113.75,-87.81 70.93,-130.37 C 42.39,-158.75 -43.58,-154.93 -73.33,-127.82 C -97.13,-106.13 -151.84,-42.26 -175.21,-26.53 C -196.25,-12.37 -221.83,0 -221.83,0 L -133.87,439.08 C -133.87,439.08 -98.44,434.35 -74.81,434.35 C -51.19,434.35 0,439.08 0,439.08 L 15.75,439.08 C 15.75,439.08 35.44,443.8 59.06,443.8 L 74.81,443.8 C 98.44,443.8 133.87,439.08 133.87,439.08" />
+<path  class="fabric sa" id="fs-58" d="M 148.58,442.03 L 236.54,2.95 L 225.12,-14.63 C 223.31,-15.04 207.82,-17.89 176.11,-36.87 C 149.86,-52.57 137.37,-68.87 124.8,-86.79 C 113.18,-103.33 101.51,-121.12 81.51,-141.01 C 65.92,-156.51 35.94,-164.97 4.19,-164.97 C 2.24,-164.97 0.29,-164.94 -1.66,-164.87 C -34.71,-163.8 -66.73,-154.12 -83.43,-138.91 C -94.54,-128.78 -112.4,-109.45 -130.66,-90.12 L -131.46,-89.33 C -132.62,-88.11 -133.77,-86.89 -134.93,-85.67 C -153.7,-65.87 -172.37,-46.53 -183.59,-38.97 C -185.92,-37.4 -188.29,-35.87 -190.65,-34.37 L -190.28,-34.61 C -208.59,-23.06 -226.9,-14.22 -228.45,-13.46 L -231.63,1.96 L -143.68,441.04 L -132.6,449 C -130.64,448.75 -97.93,444.35 -74.81,444.35 C -66.51,444.35 -55.06,444.91 -43.6,445.65 C -39.06,445.96 -33.88,446.33 -28.99,446.7 C -14.04,447.83 -1.75,448.96 -0.75,449.05 L 0,449.08 L 15.75,449.08 L 13.59,448.84 C 15.67,449.3 34.26,453.8 59.06,453.8 L 74.81,453.8 C 80.63,453.8 87.02,453.55 93.41,453.14 C 100.6,452.69 107.79,452.05 114.1,451.42 C 125.54,450.27 133.91,449.15 134.88,449.03 z" />
+<path  class="hidden" id="fs-59" d="M 148.58,442.03 L 236.54,2.95 L 225.12,-14.63 C 223.31,-15.04 207.82,-17.89 176.11,-36.87 C 149.86,-52.57 137.37,-68.87 124.8,-86.79 C 113.18,-103.33 101.51,-121.12 81.51,-141.01 C 65.92,-156.51 35.94,-164.97 4.19,-164.97 C 2.24,-164.97 0.29,-164.94 -1.66,-164.87 C -34.71,-163.8 -66.73,-154.12 -83.43,-138.91 C -94.54,-128.78 -112.4,-109.45 -130.66,-90.12 L -131.46,-89.33 C -132.62,-88.11 -133.77,-86.89 -134.93,-85.67 C -153.7,-65.87 -172.37,-46.53 -183.59,-38.97 C -185.92,-37.4 -188.29,-35.87 -190.65,-34.37 L -190.28,-34.61 C -208.59,-23.06 -226.9,-14.22 -228.45,-13.46" />
+<path  class="hidden" data-text-dy="7" data-text-class="text-sm fill-note center" data-text="simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; simon:flatFelledSeamAllowance" id="fs-60" d="M -228.45,-13.46 C -226.9,-14.22 -208.59,-23.06 -190.28,-34.61 L -190.65,-34.37 C -188.29,-35.87 -185.92,-37.4 -183.59,-38.97 C -172.37,-46.53 -153.7,-65.87 -134.93,-85.67 C -133.77,-86.89 -132.62,-88.11 -131.46,-89.33 L -130.66,-90.12 C -112.4,-109.45 -94.54,-128.78 -83.43,-138.91 C -66.73,-154.12 -34.71,-163.8 -1.66,-164.87 C 0.29,-164.94 2.24,-164.97 4.19,-164.97 C 35.94,-164.97 65.92,-156.51 81.51,-141.01 C 101.51,-121.12 113.18,-103.33 124.8,-86.79 C 137.37,-68.87 149.86,-52.57 176.11,-36.87 C 207.82,-17.89 223.31,-15.04 225.12,-14.63 L 236.54,2.95 L 148.58,442.03" />
+<text><textPath xlink:href="#fs-60"  startOffset="50%" ><tspan  dy="7" class="text-sm fill-note center">Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue &#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160;&#160; Marge de couture rabattue</tspan></textPath>
+</text>
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-61" d="M 0,409.63 L 0,-120.52" />
+<text><textPath xlink:href="#fs-61"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<text  class="text-4xl fill-note font-bold left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 0 0)" x="0" y="0"><tspan>5 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 0 0)" x="0" y="4"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 0 0)" class="text-lg fill-current font-bold left" x="0" y="16"><tspan>Manche </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 0 0)" x="0" y="24"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(1, 0, 0, 1, 0, 0) rotate(0 0 0)" x="0" y="32"><tspan>Couper 2 en miroir dans tissu principal</tspan><tspan x="0" dy="8"> </tspan>
+</text>
+<use x="-77.58" y="-123.82" xlink:href="#bnotch"  transform="translate(-77.58, -123.82) scale(1) translate(77.58, 123.82)"></use>
+<use x="102.16" y="-92.97" xlink:href="#notch"  transform="translate(102.16, -92.97) scale(1) translate(-102.16, 92.97)"></use>
+</g>
+<!-- end of group #fs-stack-simon.sleeve-part-simon.sleeve -->
+</g>
+<!-- end of group #fs-stack-simon.sleeve -->
+
+<!-- Start of group #fs-stack-simon.sleevePlacketOverlap -->
+<g id="fs-stack-simon.sleevePlacketOverlap"  transform="translate(494.4874012957047, 816.9937006478524)">
+
+<!-- Start of group #fs-stack-simon.sleevePlacketOverlap-part-simon.sleevePlacketOverlap -->
+<g id="fs-stack-simon.sleevePlacketOverlap-part-simon.sleevePlacketOverlap"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-62" d="M 0,-21.25 L 197.31,-21.25 L 197.31,21.25 L 183.66,21.25 L 174.56,30.35 L 157.5,30.35 L 157.5,44 L 0,44 z" />
+<path  class="dashed" id="fs-63" d="M 0,-11.37 L 185.94,-11.37 L 191.63,0 L 185.94,11.38 L 0,11.38M 151.81,-11.37 L 151.81,11.38" />
+<path  class="dotted" id="fs-64" d="M 0,34.13 L 157.5,34.13M 185.94,11.38 L 197.31,11.38 L 191.63,0 L 197.31,-11.37 L 185.94,-11.37" />
+<path  class="fabric sa" id="fs-65" d="M 0,44 L -10,44 L -10,-21.25 L 0,-21.25" />
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.6, 0, 0, 0.6, 15.75, 0) rotate(0 39.375 0)" x="39.38" y="0"><tspan>10 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.6, 0, 0, 0.6, 15.75, 0) rotate(0 39.375 0)" x="39.38" y="4"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.6, 0, 0, 0.6, 15.75, 0) rotate(0 39.375 0)" class="text-lg fill-current font-bold left" x="39.38" y="16"><tspan>Dessus de patte de manche </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.6, 0, 0, 0.6, 15.75, 0) rotate(0 39.375 0)" x="39.38" y="24"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.6, 0, 0, 0.6, 15.75, 0) rotate(0 39.375 0)" x="39.38" y="32"><tspan>Couper 2 en miroir dans tissu principal</tspan><tspan x="39.38" dy="8"> </tspan>
+</text>
+<use x="78.75" y="0" xlink:href="#buttonhole"  data-rotate="90" transform="translate(78.75, 0) scale(1) translate(-78.75, 0) rotate(90, 78.75, 0)"></use>
+</g>
+<!-- end of group #fs-stack-simon.sleevePlacketOverlap-part-simon.sleevePlacketOverlap -->
+</g>
+<!-- end of group #fs-stack-simon.sleevePlacketOverlap -->
+
+<!-- Start of group #fs-stack-simon.sleevePlacketUnderlap -->
+<g id="fs-stack-simon.sleevePlacketUnderlap"  transform="translate(705.7999012957047, 814.2437006478524)">
+
+<!-- Start of group #fs-stack-simon.sleevePlacketUnderlap-part-simon.sleevePlacketUnderlap -->
+<g id="fs-stack-simon.sleevePlacketUnderlap-part-simon.sleevePlacketUnderlap"  transform="translate(0, 0)">
+<path  class="fabric" id="fs-66" d="M 0,-18.5 L 157.5,-18.5 L 157.5,18.5 L 0,18.5 z" />
+<path  class="help" id="fs-67" d="M 0,-10 L 157.5,-10M 0,10 L 157.5,10M 0,0 L 157.5,0" />
+<path  class="fabric sa" id="fs-68" d="M 0,18.5 L -10,18.5 L -10,-18.5 L 0,-18.5" />
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.5, 0, 0, 0.5, 9.84375, 0) rotate(0 19.6875 0)" x="19.69" y="0"><tspan>9 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.5, 0, 0, 0.5, 9.84375, 0) rotate(0 19.6875 0)" x="19.69" y="4"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.5, 0, 0, 0.5, 9.84375, 0) rotate(0 19.6875 0)" class="text-lg fill-current font-bold left" x="19.69" y="16"><tspan>Sous-patte de manche </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.5, 0, 0, 0.5, 9.84375, 0) rotate(0 19.6875 0)" x="19.69" y="24"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.5, 0, 0, 0.5, 9.84375, 0) rotate(0 19.6875 0)" x="19.69" y="32"><tspan>Couper 2 en miroir dans tissu principal</tspan><tspan x="19.69" dy="8"> </tspan>
+</text>
+<use x="78.75" y="5" xlink:href="#button"  transform="translate(78.75, 5) scale(1) translate(-78.75, -5)"></use>
+</g>
+<!-- end of group #fs-stack-simon.sleevePlacketUnderlap-part-simon.sleevePlacketUnderlap -->
+</g>
+<!-- end of group #fs-stack-simon.sleevePlacketUnderlap -->
+
+<!-- Start of group #fs-stack-simon.yoke -->
+<g id="fs-stack-simon.yoke"  transform="translate(318.7637006478524, 805.4874012957048)">
+
+<!-- Start of group #fs-stack-simon.yoke-part-simon.yoke -->
+<g id="fs-stack-simon.yoke-part-simon.yoke"  transform="translate(-77.52000000000001, 0)">
+<path  class="fabric" id="fs-69" d="M 0,120.79 L 222.96,120.79 C 223.49,80.66 225.19,53.75 229.5,35.09 L 77.52,0 C 73.13,19 0,19 0,19 C 0,19 -73.13,19 -77.52,0 L -229.5,35.09 C -225.19,53.75 -223.49,80.66 -222.96,120.79 L 0,120.79 z" />
+<path  class="fabric sa" id="fs-70" d="M 0,130.79 L 222.96,130.79 L 232.96,120.92 C 233.48,81.8 235.04,55.54 239.24,37.34 L 231.75,25.34 L 79.77,-9.74 L 67.78,-2.25 C 67.08,0.77 61.71,1.25 57.76,2.48 C 51.76,4.34 44.65,5.64 37.53,6.58 C 19.29,8.99 1.05,8.99 -0.07,9 C -1.05,8.99 -19.29,8.99 -37.53,6.58 C -49.77,4.96 -64.84,3.93 -67.87,-2.54 C -67.83,-2.45 -67.8,-2.35 -67.78,-2.25 L -79.77,-9.74 L -231.75,25.34 L -239.24,37.34 C -235.04,55.54 -233.48,81.8 -232.96,120.92 L -222.96,130.79 L 0,130.79" />
+<path  class="note" marker-start="url(#grainlineFrom)" marker-end="url(#grainlineTo)" data-text="plugin-annotations:grainline" data-text-class="center fill-note" id="fs-71" d="M 0,97.38 L 0,42.41" />
+<text><textPath xlink:href="#fs-71"  startOffset="50%" ><tspan  class="center fill-note">Droit-fil</tspan></textPath>
+</text>
+<text  class="text-4xl fill-note font-bold left" transform="matrix(0.8, 0, 0, 0.8, 15.503999999999998, 12.078927599672099) rotate(0 77.52000000000001 60.39463799836051)" x="77.52" y="60.39"><tspan>4 </tspan>
+</text>
+<text  class="text-sm fill-current left" transform="matrix(0.8, 0, 0, 0.8, 15.503999999999998, 12.078927599672099) rotate(0 77.52000000000001 60.39463799836051)" x="77.52" y="64.39"><tspan>Sunday, Nov 29, 2026 </tspan>
+</text>
+<text  transform="matrix(0.8, 0, 0, 0.8, 15.503999999999998, 12.078927599672099) rotate(0 77.52000000000001 60.39463799836051)" class="text-lg fill-current font-bold left" x="77.52" y="76.39"><tspan>Empiècement dos </tspan>
+</text>
+<text  class="fill-note left" transform="matrix(0.8, 0, 0, 0.8, 15.503999999999998, 12.078927599672099) rotate(0 77.52000000000001 60.39463799836051)" x="77.52" y="84.39"><tspan>FreeSewing Simon button-down shirt v4.10.2 ( ephemeral ) </tspan>
+</text>
+<text  class="text-md fill-current left" transform="matrix(0.8, 0, 0, 0.8, 15.503999999999998, 12.078927599672099) rotate(0 77.52000000000001 60.39463799836051)" x="77.52" y="92.39"><tspan>Couper 2 en miroir dans tissu principal</tspan><tspan x="77.52" dy="8"> </tspan>
+</text>
+<use x="38.76" y="60.39" xlink:href="#logo"  data-scale="0.666" transform="translate(38.76, 60.39) scale(0.666) translate(-38.76, -60.39)"></use>
+<use x="222.96" y="120.79" xlink:href="#notch"  transform="translate(222.96, 120.79) scale(1) translate(-222.96, -120.79)"></use>
+</g>
+<!-- end of group #fs-stack-simon.yoke-part-simon.yoke -->
+</g>
+<!-- end of group #fs-stack-simon.yoke -->
+</g>
+<!-- end of group #fs-container -->
+</svg>
