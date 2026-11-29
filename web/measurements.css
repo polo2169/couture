@@ -1,0 +1,15 @@
+.anatomy-trigger { margin-top: 12px; width: 100%; justify-content: center; }
+.measurement-form > p { color: var(--muted); line-height: 1.5; }
+.measure-regions { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 5px; }
+.measure-regions button { border: 1px solid var(--line); background: var(--paper); border-radius: 4px; padding: 8px 12px; color: var(--ink); }
+.measure-regions button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.body-measure-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); column-gap: 22px; }
+.body-measure-field { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 8px; border-bottom: 1px solid var(--line); padding: 10px 0; font-size: 13px; }
+.body-measure-field > small { grid-column: 1 / -1; line-height: 1.4; color: var(--muted); font-size: 12px; }
+.body-measure-value { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 4px; padding: 3px 7px; }
+.body-measure-value input { width: 42px; min-height: 30px; text-align: right; border: 0; color: var(--ink); background: transparent; font: inherit; }
+.body-measure-value small, .measure-actions span { color: var(--muted); }
+.measure-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; gap: 8px; font-size: 13px; }
+@media (max-width: 590px) { .body-measure-fields { grid-template-columns: 1fr; } }
+
+.body-measure-section h3 { margin: 15px 0 0; font: inherit; font-weight: 600; font-size: 13px; }

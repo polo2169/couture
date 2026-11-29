@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import {
   Box,
   ChevronDown,
@@ -22,6 +22,7 @@ import { IconButton, NumberField, Toggle } from "./panels";
 import { createScene } from "./scene";
 import { PleatGuides, pleatCm } from "./pleat-guides";
 import { PlacementEditor } from "./placement";
+import { selectedFabric, tileUrl } from "./fabrics";
 
 const coords = (points) => points.map(([x, y]) => x + "," + y).join(" ");
 function bounds(points) {
@@ -36,6 +37,10 @@ function bounds(points) {
 }
 export function PatternBoard({ draft, project }) {
   const [selected, setSelected] = useState(null);
+  const [showFabric, setShowFabric] = useState(true);
+  const swatchId = "fabric-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const textile = project?.settings?.fabric && selectedFabric(project);
+  const url = textile && tileUrl(project);
   const [compare, setCompare] = useState(false);
   const [reference, setReference] = useState(null);
   const hasPleats = !!draft?.pleats;
@@ -111,7 +116,17 @@ export function PatternBoard({ draft, project }) {
         viewBox={viewport.join(" ")}
         aria-label="Pièces du patron à plat"
       >
+        {textile && showFabric && <defs>
+          <pattern id={swatchId} patternUnits="userSpaceOnUse" width={textile.widthCm} height={textile.widthCm}
+            patternTransform={"rotate(" + textile.angle + ")"}>
+            <rect width={textile.widthCm} height={textile.widthCm} fill="#fff" />
+            {url ? <image href={url} width={textile.widthCm} height={textile.widthCm} opacity=".47" />
+                 : <rect width={textile.widthCm} height={textile.widthCm} fill={project.settings.color} opacity=".4" />}
+          </pattern>
+        </defs>}
         {(chosen ? [chosen] : parts).map(({ piece, origin, box }) => {
+          const mainCloth = (!piece.material || piece.material === "fabric") &&
+            (!piece.materialCuts || piece.materialCuts.some(cut => cut.material === "fabric"));
           function select() {
             setSelected((value) => (value === piece.id ? null : piece.id));
           }
@@ -135,7 +150,7 @@ export function PatternBoard({ draft, project }) {
             >
               <polygon
                 points={coords(piece.points)}
-                fill="#ead9c3"
+                fill={textile && showFabric && mainCloth ? "url(#" + swatchId + ")" : "#ead9c3"}
                 stroke="#7d5c50"
                 strokeWidth=".30"
               />
@@ -206,6 +221,10 @@ export function PatternBoard({ draft, project }) {
           );
         })}
       </svg>
+      {textile && <label className="fabric-plan-toggle">
+        <input type="checkbox" checked={showFabric} onChange={e => setShowFabric(e.target.checked)} />
+        Voir le tissu sur les pièces
+      </label>}
       {selectedPiece && (
         <div className="piece-instruction">
           {selectedPiece.name} · {selectedPiece.cutInstruction}{" "}

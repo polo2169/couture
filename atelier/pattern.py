@@ -342,9 +342,11 @@ def pattern(project: dict) -> dict:
     cut = raw.get("cut")
     if cut is not None and (not isinstance(cut, dict) or cut.get("panel") not in ("front", "back")):
         raise ValueError("La découpe doit désigner le devant ou le dos.")
+    from .patch_pockets import SQUARE, panel_design, placement, pocket_piece
+    patch = None
     pocket_w = min(14, hip * .135)
     pocket_h = pocket_w * 1.14
-    if options["pocket"] and pocket_h + 8 >= body - hem:
+    if options["pocket"] and not raw.get("patchPocket") and pocket_h + 8 >= body - hem:
         raise ValueError("La jupe est trop courte pour placer les poches.")
     panels, pieces, center_margins = [], [], {}
     for pid, name in [("front", "Devant"), ("back", "Dos")]:
@@ -377,8 +379,14 @@ def pattern(project: dict) -> dict:
         if front and options["pocket"]:
             px = min(hip_x, waist_x) - pocket_w - 1.8
             py = min(10, body * .15)
-            marks.append(_mark("pocket-position", "Placement de poche", (px, py), (px, py + pocket_h),
-                               (px + pocket_w, py + pocket_h), (px + pocket_w, py)))
+            patch = panel_design(raw, {"id": pid, "seam": shape}, "Poches devant", px, py,
+                                 pocket_w, pocket_h, SQUARE, .6, body - hem - .5,
+                                 inner_limit=x0 + extra if extra else 0)
+            if patch["custom"]:
+                marks.append(placement(patch))
+            else:
+                marks.append(_mark("pocket-position", "Placement de poche", (px, py), (px, py + pocket_h),
+                                   (px + pocket_w, py + pocket_h), (px + pocket_w, py)))
         if not front and slit_height:
             marks.append(_mark("slit", "Fin de fente", (0, body - slit_height), (1.1, body - slit_height)))
         if has_zip:
@@ -438,7 +446,8 @@ def pattern(project: dict) -> dict:
                 band_marks.append(_mark("notch", "Passant", (0, t), (.7, t)))
         pieces.append(rectangle("waistband", "Ceinture", 2 * band, waist + extension, marks=band_marks))
     if options["pocket"]:
-        pieces.append(rectangle("pocket", "Poche plaquée", pocket_w, pocket_h, 2, top=2.5, pair=True))
+        pieces.append(pocket_piece(patch, a) if patch["custom"] else
+                      rectangle("pocket", "Poche plaquée", pocket_w, pocket_h, 2, top=2.5, pair=True))
     if options["loops"] and not split_band:
         pieces.append(rectangle("loops", "Passant de ceinture", 2, band + 2, 5,
                                 marks=[_mark("fold", "Pli", (1, 0), (1, band + 2))]))
@@ -513,7 +522,8 @@ def pattern(project: dict) -> dict:
         inputs.append("pleat-guides-v2")
     rev_data = json.dumps(inputs, sort_keys=True, allow_nan=False, ensure_ascii=False).encode()
     revision = hashlib.sha256(rev_data).hexdigest()[:8].upper()
-    return {**({"fasteners": fasteners} if configured else {}), "garment": "skirt",
+    return {**({"patchPocket": patch} if patch else {}),
+            **({"fasteners": fasteners} if configured else {}), "garment": "skirt",
             "pieces": pieces, "panels": panels, "layout": layout, "unit": "cm", "revision": revision,
             "finishedWaist": waist, "finishedHip": hip, "hemCircumference": hem_circ,
             "pleats": ({"count": 2, "intakePerPleatCm": round(pleat, 5),

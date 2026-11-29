@@ -11,6 +11,7 @@ import { NumberField, Toggle, IconButton } from "./panels";
 import { api, fmt } from "./project";
 import { GARMENTS, tailoredTop, upperBody } from "./catalog";
 import { MODELS, modelOf } from "./models";
+import { motif, selectedFabric } from "./fabrics";
 import { GarmentArt } from "./garment-art";
 
 export function Dialog({ title, close, children, wide = false }) {
@@ -332,6 +333,13 @@ export function ExportDialog({
           edit((o) => ({ ...o, settings: { ...o.settings, fabricFold: v } }));
         }}
       />
+      {motif(selectedFabric(p).kind) && (
+        <Toggle label="Imprimer le motif sur les gabarits" value={!!p.settings.printFabric}
+          onChange={(printFabric) => {
+            setDone(false);
+            edit((old) => ({ ...old, settings: { ...old.settings, printFabric } }));
+          }} />
+      )}
       <div className="export-summary">
         <span>
           Pièces de patron <b>{draft?.pieces.length ?? "—"}</b>

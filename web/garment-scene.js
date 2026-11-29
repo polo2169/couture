@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { sewnPatch } from "./garment-scene-pocket.js";
 import { shirtSurface } from "./garment-scene-shirt.js";
 import {
   TAU,
@@ -180,7 +181,7 @@ export function makeTrousers(parent, d, pal, draft) {
       : 0;
   });
   const kneeCirc =
-    draft?.style?.kneeCircumference ??
+    draft?.legBalanceCircumference ?? draft?.style?.kneeCircumference ??
     (kneeMarks.length === 2 && kneeMarks.every((n) => n > 0)
       ? kneeMarks[0] + kneeMarks[1]
       : lerp(
@@ -358,8 +359,9 @@ export function makeTrousers(parent, d, pal, draft) {
       if (m.type === "dart")
         addSewnDart(parent, d, pal, body, panel.id, m.points);
   }
-  addTrouserDetails(parent, d, pal, body, style, denim);
-  if (s.pocket && !style.rearWelt && !style.rearPatchPocket) {
+  const pocketOutline = draft?.patchPocket?.outline;
+  addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline);
+  if (s.pocket && !style.rearWelt && !style.rearPatchPocket && !draft?.patchPocket?.outline?.length) {
     const width = Math.min(14, finishedHip * 0.122);
     addPatchPockets(
       parent,
@@ -428,7 +430,7 @@ export function makeTrousers(parent, d, pal, draft) {
   };
 }
 
-function addTrouserDetails(parent, d, pal, body, style, denim) {
+function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline) {
   const spot = (place, side, x, y, lift) =>
     surfaceSpot(body, d, place, y, side * x, lift);
   const trace = (place, side, path, lift, material, radius) => {
@@ -540,7 +542,9 @@ function addTrouserDetails(parent, d, pal, body, style, denim) {
     }
     if (style.coinPocket?.length && side === 1)
       patch("front", side, style.coinPocket);
-    if (style.rearPatchPocket?.length)
+    if (pocketOutline?.length)
+      sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), pal, denim);
+    else if (style.rearPatchPocket?.length)
       patch("back", side, style.rearPatchPocket);
     if (style.backYokeSeam?.length) {
       trace("back", side, style.backYokeSeam, 0.1, pal.seam, 0.115);
@@ -721,6 +725,12 @@ function addPatchPockets(
   width,
   height,
 ) {
+  if (draft?.patchPocket?.outline?.length) {
+    for (const side of [-1, 1])
+      sewnPatch(parent, draft.patchPocket.outline, (px, py, lift) =>
+        surfaceSpot(fabric, d, place, py, side * px, lift), pal);
+    return;
+  }
   const marks = draft?.panels
     ?.find((p) => p.id === place)
     ?.marks.find((m) => m.type === "pocket-position")?.points;

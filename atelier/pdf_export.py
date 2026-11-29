@@ -13,6 +13,7 @@ from reportlab.platypus import Paragraph
 from reportlab.pdfgen import canvas
 
 from .guide import sewing_guide
+from .pdf_fabric import paint_fabric, prepare_fabric
 from .pattern import pattern
 
 INK = HexColor("#1B2926")
@@ -428,7 +429,7 @@ def _registration(c, left, top, row, col, spec):
     c.rect(x0, y0, TILE_W * cm, TILE_H * cm)
 
 
-def _sheets(c, r, p, spec, number):
+def _sheets(c, r, p, spec, number, textile=None):
     left, top = (PAGE_W - TILE_W * cm) / 2, PAGE_H - 2.03 * cm
     for row in range(spec["rows"]):
         for col in range(spec["cols"]):
@@ -440,14 +441,19 @@ def _sheets(c, r, p, spec, number):
             c.drawRightString(PAGE_W - left, PAGE_H - 27, label)
             c.setFont("Helvetica", 8)
             c.drawRightString(PAGE_W - left, PAGE_H - 41, f"{spec['rows']} rang. × {spec['cols']} col.")
-            _registration(c, left, top, row, col, spec)
-            c.saveState()
             path = c.beginPath()
             path.rect(left, top - TILE_H * cm, TILE_W * cm, TILE_H * cm)
-            c.clipPath(path, stroke=0, fill=0)
             x0 = spec["xmin"] + STRIDE_X * col
             y0 = spec["ymin"] + STRIDE_Y * row
             coord = lambda pt: (left + (pt[0] - x0) * cm, top - (pt[1] - y0) * cm)
+            if textile:
+                c.saveState()
+                c.clipPath(path, stroke=0, fill=0)
+                paint_fabric(c, textile, p, coord, x0, y0, TILE_W, TILE_H)
+                c.restoreState()
+            _registration(c, left, top, row, col, spec)
+            c.saveState()
+            c.clipPath(path, stroke=0, fill=0)
             _draw_piece(c, p, coord)
             c.restoreState()
             _label(c, left, 23, f"Taille réelle  /  100 %     ·     Révision {r['revision']}", 8, color=MUTED)
@@ -458,7 +464,7 @@ def _sheets(c, r, p, spec, number):
             c.showPage()
 
 
-def _export(project: dict, with_pattern: bool) -> bytes:
+def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
     r = pattern(project)
     file = io.BytesIO()
     c = canvas.Canvas(file, pagesize=A4, pageCompression=1)
@@ -477,14 +483,15 @@ def _export(project: dict, with_pattern: bool) -> bytes:
     tiles = [_tiling(p) for p in r["pieces"]]
     _guide_pages(c, project, r, tiles)
     if with_pattern:
+        textile = prepare_fabric(c, project, jpeg)
         for i, (p, spec) in enumerate(zip(r["pieces"], tiles), start=1):
-            _sheets(c, r, p, spec, i)
+            _sheets(c, r, p, spec, i, textile)
     c.save()
     return file.getvalue()
 
 
-def export_pdf(project: dict) -> bytes:
-    return _export(project, with_pattern=True)
+def export_pdf(project: dict, jpeg=None) -> bytes:
+    return _export(project, with_pattern=True, jpeg=jpeg)
 
 
 def export_guide_pdf(project: dict) -> bytes:

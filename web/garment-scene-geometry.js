@@ -53,6 +53,7 @@ export function surfaceMesh(fn, across, up) {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.userData.fabricGrid = { across, up };
   g.setIndex(indexes);
   g.computeVertexNormals();
   // Close the smooth shading across the duplicated UV seam.

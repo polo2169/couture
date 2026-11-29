@@ -94,6 +94,9 @@ export const MEASURES = {
   wrist: ["Tour de poignet", 8, 38],
   shoulder: ["Carrure d’épaule à épaule", 20, 75],
   armLength: ["Longueur de bras", 18, 95],
+  crotchToKnee: ["Entrejambe au genou", 8, 76],
+  knee: ["Tour de genou", 17, 90],
+  ankle: ["Tour de cheville", 12, 65],
   inseam: ["Entrejambe", 15, 120],
   rise: ["Hauteur de montant", 12, 48],
   thigh: ["Tour de cuisse", 20, 125],
@@ -139,7 +142,7 @@ export function fillMeasures(garment, profile, measured = {}, patternId) {
 }
 export function defaultLength(garment, profile, measures, patternId) {
   if (garment === "trousers")
-    return Math.min(155, Math.max(30, measures.rise + measures.inseam));
+    return Math.min(155, Math.max(30, (measures.rise ?? PROFILES[profile].rise) + (measures.inseam ?? PROFILES[profile].inseam)));
   if (patternId === "overshirt")
     return { femme: 72, homme: 78, enfant: 56 }[profile];
   if (patternId === "band-blouse")
@@ -227,4 +230,20 @@ export function switchFit(old, type, length) {
     }
   }
   return next;
+}
+
+export const measurementGroups = [
+  { name: "Buste et épaules", fields: ["height", "chest", "neck", "shoulder", "shoulderSlope", "hpsToBust", "hpsToWaistBack", "waistToArmpit"] },
+  { name: "Bras et poignets", fields: ["biceps", "armLength", "shoulderToElbow", "wrist"] },
+  { name: "Bassin et jambes", fields: ["waist", "highHip", "hip", "waistToHighHip", "hipDepth", "rise", "thigh", "inseam", "crotchToKnee", "knee", "ankle"] },
+];
+
+// Keep an intentional hem adjustment when the person's leg measurements change.
+export function withMeasurements(project, measures) {
+  if (garmentOf(project) !== "trousers") return { ...project, measures };
+  const standard = (m) => defaultLength("trousers", project.profile, m);
+  const difference = standard(measures) - standard(project.measures);
+  if (!difference) return { ...project, measures };
+  const length = Math.max(30, Math.min(155, (project.settings.length ?? standard(project.measures)) + difference));
+  return { ...project, measures, settings: { ...project.settings, length } };
 }

@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 
+from .measurements import OPTIONAL
 from .tailoring import FABRICS, draft_tailoring
 from .fastenings import PLACES, apply_fastenings, has_waist_opening, requires_center_seam
 from .pattern import PROFILE_MEASURES, _adjust_placement, _mark, _number, _piece, _place
@@ -97,15 +98,17 @@ def _rectangle(pid, name, width, height, allowance, marks, **kwargs):
     )
 
 
-def _pocket(panel, x, y, width, height, allowance, pieces, instructions):
-    outline = [(0, 0), (width, 0), (width, height * 0.80), (width / 2, height), (0, height * 0.80)]
-    panel["marks"].append(
-        _mark("pocket-position", "Poche plaquée", *[(x + px, y + py) for px, py in outline])
-    )
-    pieces.append(_template("pocket", "Poche plaquée", outline, allowance, [], pair=True, edges={0: 2.5}))
+def _pocket(panel, x, y, width, height, allowance, pieces, instructions, settings, top, bottom):
+    from .patch_pockets import CLASSIC, panel_design, placement, pocket_piece
+    title = "Poches poitrine" if panel["id"] == "front" else "Poches dos"
+    design = panel_design(settings, panel, title, x, y, width, height, CLASSIC, top, bottom)
+    panel["marks"].append(placement(design, "Poche plaquée") if design["custom"] else
+                          _mark("pocket-position", "Poche plaquée", *design["outline"]))
+    pieces.append(pocket_piece(design, allowance))
     instructions.append(
         "Rentrer le haut de chaque poche de 2,5 cm, presser les autres marges puis surpiquer les poches aux repères."
     )
+    return design
 
 
 SHIRT_MODELS = {
@@ -336,7 +339,14 @@ def _shirt(project, m, s, profile, allowance, hem):
     neck_width = neck / (2 * (_length(neckline(1, 0.97)) + _length(neckline(1, 0.30))))
     shoulder = m["shoulder"] / 2
     shoulder_drop = max(2.2, m["shoulder"] * 0.079)
-    armhole_y = m["chest"] * 0.12 + m["height"] * 0.057
+    if "shoulderSlope" in m:
+        shoulder_drop = (shoulder - neck_width) * math.tan(math.radians(m["shoulderSlope"]))
+    estimated_waist_depth = m["height"] * 0.25
+    waist_depth = m.get("hpsToWaistBack", estimated_waist_depth)
+    estimated_armhole_depth = m["chest"] * 0.12 + m["height"] * 0.057
+    armhole_y = waist_depth - m.get("waistToArmpit", estimated_waist_depth - estimated_armhole_depth)
+    if armhole_y < shoulder_drop + 4:
+        raise ValueError("Vérifiez la pente d’épaule, la longueur du dos et la hauteur taille-aisselle. L’emmanchure doit descendre sous l’épaule.")
     style = {}
     if model:
         pointed = model["collar"] == "point"
@@ -366,7 +376,7 @@ def _shirt(project, m, s, profile, allowance, hem):
     if not neck_width + 2 < shoulder < chest / 4 + 1:
         raise ValueError("Vérifiez la carrure par rapport au cou et à la poitrine de la chemise.")
     side_length = length - style.get("sideHemLift", 0)
-    waist_y = min(side_length - 5, max(armhole_y + 4, m["height"] * 0.25))
+    waist_y = min(side_length - 5, max(armhole_y + 4, waist_depth))
     if length < armhole_y + hem + 8 or waist_y <= armhole_y + 1:
         raise ValueError("La chemise doit dépasser l’emmanchure et laisser de la place à l’ourlet.")
     hip_y = min(side_length, waist_y + m["hipDepth"])
@@ -429,14 +439,21 @@ def _shirt(project, m, s, profile, allowance, hem):
             )
         )
     panels = pieces.copy()
+    patch = None
     if _enabled(s, "pocket"):
         pw = min(13, chest * 0.105)
-        if waist_y - armhole_y < pw * 0.90:
+        if not s.get("patchPocket") and waist_y - armhole_y < pw * 0.90:
             raise ValueError("Allongez la chemise pour placer les poches.")
-        _pocket(panels[0], chest / 8 - pw / 2, armhole_y + 1, pw, pw * 1.08, allowance, pieces, instructions)
+        patch = _pocket(panels[0], chest / 8 - pw / 2, armhole_y + 1, pw, pw * 1.08, allowance,
+                        pieces, instructions, s, armhole_y * .52, side_length - hem - .5)
     # Both sleeve halves walk the corresponding armscye, without gathering.
     run = _length(armhole)
     half_sleeve = 0.76 * run
+    if "biceps" in m:
+        arm_ease = (12 if project.get("patternId") == "overshirt" else 8) * (0.72 if child else 1)
+        half_sleeve = (m["biceps"] + arm_ease) / 2
+        if half_sleeve >= run - 0.3:
+            raise ValueError("Le tour de bras et son aisance dépassent la place disponible dans l’emmanchure. Vérifiez le tour de bras et la hauteur taille-aisselle.")
 
     def half_cap(height):
         return _curve((0, 0), (half_sleeve * 0.42, 0), (half_sleeve * 0.61, height), (half_sleeve, height))
@@ -447,6 +464,10 @@ def _shirt(project, m, s, profile, allowance, hem):
     if arm < cap_height + hem + 4:
         raise ValueError("La longueur de bras est insuffisante pour cette tête de manche.")
     half_wrist = min(half_sleeve * 0.90, max(8.5, m["neck"] * 0.31))
+    if not model and "wrist" in m:
+        half_wrist = (m["wrist"] + (4 if child else 6)) / 2
+        if half_wrist >= half_sleeve:
+            raise ValueError("Le poignet doit être plus étroit que le haut de la manche.")
     left = [(-x, y) for x, y in reversed(cap)]
     sleeve = left + cap[1:] + [(half_wrist, arm), (-half_wrist, arm)]
     sleeve_marks = [
@@ -580,7 +601,10 @@ def _shirt(project, m, s, profile, allowance, hem):
             f"Essayer la chemise, puis piquer les ourlets du corps et des manches de {hem:g} cm."
         )
     return dict(
-        **({"style": style, "patternId": project["patternId"]} if model else {}),
+        style={**style, "shoulderDrop": shoulder_drop, "sleeveBicep": 2 * half_sleeve,
+               "wristOpening": style.get("wristOpening", 2 * half_wrist)},
+        **({"patternId": project["patternId"]} if model else {}),
+        **({"patchPocket": patch} if patch else {}),
         pieces=pieces,
         panels=panels,
         supplies=supplies,
@@ -596,6 +620,7 @@ def _shirt(project, m, s, profile, allowance, hem):
         waistbandHeight=0,
         slitHeight=0,
         length=length,
+        waistY=waist_y,
         armholeDepth=armhole_y,
         sleeveCapHeight=cap_height,
     )
@@ -676,21 +701,48 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         thigh_ease = style_fit["thighEase"] * (0.72 if profile == "enfant" else 1)
         finished_thigh = max(m["thigh"] + thigh_ease, hip * style_fit["minThigh"])
         hem_circ = finished_thigh * style_fit["hemRatio"] + flare
+    model_id = project.get("patternId")
+    scale = 0.72 if profile == "enfant" else 1.0
+    if "ankle" in m:
+        ankle_ease = {"five-pocket-jeans": 15, "chinos": 12, "dress-trousers": 18, "wide-trousers": 28}.get(model_id, 14)
+        hem_circ = m["ankle"] + scale * ankle_ease + flare
+    knee_circ = finished_thigh + 0.76 * (hem_circ - finished_thigh)
+    if "knee" in m:
+        knee_ease = {"five-pocket-jeans": 6, "chinos": 8, "dress-trousers": 11, "wide-trousers": 18}.get(model_id, 8)
+        knee_circ = m["knee"] + scale * knee_ease
+    measured_knee = m.get("crotchToKnee")
+    if measured_knee is not None and measured_knee >= inseam:
+        raise ValueError("La distance de l’entrejambe au genou doit être inférieure à l’entrejambe complète.")
+    cropped = measured_knee is not None and measured_knee >= leg_run
+    if cropped:
+        # The hem intersects the upper leg before the anatomical knee.
+        hem_circ = finished_thigh + (knee_circ - finished_thigh) * leg_run / measured_knee
+        knee_circ = (finished_thigh + hem_circ) * 0.5
     if hem_circ < max(16, m["thigh"] * 0.36) or hem_circ > finished_thigh * 1.55:
         raise ValueError("L’ampleur du bas de jambe est incompatible avec le tour de cuisse.")
     # Use the same taper on each panel, so the front and back inseams and
     # side seams have matching lengths. A larger portion of the thigh is behind.
     taper = (finished_thigh - hem_circ) / 4
-    knee_fraction = min(0.72, max(0.27, 0.53 * inseam / leg_run))
+    knee_taper = (finished_thigh - knee_circ) / 4
+    lower_taper = taper - knee_taper
+    knee_fraction = 0.5 if cropped else min(0.72, max(0.27, 0.53 * inseam / leg_run))
 
     def inseam_length(drop):
-        return math.hypot(taper * 0.76, knee_fraction * drop) + math.hypot(
-            taper * 0.24, (1 - knee_fraction) * drop
+        return math.hypot(knee_taper, knee_fraction * drop) + math.hypot(
+            lower_taper, (1 - knee_fraction) * drop
         )
 
     if inseam_length(0) >= leg_run:
         raise ValueError("La longueur d’entrejambe est trop courte pour cette ampleur de jambe.")
-    drop = _solve_length(inseam_length, leg_run, 0, leg_run)
+    if measured_knee is not None and not cropped:
+        lower_length = leg_run - measured_knee
+        if measured_knee <= abs(knee_taper) or lower_length <= abs(lower_taper):
+            raise ValueError("La distance entre le genou et l’ourlet est insuffisante pour ces largeurs de jambe.")
+        upper_drop = math.sqrt(measured_knee ** 2 - knee_taper ** 2)
+        drop = upper_drop + math.sqrt(lower_length ** 2 - lower_taper ** 2)
+        knee_fraction = upper_drop / drop
+    else:
+        drop = _solve_length(inseam_length, leg_run, 0, leg_run)
     body = length - band
     crotch_y = body - drop
     if hip_y < 2 or hip_y + 1.5 >= crotch_y:
@@ -718,6 +770,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
             "Piquer les pinces et les presser vers le milieu. Mesurer la taille après avoir fermé toutes les pinces."
         )
     starts = {"front": 0.0, "back": 0.0, "left": 0.0, "right": 0.0}
+    level = "Jambe" if cropped else "Genou"
     for pid, name, sign in (("front", "Jambe devant", -1), ("back", "Jambe dos", 1)):
         # Raising the back at the seat adds coverage, while retaining the exact waist seam length.
         seat_lift = min(3, rise * 0.085) if pid == "back" else 0.0
@@ -730,8 +783,8 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         inner = -ext
         outer_hem = side - taper
         inner_hem = inner + taper
-        outer_knee = side - 0.76 * taper
-        inner_knee = inner + 0.76 * taper
+        outer_knee = side - knee_taper
+        inner_knee = inner + knee_taper
         # Smooth quarter hip to waist, and a separate J-shaped crotch to the center seam.
         upper_side = _curve((wx, 0), (wx, hip_y * 0.4), (side, hip_y * 0.68), (side, hip_y))
         hook_top = max(hip_y, crotch_y - 1.1 * ext)
@@ -756,8 +809,8 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         hem_index = 1 + len(upper_side) + 2
         marks = [
             _mark("notch", "Bassin", (side - 0.6, hip_y), (side, hip_y)),
-            _mark("notch", "Genou côté", (outer_knee - 0.6, knee_y), (outer_knee, knee_y)),
-            _mark("notch", "Genou intérieur", (inner_knee, knee_y), (inner_knee + 0.6, knee_y)),
+            _mark("notch", level + " côté", (outer_knee - 0.6, knee_y), (outer_knee, knee_y)),
+            _mark("notch", level + " intérieur", (inner_knee, knee_y), (inner_knee + 0.6, knee_y)),
         ]
         intake = front_intake if pid == "front" else dart
         if intake:
@@ -786,9 +839,10 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         pieces.append(piece)
         if pid == "back":
             starts["back"] = -seat_lift
+    patch = None
     if _enabled(s, "pocket"):
         pw = min(14, hip * 0.122)
-        _pocket(
+        patch = _pocket(
             panels[1],
             hip / 8 - pw / 2,
             max(3, hip_y * 0.48),
@@ -797,6 +851,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
             allowance,
             pieces,
             instructions,
+            s, 1, min(body - hem - .5, crotch_y + .42 * leg_run),
         )
     instructions.append(
         "Assembler les devants aux dos par les entrejambes en raccordant les crans de genou. Bâtir les côtés et la fourche en laissant libres les segments d’ouverture."
@@ -843,6 +898,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         f"Faire l’essayage avec les chaussures prévues. Replier et piquer chaque ourlet de {hem:g} cm."
     )
     return dict(
+        **({"patchPocket": patch} if patch else {}),
         pieces=pieces,
         panels=panels,
         supplies=supplies,
@@ -856,6 +912,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
         finishedInseam=leg_run,
         crotchY=crotch_y,
         kneeY=knee_y,
+        legBalanceCircumference=knee_circ,
         backRiseLift=-starts["back"],
         hemCircumference=hem_circ,
         hipY=hip_y,
@@ -884,6 +941,13 @@ def garment_pattern(project):
     m = {k: _number(measures, k, base[k], *lim) for k, lim in MEASURE_LIMITS.items()}
     allowance = _number(s, "allowance", 1, 0.3, 4, "La marge de couture")
     model_id = project.get("patternId")
+    extra = {"shirt": ("shoulderSlope", "hpsToWaistBack", "waistToArmpit", "biceps", "wrist"),
+             "trousers": ("crotchToKnee", "knee", "ankle")}.get(garment, ())
+    for key in extra:
+        if key in measures:
+            low, high, label = OPTIONAL[key]
+            m[key] = _number(measures, key, None, low, high, label.capitalize(),
+                             unit="°" if key == "shoulderSlope" else "cm")
     if model_id in SHIRT_MODELS:
         wrist = {"femme": 16, "homme": 18, "enfant": 13}[profile]
         m["wrist"] = _number(measures, "wrist", wrist, 8, 38, "Le tour de poignet")

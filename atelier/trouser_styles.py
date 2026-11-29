@@ -8,6 +8,7 @@ from .garments import _curve, _enabled, _rectangle, _template, _trousers
 from .guide_bas import _trousers as basic_trouser_steps
 from .guide_fermetures import step
 from .pattern import _inside, _mark, _width_at
+from .patch_pockets import JEAN, panel_design, pocket_piece
 
 TROUSER_STYLES = {
     "five-pocket-jeans": {
@@ -283,24 +284,22 @@ def _jean_yoke(result, allowance, hem):
     result["style"]["backYokeSeam"] = join
 
 
-def _back_pockets(result, jean, allowance):
+def _back_pockets(result, jean, allowance, settings):
     back = next(p for p in result["pieces"] if p["id"] == "back")
     width = min(15, result["finishedHip"] * 0.123)
     x = (result["finishedHip"] / 4 - width) * 0.52
     y = result["hipY"] * (0.60 if jean else 0.83) + 0.6
-    if jean:
-        height = width * 1.06
-        patch = [(0, 0), (width, 0), (width, height * 0.78), (width * 0.51, height), (0, height * 0.78)]
-        placed = [(x + a, y + b) for a, b in patch]
+    top = result["hipY"] * .56 + .35 if jean else 1
+    design = panel_design(settings, back, "Poches dos", x, y, width, width * 1.06, JEAN, top,
+                          min(result["bodyLength"] - 3, result["crotchY"] + 15), welt=not jean)
+    result["patchPocket"] = design
+    if design["shape"] != "welt":
+        placed = design["outline"]
         _clear_pocket_opening(result, back["marks"], placed)
         result["style"]["rearPatchPocket"] = placed
         back["marks"].append(_mark("notch", "Plaquer la poche dos", *placed, placed[0]))
-        patch_marks = _patch_buttons(back["marks"], placed, (x, y))
-        result["pieces"].append(
-            _template(
-                "back-patch", "Poche plaquée dos", patch, allowance, patch_marks, pair=True, edges={0: 2.5}
-            )
-        )
+        patch_marks = _patch_buttons(back["marks"], placed, placed[0])
+        result["pieces"].append(pocket_piece(design, allowance, "back-patch", "Poche plaquée dos", patch_marks))
         return
     h = min(1.3, max(0.7, width * 0.083))
     slot = [(x, y), (x + width, y), (x + width, y + h), (x, y + h)]
@@ -333,7 +332,7 @@ def _back_pockets(result, jean, allowance):
 
 def _pressed_legs(result):
     for panel in result["panels"]:
-        knee = [m["points"] for m in panel["marks"] if m["label"].startswith("Genou")]
+        knee = [m["points"] for m in panel["marks"] if m["label"].startswith(("Genou ", "Jambe "))]
         kx = (knee[0][-1][0] + knee[1][0][0]) / 2
         bottom = max(y for _, y in panel["seam"])
         hx = sum(x for x, y in panel["seam"] if y == bottom) / 2
@@ -431,8 +430,7 @@ def draft_styled_trousers(project, m, s, profile, allowance, hem):
         "fabric": fit["fabric"],
         "waistbandHeight": result["waistbandHeight"],
         "beltLoopCount": 5 if settings["loops"] else 0,
-        "kneeCircumference": result["finishedThigh"]
-        + 0.76 * (result["hemCircumference"] - result["finishedThigh"]),
+        "kneeCircumference": result["legBalanceCircumference"],
     }
     result.update(garmentName=fit["name"], patternId=model, style=style)
     result["supplies"][0] = FABRICS[fit["fabric"]]
@@ -445,7 +443,7 @@ def draft_styled_trousers(project, m, s, profile, allowance, hem):
         _jean_yoke(result, allowance, hem)
     if _enabled(s, "pocket", True):
         _front_pockets(result, jean, allowance, hem)
-        _back_pockets(result, jean, allowance)
+        _back_pockets(result, jean, allowance, s)
         for p in result["pieces"]:
             if p["id"] in ("pocket-entry-bag", "pocket-stay", "rear-bag-short", "rear-bag-long"):
                 p["material"] = "lining"
@@ -510,10 +508,11 @@ def styled_trouser_steps(project, draft):
                 "Plaquer les deux poches dos",
                 ["back", "back-patch"],
                 "Rentrer le bord supérieur de 2,5 cm et le piquer. Presser les autres marges sur l’envers. "
-                "Épingler chaque poche sur les repères du dos et surpiquer sur deux rangs les côtés et la pointe. "
+                "Épingler chaque poche sur les repères du dos et surpiquer sur deux rangs les côtés et le fond. "
                 "Renforcer les angles supérieurs par de petits points d’arrêt.",
             )
         )
+    if "coin-pocket" in ids:
         result.append(
             step(
                 "Renforcer les entrées de poches du jean",

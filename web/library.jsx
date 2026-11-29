@@ -13,6 +13,7 @@ import { api } from "./project";
 import { GARMENTS, garmentOf } from "./catalog";
 import { GarmentArt } from "./garment-art";
 import { modelOf } from "./models";
+import { packSample, unpackSample } from "./fabrics";
 import "./library.css";
 
 const BACKUP_TYPE = "lisiere.projet";
@@ -99,11 +100,12 @@ function readProject(data) {
   return project;
 }
 
-function saveFile(project) {
+async function saveFile(project) {
   const payload = {
     format: BACKUP_TYPE,
     version: 1,
     exportedAt: new Date().toISOString(),
+    fabricSample: await packSample(project),
     project,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
@@ -176,7 +178,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
           "Le fichier sélectionné ne contient pas un document JSON lisible.",
         );
       }
-      const project = readProject(data);
+      const project = await unpackSample(readProject(data), data.fabricSample);
       const row = await ws.importProject(project);
       setNotice("Projet importé sous le nom « " + project.name + " ».");
       if (row && onOpen) await onOpen(row);
@@ -188,7 +190,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
         row.id === ws.activeId && ws.project ? ws.project : row.project;
       readProject(project);
       await api("pattern", "POST", project);
-      saveFile(project);
+      await saveFile(project);
       setNotice(
         "La sauvegarde de « " + project.name + " » est prête à télécharger.",
       );

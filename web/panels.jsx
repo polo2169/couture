@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   BookOpen,
-  Check,
   ChevronRight,
-  Layers,
   Ruler,
   Scissors,
   SlidersHorizontal,
@@ -22,9 +20,12 @@ import {
   tailoredTop,
   upperBody,
   switchFit,
+  withMeasurements,
 } from "./catalog";
+import { PocketEditor } from "./pocket-editor";
 import { fasteningSummary } from "./fastening-summary";
-import { modelById, styledTrouser } from "./models";
+import { styledTrouser } from "./models";
+import { FabricPanel } from "./fabric-panel";
 
 export function IconButton({ icon: Icon, label, ...props }) {
   return (
@@ -114,7 +115,7 @@ export function DressIcon({ type }) {
     </svg>
   );
 }
-export function MannequinPanel({ p, edit, guide, profiles }) {
+export function MannequinPanel({ p, edit, guide, profiles, allMeasurements }) {
   function changeProfile(k) {
     edit((old) => {
       const profiles = { ...old.profileMeasures, [old.profile]: old.measures };
@@ -141,24 +142,8 @@ export function MannequinPanel({ p, edit, guide, profiles }) {
       };
     });
   }
-  const set = (k, v) =>
-    edit((o) => {
-      const measures = { ...o.measures, [k]: v };
-      const followsInseam =
-        garmentOf(o) === "trousers" &&
-        ["rise", "inseam"].includes(k) &&
-        o.settings.length === defaultLength("trousers", o.profile, o.measures);
-      return {
-        ...o,
-        measures,
-        settings: followsInseam
-          ? {
-              ...o.settings,
-              length: defaultLength("trousers", o.profile, measures),
-            }
-          : o.settings,
-      };
-    }, "mesure-" + k);
+  const set = (key, value) =>
+    edit((old) => withMeasurements(old, { ...old.measures, [key]: value }), "mesure-" + key);
   return (
     <aside className="panel mannequin-panel">
       <div className="panel-heading">
@@ -209,55 +194,15 @@ export function MannequinPanel({ p, edit, guide, profiles }) {
             );
           })}
         </div>
+        <button type="button" className="outline anatomy-trigger" onClick={allMeasurements}>
+          <Ruler size={15} /> Toutes les mensurations
+        </button>
         <button className="guide-link" onClick={guide}>
           <BookOpen size={15} /> Guide de mesure <ChevronRight size={14} />
         </button>
       </div>
       <div className="panel-divider" />
-      <div className="panel-body material">
-        <div className="section-heading no-top">
-          <h3>Tissu</h3>
-          <Layers size={15} />
-        </div>
-        <div className="material-info">
-          <div
-            className="cloth-sample"
-            style={{ "--cloth": p.settings.color }}
-          />
-          <div>
-            <strong>{({
-              "five-pocket-jeans": "Denim", chinos: "Sergé de coton", "dress-trousers": "Drap de laine",
-              "suit-jacket": "Drap de laine", "tailored-waistcoat": "Tissu de costume",
-            })[p.patternId] || "Toile de coton"}</strong>
-            <small>Peu extensible</small>
-          </div>
-        </div>
-        <div className="swatches" aria-label="Couleur du tissu">
-          {[
-            ...(modelById(p.patternId)?.reference?.free ? [[modelById(p.patternId).color, "Teinte du modèle"]] : []),
-            ["#A65F48", "Terracotta"],
-            ["#84856A", "Sauge"],
-            ["#BFAE8C", "Lin naturel"],
-            ["#536676", "Bleu ardoise"],
-            ["#3B3837", "Charbon"],
-          ].map(([c, l]) => (
-            <button
-              key={c}
-              aria-label={l}
-              title={l}
-              aria-pressed={p.settings.color?.toLowerCase() === c.toLowerCase()}
-              style={{ "--swatch": c }}
-              onClick={() =>
-                edit((o) => ({ ...o, settings: { ...o.settings, color: c } }))
-              }
-            >
-              {p.settings.color?.toLowerCase() === c.toLowerCase() && (
-                <Check size={12} strokeWidth={3} />
-              )}
-            </button>
-          ))}
-        </div>
-      </div>
+      <FabricPanel p={p} edit={edit} />
     </aside>
   );
 }
@@ -309,7 +254,7 @@ export function Slider({ label, value, onChange, min, max, step = 1, id, unit = 
     </div>
   );
 }
-export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
+export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, onPockets }) {
   const set = (k, v) =>
     edit((o) => ({ ...o, settings: { ...o.settings, [k]: v } }), "coupe-" + k);
   const garment = garmentOf(p),
@@ -446,6 +391,9 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
             />
           ))}
         </div>
+        </>}
+        <PocketEditor p={p} draft={draft} edit={edit} open={onPockets} />
+        {!tailoredTop(garment) && <>
         <div className="section-heading ruled">
           <h3>Fermetures</h3>
         </div>

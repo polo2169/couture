@@ -9,6 +9,7 @@ import {
   defaultLength,
   garmentOf,
   switchFit,
+  withMeasurements,
 } from "./catalog";
 const fields = {
   display: "grid",
@@ -186,15 +187,9 @@ export function ProfilesDialog({ p, edit, close }) {
         samePerson ? { ...old.measures, ...snapshot.measures } : snapshot.measures,
         old.patternId,
       );
-      const followsInseam =
-        garment === "trousers" &&
-        old.settings.length ===
-          defaultLength(garment, old.profile, old.measures);
-      const length =
-        type === old.profile && !followsInseam
-          ? old.settings.length
-          : ((type === old.profile ? undefined : lengths[type]) ??
-            defaultLength(garment, type, measures, old.patternId));
+      const length = type === old.profile
+        ? withMeasurements(old, measures).settings.length
+        : (lengths[type] ?? defaultLength(garment, type, measures, old.patternId));
       return {
         ...old,
         profile: type,

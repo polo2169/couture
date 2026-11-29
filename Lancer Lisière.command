@@ -114,7 +114,7 @@ if [[ ! -x .venv/bin/python ]]; then
   python3 -m venv .venv
 fi
 if [[ ! -f .venv/.lisiere-requirements || requirements.txt -nt .venv/.lisiere-requirements ]] ||
-   ! .venv/bin/python -c 'import fastapi, uvicorn, reportlab' 2>/dev/null; then
+   ! .venv/bin/python -c 'import fastapi, uvicorn, reportlab, PIL' 2>/dev/null; then
   print "Préparation de Python…"
   .venv/bin/python -m pip --disable-pip-version-check install -r requirements.txt
   touch .venv/.lisiere-requirements

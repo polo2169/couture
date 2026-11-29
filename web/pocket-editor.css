@@ -1,0 +1,50 @@
+.pocket-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.pocket-board {
+  margin: 0;
+  min-width: 0;
+}
+.pocket-board svg {
+  display: block;
+  width: 100%;
+  height: 260px;
+  background: #f4eee4;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  touch-action: none;
+}
+.pocket-board .movable-patch {
+  cursor: grab;
+}
+.pocket-board .movable-patch:active {
+  cursor: grabbing;
+}
+.pocket-board figcaption,
+.dialog .pocket-fields p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 6px 0 12px;
+}
+.pocket-fields .number-field {
+  margin: 4px 0;
+}
+.pocket-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 14px 0;
+}
+@media (max-width: 560px) {
+  .pocket-layout {
+    grid-template-columns: 1fr;
+    gap: 7px;
+  }
+  .pocket-board svg {
+    height: 200px;
+  }
+}

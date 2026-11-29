@@ -1,6 +1,9 @@
+import { sewnPatch } from "./garment-scene-pocket.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { defaultLength } from "./catalog.js";
+import { motif, selectedFabric } from "./fabrics.js";
+import { metricFabricUV, motifTexture, canvasMotif, paintTextileFace } from "./scene-textile.js";
 
 import {
   TAU,
@@ -64,7 +67,7 @@ function dimensions(project = {}) {
     project.patternId,
   );
   const length = clamp(cm(s.length, fallbackLength), 15, 180);
-  const top = height * (profile === "enfant" ? 0.255 : 0.273);
+  const top = m.hpsToWaistBack != null ? m.hpsToWaistBack / 0.9 : height * (profile === "enfant" ? 0.255 : 0.273);
   const upperBody = ["shirt", "waistcoat", "jacket"].includes(garment);
   const floor = upperBody
     ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
@@ -81,6 +84,8 @@ function dimensions(project = {}) {
     chest,
     neck,
     shoulder,
+    shoulderSlope: m.shoulderSlope,
+    waistToArmpit: m.waistToArmpit,
     armLength,
     inseam,
     rise,
@@ -250,6 +255,21 @@ function modelBody(d) {
     [top * 0.9, neck * 1.18, neck * 0.96, -0.48],
     [top, neck, neck * 0.89, -0.48],
   ];
+  // Carry the measured underarm and shoulder levels onto the dress form.
+  if (d.shoulderSlope != null || d.waistToArmpit != null) {
+    const neckBase = top * 0.9;
+    const shoulderLevel = d.shoulderSlope == null ? top * 0.79 : clamp(
+      neckBase - (shoulder - neck * 1.18) * Math.tan(d.shoulderSlope * Math.PI / 180),
+      top * 0.55, neckBase - 0.5);
+    const underarm = clamp(d.waistToArmpit ?? top * 0.58, 2, shoulderLevel - 1);
+    for (const row of rows) {
+      const level = row[0] / top;
+      if (level <= 0 || level >= 0.9) continue;
+      if (level <= 0.58) row[0] = underarm * level / 0.58;
+      else if (level <= 0.79) row[0] = underarm + (shoulderLevel - underarm) * (level - 0.58) / 0.21;
+      else row[0] = shoulderLevel + (neckBase - shoulderLevel) * (level - 0.79) / 0.11;
+    }
+  }
   const interpolate = (y, i, j) => {
     const lo = rows[i],
       hi = rows[i + 1],
@@ -814,7 +834,11 @@ function makeSkirt(parent, d, pal, settled, draft) {
       pal.belt,
     );
   }
-  if (s.pocket) {
+  if (s.pocket && front && draft?.patchPocket?.outline?.length) {
+    for (const sign of [-1, 1])
+      sewnPatch(parent, draft.patchPocket.outline,
+        (x, y, offset) => panelPoint(front, x, y, sign, offset), pal);
+  } else if (s.pocket) {
     const marked = front?.marks.find(
       (m) => m.type === "pocket-position",
     )?.points;
@@ -1041,6 +1065,7 @@ function createCanvasRenderer(canvas) {
           cam.projectionMatrix,
           cam.matrixWorldInverse,
         ).multiply(obj.matrixWorld);
+        const texture = canvasMotif(ctx, obj);
         const vs = new Float32Array(vert.count * 4),
           base = col.copy(obj.material.color).convertLinearToSRGB();
         const red = base.r * 255,
@@ -1093,7 +1118,7 @@ function createCanvasRenderer(canvas) {
           [x1, y1] = grow(x1, y1);
           [x2, y2] = grow(x2, y2);
           [x3, y3] = grow(x3, y3);
-          polys.push([
+          const face = [
             z,
             x1,
             y1,
@@ -1102,7 +1127,9 @@ function createCanvasRenderer(canvas) {
             x3,
             y3,
             `rgb(${(red * shade) | 0},${(green * shade) | 0},${(blue * shade) | 0})`,
-          ]);
+          ];
+          if (texture) face.push(texture, a / 2, b / 2, c / 2, shade);
+          polys.push(face);
         }
       });
       polys.sort((a, b) => b[0] - a[0]);
@@ -1113,7 +1140,7 @@ function createCanvasRenderer(canvas) {
         ctx.lineTo(p[3], p[4]);
         ctx.lineTo(p[5], p[6]);
         ctx.closePath();
-        ctx.fill();
+        if (!p[8] || !paintTextileFace(ctx, p)) ctx.fill();
       }
     },
     dispose() {},
@@ -1201,6 +1228,8 @@ export function createScene(
     signature = "",
     formKey = "",
     colourKey = "",
+    printTexture,
+    printKey = "",
     mode = "orbit",
     selection = "",
     drag = null,
@@ -1350,6 +1379,10 @@ export function createScene(
       fabric = makeTrousers(garment, d, pal, pattern);
     else fabric = makeSkirt(garment, d, pal, settled, pattern);
     if (!fabric.tailored) makeFasteners(garment, d, pal, fabric, pattern);
+    if (printTexture) garment.traverse(obj => {
+      if (obj.isMesh && obj.material.map === printTexture)
+        metricFabricUV(obj.geometry, pattern?.finishedHip ?? d.hip, d.length);
+    });
     rebuildGuide();
     paint();
   }
@@ -1382,19 +1415,23 @@ export function createScene(
     settledMesh = null;
     if (!pal) pal = palette(cloth, d.s);
     const nextColour = garmentColor(d.s);
-    const textile =
-      d.patternId === "five-pocket-jeans"
-        ? "denim"
-        : ["chinos", "charlie"].includes(d.patternId)
-          ? "twill"
-          : d.garment === "jacket" ||
-              d.garment === "waistcoat" ||
-              d.patternId === "dress-trousers"
-            ? "wool"
-            : "canvas";
-    if (colourKey !== nextColour + textile) {
-      const c = new THREE.Color(nextColour);
-      if (textile !== "canvas") {
+    const choice = selectedFabric({ ...data, settings: d.s });
+    const textile = choice.kind;
+    const printed = motif(textile);
+    const tileKey = printed ? JSON.stringify([textile, textile === "photo" ? choice.sampleId : nextColour]) : "";
+    if (tileKey !== printKey) {
+      printTexture?.dispose();
+      printTexture = printed ? motifTexture(choice, nextColour, paint) : null;
+      printKey = tileKey;
+    }
+    if (printTexture) {
+      printTexture.repeat.set(1 / choice.widthCm, 1 / choice.widthCm);
+      printTexture.rotation = THREE.MathUtils.degToRad(choice.angle);
+    }
+    const colourSignature = JSON.stringify([nextColour, textile, tileKey]);
+    if (colourKey !== colourSignature) {
+      const c = new THREE.Color(textile === "photo" ? choice.averageColor || nextColour : nextColour);
+      if (!printed && textile !== "canvas") {
         // The dark warp absorbs light in the weave map. Compensate the
         // diffuse dye value so indigo and charcoal retain their chosen hue.
         const brightness = Math.max(c.r, c.g, c.b);
@@ -1402,9 +1439,9 @@ export function createScene(
           1 + (textile === "denim" ? 0.7 : 0.46) * (1 - brightness),
         );
       }
-      if (!fabrics.has(textile)) fabrics.set(textile, weave(textile));
+      if (!printed && !fabrics.has(textile)) fabrics.set(textile, weave(textile));
       for (const material of [pal.fabric, pal.belt, pal.pocket, pal.lapel]) {
-        material.map = fabrics.get(textile);
+        material.map = printTexture || fabrics.get(textile);
         material.needsUpdate = true;
       }
       pal.fabric.color.copy(c);
@@ -1416,7 +1453,14 @@ export function createScene(
       pal.thread.color.copy(c).lerp(new THREE.Color("#e6b090"), 0.25);
       pal.lining.color.copy(c).multiplyScalar(0.58);
       pal.lapel.color.copy(c).multiplyScalar(1.12);
-      colourKey = nextColour + textile;
+      if (printed) {
+        pal.lining.color.set(nextColour).multiplyScalar(0.58);
+        pal.fabric.color.setRGB(1,1,1);
+        pal.belt.color.setRGB(.91,.91,.91);
+        pal.pocket.color.setRGB(.98,.98,.98);
+        pal.lapel.color.setRGB(1,1,1);
+      }
+      colourKey = colourSignature;
     }
     const nextForm = JSON.stringify([
       d.profile,
@@ -1424,6 +1468,9 @@ export function createScene(
       d.chest,
       d.neck,
       d.shoulder,
+      d.shoulderSlope,
+      d.waistToArmpit,
+      d.top,
       d.rise,
       d.thigh,
       d.height,
@@ -1760,6 +1807,7 @@ export function createScene(
       Object.values(pal).forEach((m) => m.dispose());
       ground.geometry.dispose();
       groundMaterial.dispose();
+      printTexture?.dispose();
       fabrics.forEach((texture) => texture.dispose());
       shadowMap.dispose();
       renderer.dispose();

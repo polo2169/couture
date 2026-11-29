@@ -233,9 +233,19 @@ export function shirtSurface(parent, d, pal, draft) {
       // The armhole redirects the UV grid. Use the cloth's own tangents so
       // unequally spaced samples do not create a false horizontal crease.
       const normals = g.getAttribute("normal");
+      const physical = g.getAttribute("uv").clone();
+      const positions = g.getAttribute("position");
       for (let row = 0; row <= rows; row++)
         for (let col = 0; col <= columns; col++) {
           const [angle, y] = vertex(col / columns, row / rows);
+          const index = row * (columns + 1) + col;
+          // Anchor the print at the common centre front/back. Both halves have
+          // the same grain despite their opposite armhole parametrisations.
+          const delta = Math.atan2(Math.sin(angle - (rear ? Math.PI : 0)),
+                                   Math.cos(angle - (rear ? Math.PI : 0)));
+          const sine = Math.sin(delta);
+          const arc = Math.abs(sine) < 1e-6 ? 1 : (delta / sine) * (1 - .1 * sine * sine);
+          physical.setXY(index, positions.getX(index) * arc * (rear ? -1 : 1), -y);
           const tangent = atDepth(angle + 0.004, y).sub(
             atDepth(angle - 0.004, y),
           );
@@ -251,6 +261,7 @@ export function shirtSurface(parent, d, pal, draft) {
             );
           }
         }
+      g.setAttribute("uv1", physical);
       panels.push(mesh(parent, g, sewnYoke ? pal.belt : pal.fabric));
     }
   }
@@ -473,7 +484,7 @@ export function shirtSurface(parent, d, pal, draft) {
     hipLevel: clamp(hipY / length, 0.5, 0.965),
   };
   if (cut) {
-    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY);
+    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket);
     return { ...fabric, tailored: true };
   }
   const collarType = style.collar ?? (blouse ? "band" : "point");

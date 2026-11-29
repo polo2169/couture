@@ -14,9 +14,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from .fabrics import fabric_router, initialize_fabrics, validate_fabric
+from .measurements import OPTIONAL
 from .profiles import router as profiles_router
 from .garments import selected_garment
-from .pattern import pattern
+from .pattern import _number, pattern
 from .pdf_export import export_pdf, export_guide_pdf
 from .guide import sewing_guide
 from .drape import drape_status, request_drape
@@ -95,6 +97,7 @@ async def lifespan(_app):
         db.execute("BEGIN IMMEDIATE")
         db.execute("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL, updated TEXT NOT NULL)")
         initialize_exports(db)
+        initialize_fabrics(db)
         db.execute("CREATE TABLE IF NOT EXISTS initialisation(version INTEGER PRIMARY KEY)")
         if db.execute("INSERT OR IGNORE INTO initialisation VALUES (1)").rowcount:
             insert(db, DEFAULT)
@@ -103,6 +106,7 @@ async def lifespan(_app):
 app = FastAPI(title="Lisière", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 app.include_router(profiles_router)
+app.include_router(fabric_router(database))
 
 @app.middleware("http")
 async def local_requests(request: Request, call_next):
@@ -127,6 +131,11 @@ def project_data(data):
     if data.get("profile") not in ("femme","homme","enfant"):
         raise HTTPException(422, "Choisis une base de mannequin.")
     selected_garment(data)
+    for key, (low, high, label) in OPTIONAL.items():
+        if key in data["measures"]:
+            _number(data["measures"], key, None, low, high, label.capitalize(),
+                    unit="°" if key == "shoulderSlope" else "cm")
+    validate_fabric(data["settings"], database)
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 100:
         raise HTTPException(422, "Le nom du projet doit comporter entre 1 et 100 caractères.")
@@ -169,9 +178,26 @@ def remove(identity: str, revision: int):
 def draft(data: dict):
     return pattern(project_data(data))
 
+def render_pattern_pdf(project, db=None):
+    settings = project["settings"]
+    fabric = settings.get("fabric") or {}
+    if settings.get("printFabric") is not True or fabric.get("kind") != "photo":
+        return export_pdf(project)
+    query = "SELECT jpeg FROM fabric_samples WHERE id=?"
+    key = (fabric["sampleId"],)
+    if db is None:
+        with database() as connection:
+            row = connection.execute(query, key).fetchone()
+    else:
+        row = db.execute(query, key).fetchone()
+    if not row:
+        raise ValueError("La photo du tissu est introuvable pour l’impression du patron.")
+    return export_pdf(project, jpeg=row["jpeg"])
+
+
 @app.post("/api/export")
 def export(data: dict):
-    return Response(export_pdf(project_data(data)), media_type="application/pdf",
+    return Response(render_pattern_pdf(project_data(data)), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="patron-lisiere-A4.pdf"'})
 
 @app.post("/api/guide")
@@ -224,7 +250,7 @@ def freeze_export(identity: str, data: dict):
         ).fetchone()
         if existing:
             return export_record(existing)
-        pdf = export_pdf(project)
+        pdf = render_pattern_pdf(project, db)
         snapshot_id = uuid4().hex
         db.execute(
             """INSERT INTO exports

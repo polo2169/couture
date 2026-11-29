@@ -63,6 +63,57 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
 
+    async def test_fabric_sample_survives_project_save_and_deduplicates(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+
+        photo = Image.new("RGB", (120, 120), "teal")
+        binary = BytesIO()
+        photo.save(binary, "JPEG", comment=b"private camera note")
+        jpeg = binary.getvalue()
+        sample = {"name": "Mon sergé", "image": "data:image/jpeg;base64," +
+                  base64.b64encode(jpeg).decode(), "widthCm": 7.5}
+        status, body, _ = await request("POST", "/api/fabrics", sample)
+        self.assertEqual(status, 201)
+        stored = json.loads(body)
+        self.assertEqual(stored["widthCm"], 7.5)
+        uri = "/api/fabrics/" + stored["id"] + ".jpg"
+        status, encoded, headers = await request("GET", uri)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"content-type"], b"image/jpeg")
+        self.assertNotIn(b"private camera note", encoded)
+        for content in (jpeg, encoded):
+            backup = dict(sample, image="data:image/jpeg;base64," + base64.b64encode(content).decode())
+            self.assertEqual(json.loads((await request("POST", "/api/fabrics", backup))[1])["id"], stored["id"])
+        self.assertEqual(len(json.loads((await request("GET", "/api/fabrics"))[1])), 1)
+        project = deepcopy(server.DEFAULT)
+        project["settings"]["fabric"] = {"kind": "photo", "sampleId": stored["id"], "widthCm": 8.5, "angle": 45}
+        status, body, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status, 201)
+        spec = json.loads(body)["project"]["settings"]["fabric"]
+        self.assertEqual((spec["sampleId"], spec["name"], spec["angle"]), (stored["id"], "Mon sergé", 45))
+        saved = json.loads(body)
+        project["settings"]["printFabric"] = True
+        status, preview, _ = await request("POST", "/api/export", project)
+        self.assertEqual(status, 200)
+        self.assertEqual(preview.count(b"/Subtype /Image"), 1)
+        path = "/api/projects/" + saved["id"]
+        changed = json.loads((await request("PUT", path, {"revision": saved["revision"], "project": project}))[1])
+        status, info, _ = await request("POST", path + "/export", {"revision": changed["revision"]})
+        self.assertEqual(status, 200)
+        snapshot = json.loads(info)["url"]
+        pdf = (await request("GET", snapshot))[1]
+        self.assertEqual(pdf.count(b"/Subtype /Image"), 1)
+        project["settings"]["printFabric"] = False
+        await request("PUT", path, {"revision": changed["revision"], "project": project})
+        self.assertEqual((await request("GET", snapshot))[1], pdf)
+        project["settings"]["fabric"]["sampleId"] = "0"*64
+        self.assertEqual((await request("POST", "/api/projects", project))[0], 422)
+        self.assertEqual((await request("POST", "/api/fabrics", {"name": "x", "image": "https://example.org/a.jpg"}))[0], 422)
+        # request() sends no Content-Length, as with an HTTP chunked upload.
+        self.assertEqual((await request("POST", "/api/fabrics", {"image": "x" * 250_001}))[0], 413)
+
     async def test_only_public_http_redirects_to_canonical_https(self):
         public_host = "couture.rudder-aero.com"
         with patch.object(server, "PUBLIC_HOST", public_host):

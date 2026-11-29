@@ -1,3 +1,4 @@
+import { sewnPatch } from "./garment-scene-pocket.js";
 import { CylinderGeometry, Group, MathUtils } from "three";
 import {
   clamp,
@@ -208,6 +209,7 @@ export function finishTailoring(
   neckDepth,
   armhole,
   waistY,
+  patchPocket,
 ) {
   const { vest, style, first, opening, lapel, neckX, edgeX, vent, hem } = cut;
   const length = d.length;
@@ -303,7 +305,9 @@ export function finishTailoring(
         0.18 + Math.sin(v * Math.PI) * (vest ? 0.22 : 0.35) + extra,
       );
     };
-    if (style.waistPocket || d.s.pocket !== false) {
+    if (patchPocket?.outline?.length) {
+      sewnPatch(parent, patchPocket.outline, (x, y, lift) => frontArc(atDepth, x, y, side, lift), pal);
+    } else if (style.waistPocket || d.s.pocket !== false) {
       mesh(
         parent,
         surfaceMesh((u, v) => pocket(u, v), 18, 8),

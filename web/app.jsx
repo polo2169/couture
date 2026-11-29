@@ -23,6 +23,7 @@ import "@fontsource/dm-sans/latin-600.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/instrument-serif/latin-400.css";
 import { api, fmt, useWorkspace } from "./project";
+import { PocketDialog } from "./pocket-editor";
 import { GarmentPanel, IconButton, MannequinPanel } from "./panels";
 import { Workbench } from "./workbench";
 import { PatternGallery } from "./pattern-gallery";
@@ -30,6 +31,7 @@ import { Library } from "./library";
 import { ProfilesDialog } from "./profiles";
 import { CutDialog, Dialog, ExportDialog, Guide, NameDialog } from "./dialogs";
 import { FasteningDialog } from "./fastening-dialog";
+import { MeasurementDialog } from "./measurement-dialog";
 import { SewingGuideDialog } from "./sewing-guide";
 import { GARMENTS, garmentOf, upperBody } from "./catalog";
 import "./style.css";
@@ -254,6 +256,7 @@ function App() {
       <MannequinPanel
         p={p}
         edit={ws.edit}
+        allMeasurements={() => { setDrawer(""); setModal("measurements"); }}
         profiles={() => {
           setDrawer("");
           setModal("profiles");
@@ -267,10 +270,12 @@ function App() {
     right = p && (
       <GarmentPanel
         p={p}
+        draft={draft}
         edit={ws.edit}
         tab={tab}
         setTab={setTab}
         onCut={startCut}
+        onPockets={() => { setDrawer(""); setModal("pockets"); }}
         onFastening={(kind) => {
           setDrawer("");
           setPicking(null);
@@ -482,6 +487,8 @@ function App() {
           </button>
         </Dialog>
       )}
+      {modal === "pockets" && p && draft?.patchPocket &&
+        <PocketDialog p={p} draft={draft} edit={ws.edit} close={close} />}
       {["buttons", "zip"].includes(modal) && p && (
         <FasteningDialog
           p={p}
@@ -492,6 +499,7 @@ function App() {
           onPick={startPick}
         />
       )}
+      {modal === "measurements" && p && <MeasurementDialog p={p} edit={ws.edit} close={close} />}
       {modal === "profiles" && p && (
         <ProfilesDialog p={p} edit={ws.edit} close={close} />
       )}

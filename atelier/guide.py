@@ -1,4 +1,5 @@
 """Notice de montage de la variante calculée par l’atelier."""
+from .fabrics import fabric_label
 from .guide_bas import lower_steps
 from .guide_chemise import shirt_steps
 
@@ -28,8 +29,21 @@ def sewing_guide(project, draft):
         steps = styled_trouser_steps(project, draft)
     else:
         steps = lower_steps(project, draft)
+    patch = draft.get("patchPocket")
+    if patch and patch["custom"]:
+        from .patch_pockets import guide_detail
+        piece_id = "back-patch" if any(p["id"] == "back-patch" for p in pieces) else "pocket"
+        steps = [dict(step) for step in steps]
+        stage = next(step for step in steps if piece_id in step["pieces"])
+        stage["text"] += " " + guide_detail(patch, garment)
+    chosen_fabric = fabric_label(project)
+    supplies = list(draft["supplies"])
+    if chosen_fabric:
+        supplies[0] = "Tissu principal · " + chosen_fabric
+        if project.get("patternId") == "five-pocket-jeans":
+            supplies.append("Fil assorti et fil de surpiqûre")
     prep = "Laver et repasser le coton."
-    if garment in ("waistcoat", "jacket") or project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
+    if chosen_fabric or garment in ("waistcoat", "jacket") or project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
         prep = "Préparer chaque matière selon ses consignes d’entretien et faire un essai de repassage sur une chute."
     finishing = (f"La marge courante de {margin} cm est incluse. Suivre les valeurs d’ourlet tracées sur chaque pièce."
                  if garment in ("waistcoat", "jacket") else f"La marge courante de {margin} cm et l’ourlet de {hem} cm sont inclus.")
@@ -48,6 +62,6 @@ def sewing_guide(project, draft):
             "Surfiler au zigzag ou au surjet empêche un bord de s’effilocher."
         ),
         "pieces": pieces,
-        "supplies": draft["supplies"],
+        "supplies": supplies,
         "steps": steps,
     }

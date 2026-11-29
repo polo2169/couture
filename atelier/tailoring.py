@@ -149,6 +149,9 @@ def draft_tailoring(project, m, s, profile, allowance):
     payload = json.dumps(dict(design=design, measurements=measures, options=options,
                               allowance=allowance * 10), sort_keys=True, allow_nan=False)
     result = json.loads(_native(payload))
+    if jacket:
+        from .patch_pockets import jacket_pockets
+        jacket_pockets(result, s, allowance)
     steps = _guide(jacket, int(vents))
     result.update(garmentName="Veste de costume" if jacket else "Gilet de costume",
                   patternId=project["patternId"], sourceDesign=design, panels=[], fasteners={},
