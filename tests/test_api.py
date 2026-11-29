@@ -11,6 +11,13 @@ from urllib.parse import unquote
 from atelier import server
 
 
+OLD_EXPORTS = """CREATE TABLE exports (
+    id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
+    created TEXT NOT NULL, project_data TEXT NOT NULL, pdf BLOB NOT NULL,
+    UNIQUE(project_id, revision, pattern_revision))"""
+
+
 async def request(method, url, data=None, origin=None, *, host="atelier.test", forwarded_proto=None):
     """Issue an ASGI request in-process, including the normal middleware stack."""
     path, _, query = url.partition("?")
@@ -222,8 +229,8 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         # rule, in this test's temporary SQLite file.
         with server.database() as db:
             db.execute("DROP TABLE exports")
-            db.execute(server.EXPORT_SCHEMA.replace("UNIQUE(project_id, revision, pattern_revision)",
-                                                    "UNIQUE(project_id, revision)"))
+            db.execute(OLD_EXPORTS.replace("UNIQUE(project_id, revision, pattern_revision)",
+                                          "UNIQUE(project_id, revision)"))
             db.execute("PRAGMA user_version=0")
             db.execute("INSERT INTO exports VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                        ("old", saved["id"], 1, "old-pattern", project["name"], "2026-01-01",
@@ -241,6 +248,47 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await request("GET", history[1]["url"]))[1], old_bytes)
             self.assertIn(corrected["patternRevision"].encode(), (await request("GET", corrected["url"]))[1])
             self.assertEqual((await request("GET", "/api/projects"))[0], 200)
+
+    async def test_guide_adds_a_new_edition_without_changing_old_pdf_or_trace(self):
+        row = json.loads((await request("GET", "/api/projects"))[1])[0]
+        trace = server.pattern(row["project"])["revision"]
+        path = "/api/projects/" + row["id"]
+        previous_pdf = b"%PDF original"
+        with server.database() as db:
+            db.execute("DROP TABLE exports")
+            db.execute(OLD_EXPORTS)
+            db.execute("PRAGMA user_version=1")
+            db.execute("INSERT INTO exports VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       ("before", row["id"], row["revision"], trace, "Origine", "2026-01-01",
+                        json.dumps(row["project"]), previous_pdf))
+        async with server.lifespan(server.app):
+            version = {"revision": row["revision"]}
+            new = json.loads((await request("POST", path + "/export", version))[1])
+            self.assertTrue(new["hasSewingGuide"])
+            self.assertEqual(new["patternRevision"], trace)
+            self.assertEqual(json.loads((await request("POST", path + "/export", version))[1]), new)
+            entries = json.loads((await request("GET", path + "/exports"))[1])
+            self.assertEqual(len(entries), 2)
+            old = next(item for item in entries if item["id"] == "before")
+            self.assertFalse(old["hasSewingGuide"])
+            self.assertEqual((await request("GET", old["url"]))[1], previous_pdf)
+
+    async def test_preview_and_standalone_guide_do_not_save_a_project(self):
+        before = (await request("GET", "/api/projects"))[1]
+        project = dict(server.DEFAULT, garment="shirt", patternId="band-blouse", settings={})
+        status, body, _ = await request("POST", "/api/guide", project)
+        self.assertEqual(status, 200)
+        guide = json.loads(body)
+        self.assertEqual(guide["model"], "Blouse à col officier")
+        pieces = {p["id"] for p in guide["pieces"]}
+        self.assertIn("stand", pieces)
+        self.assertNotIn("collar", pieces)
+        self.assertTrue(all(set(step["pieces"]) <= pieces for step in guide["steps"]))
+        status, pdf, headers = await request("POST", "/api/guide/pdf", project)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers[b"content-type"], b"application/pdf")
+        self.assertTrue(pdf.startswith(b"%PDF-"))
+        self.assertEqual((await request("GET", "/api/projects"))[1], before)
 
     async def test_stale_or_unproducible_revision_creates_no_export(self):
         saved = json.loads((await request("GET", "/api/projects"))[1])[0]

@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import io
 import math
+from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import HexColor, Color
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
+from reportlab.platypus import Paragraph
 from reportlab.pdfgen import canvas
 
+from .guide import sewing_guide
 from .pattern import pattern
 
 INK = HexColor("#1B2926")
@@ -55,11 +59,12 @@ def _head(c, title, sub):
     return _wrapped(c, 40, PAGE_H - 99, sub, PAGE_W - 80, 10, 14) - 14
 
 
-def _foot(c, revision):
+def _foot(c, revision, section="Patron sur mesure"):
     c.setStrokeColor(FAINT)
+    c.setLineWidth(.6)
     c.line(40, 39, PAGE_W - 40, 39)
-    _label(c, 40, 23, f"Patron sur mesure  /  Révision {revision}", 8, color=MUTED)
-    _label(c, PAGE_W - 66, 23, str(c.getPageNumber()), 8, color=MUTED)
+    _label(c, 40, 23, f"{section}  /  Révision {revision}", 8, color=MUTED)
+    c.drawRightString(PAGE_W - 40, 23, str(c.getPageNumber()))
 
 
 def _path(c, points, transform, close=False, fill=False):
@@ -173,42 +178,124 @@ def _calibration(c, r):
     c.showPage()
 
 
-def _index(c, r, tiles):
-    y = _head(c, "Pièces et montage", "Couper les pièces dans le coton. Reporter les crans de montage sur les pièces en miroir. Pour les fermetures, suivre le côté indiqué sur le tracé, gauche et droite désignant la personne qui porte le vêtement.")
-    for i, (p, tile) in enumerate(zip(r["pieces"], tiles), start=1):
-        if y < 104:
-            _foot(c, r["revision"])
-            c.showPage()
-            y = _head(c, "Pièces et montage", "Suite des pièces à couper.")
-        _label(c, 40, y, f"{i:02d}", 11, True, MUTED)
-        _label(c, 66, y, p["name"], 11, True)
-        how = p["cutInstruction"]
-        if r["layout"]["fabricFold"] and not p["fold"] and not p["pair"]:
-            how += ", une épaisseur seulement"
-        y = _wrapped(c, 66, y - 15, f"{how}. Gabarit sur {tile['rows']} rangée(s) × {tile['cols']} colonne(s).", PAGE_W - 120, 9, 12) - 9
-    y -= 7
-    if y < 145:
-        _foot(c, r["revision"])
+def _paragraph(text, width, size=10.5, bold=False, color=INK):
+    style = ParagraphStyle("notice", fontName="Helvetica-Bold" if bold else "Helvetica",
+                           fontSize=size, leading=size * 1.34, textColor=color)
+    paragraph = Paragraph(escape(_text(text)), style)
+    paragraph.wrap(width, PAGE_H)
+    return paragraph
+
+
+def _put(c, paragraph, x, top):
+    bottom = top - paragraph.height
+    paragraph.drawOn(c, x, bottom)
+    return bottom
+
+
+def _piece_sketch(c, points, x, top, width, height):
+    """Fit the actual cut outline in a small box, preserving its proportions."""
+    xs, ys = zip(*points)
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    factor = min(width / w, height / h)
+    left = x + (width - w * factor) / 2
+    upper = top - (height - h * factor) / 2
+    x0, y0 = min(xs), min(ys)
+    c.setLineWidth(.7)
+    c.setStrokeColor(MUTED)
+    c.setFillColor(PAPER)
+    _path(c, points, lambda p: (left + (p[0] - x0) * factor,
+                                upper - (p[1] - y0) * factor), close=True, fill=True)
+
+
+def _guide_pages(c, project, r, tiles):
+    guide = sewing_guide(project, r)
+    width = PAGE_W - 80
+    margin = 40
+    piece_width = (width - 20) / 2
+    pieces = {p["id"]: p for p in guide["pieces"]}
+    model = guide["model"]
+    name = str(project.get("name") or "").strip()
+    subtitle = f"{model}  ·  {name}" if name and name != model else model
+
+    def finish_page():
+        _foot(c, r["revision"], "Notice de couture")
         c.showPage()
-        y = _head(c, "Fournitures et montage", "Préparer les fournitures pour cette variante.")
-    _label(c, 40, y, "Fournitures", 15, True)
-    y = _wrapped(c, 40, y - 20, " · ".join(r["supplies"]), PAGE_W - 80) - 13
-    if y < 140:
-        _foot(c, r["revision"])
-        c.showPage()
-        y = _head(c, "Ordre de montage", "Suivre l’ordre correspondant à cette variante.")
-    else:
-        _label(c, 40, y, "Ordre de montage", 15, True)
-        y -= 22
-    for i, instruction in enumerate(r["instructions"], start=1):
-        if y < 90:
-            _foot(c, r["revision"])
-            c.showPage()
-            y = _head(c, "Ordre de montage", "Suite de la notice.")
-        _label(c, 40, y, str(i), 10, True, MUTED)
-        y = _wrapped(c, 62, y, instruction, PAGE_W - 104, 10, 13) - 5
-    _foot(c, r["revision"])
-    c.showPage()
+
+    def header():
+        _label(c, margin, PAGE_H - 40, "LISIÈRE  /  ATELIER DE COUTURE", 9, True, MUTED)
+        _label(c, margin, PAGE_H - 76, "Notice de couture", 24, True)
+        return _put(c, _paragraph(subtitle, width, 12, color=MUTED), margin, PAGE_H - 86) - 18
+
+    def section(y, title):
+        _label(c, margin, y - 15, title, 15, True)
+        return y - 25
+
+    y = section(header(), "Préparer le tissu")
+    y = _put(c, _paragraph(guide["preparation"], width), margin, y) - 11
+    layout = r["layout"]
+    supplies = "  ·  ".join(guide["supplies"])
+    y = section(y, "Tissu et fournitures")
+    fabric = f"Laize utile {layout['widthCm']:g} cm · longueur à prévoir {layout['purchaseCm']:g} cm"
+    y = _put(c, _paragraph(fabric.replace(".", ","), width, 10, True), margin, y) - 5
+    if supplies:
+        y = _put(c, _paragraph(supplies, width, 10), margin, y) - 10
+
+    def piece_heading(y):
+        y = section(y, "Pièces à couper")
+        return _put(c, _paragraph("Les numéros correspondent aux gabarits du patron A4. "
+                                  "Les croquis servent à reconnaître les pièces.", width, 9.5,
+                                  color=MUTED), margin, y) - 8
+
+    y = piece_heading(y)
+    for i in range(0, len(guide["pieces"]), 2):
+        cards = []
+        for index in range(i, min(i + 2, len(guide["pieces"]))):
+            piece = guide["pieces"][index]
+            tile = tiles[index]
+            title = _paragraph(f"{piece['number']:02d}   {piece['name']}", piece_width - 49, 10, True)
+            how = _paragraph(piece["instruction"], piece_width - 49, 9.5)
+            grid = _paragraph(f"Gabarit A4 · {tile['rows']} rang. × {tile['cols']} col.", piece_width - 49,
+                              8, color=MUTED)
+            cards.append((r["pieces"][index]["points"], title, how, grid))
+        row_height = max(46, max(title.height + how.height + grid.height + 11
+                                 for _, title, how, grid in cards)) + 10
+        if y - row_height < 53:
+            finish_page()
+            y = piece_heading(header())
+        for col, (points, title, how, grid) in enumerate(cards):
+            x = margin + col * (piece_width + 20)
+            _piece_sketch(c, points, x, y - 5, 37, min(40, row_height - 18))
+            bottom = _put(c, title, x + 46, y - 3)
+            bottom = _put(c, how, x + 46, bottom - 2)
+            _put(c, grid, x + 46, bottom - 3)
+            c.setLineWidth(.45)
+            c.setStrokeColor(FAINT)
+            c.line(x, y - row_height + 3, x + piece_width, y - row_height + 3)
+        y -= row_height
+
+    y -= 9
+    section_label = "Ordre de montage"
+    step_width = width - 35
+    for number, step in enumerate(guide["steps"], 1):
+        title = _paragraph(step["title"], step_width, 12, True)
+        refs = None
+        if step["pieces"]:
+            references = "  ·  ".join(f"{pieces[k]['number']:02d} {pieces[k]['name']}" for k in step["pieces"])
+            prefix = "Pièce" if len(step["pieces"]) == 1 else "Pièces"
+            refs = _paragraph(f"{prefix}  {references}", step_width, 9, color=MUTED)
+        body = _paragraph(step["text"], step_width)
+        height = title.height + (refs.height + 2 if refs else 0) + body.height + 15
+        if y - height - (25 if number == 1 else 0) < 52:
+            finish_page()
+            y = section(header(), section_label)
+        elif number == 1:
+            y = section(y, section_label)
+        _label(c, margin, y - 12, f"{number:02d}", 13, True, CLAY)
+        y = _put(c, title, margin + 35, y)
+        if refs:
+            y = _put(c, refs, margin + 35, y - 2)
+        y = _put(c, body, margin + 35, y - 3) - 12
+    finish_page()
 
 
 def _tiling(piece):
@@ -354,18 +441,29 @@ def _sheets(c, r, p, spec, number):
             c.showPage()
 
 
-def export_pdf(project: dict) -> bytes:
+def _export(project: dict, with_pattern: bool) -> bytes:
     r = pattern(project)
     file = io.BytesIO()
     c = canvas.Canvas(file, pagesize=A4, pageCompression=1)
-    c.setTitle("Atelier de couture · Patron A4 · " + r["revision"])
+    title = "Patron A4" if with_pattern else "Notice de couture"
+    c.setTitle(f"Atelier de couture · {title} · {r['revision']}")
     c.setAuthor("Atelier de couture")
     c.setViewerPreference("PrintScaling", "None")
-    _overview(c, r, project)
-    _calibration(c, r)
+    if with_pattern:
+        _overview(c, r, project)
+        _calibration(c, r)
     tiles = [_tiling(p) for p in r["pieces"]]
-    _index(c, r, tiles)
-    for i, (p, spec) in enumerate(zip(r["pieces"], tiles), start=1):
-        _sheets(c, r, p, spec, i)
+    _guide_pages(c, project, r, tiles)
+    if with_pattern:
+        for i, (p, spec) in enumerate(zip(r["pieces"], tiles), start=1):
+            _sheets(c, r, p, spec, i)
     c.save()
     return file.getvalue()
+
+
+def export_pdf(project: dict) -> bytes:
+    return _export(project, with_pattern=True)
+
+
+def export_guide_pdf(project: dict) -> bytes:
+    return _export(project, with_pattern=False)

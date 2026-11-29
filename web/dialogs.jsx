@@ -27,6 +27,7 @@ export function Dialog({ title, close, children, wide = false }) {
   return (
     <dialog
       ref={node}
+      aria-label={title}
       className={"dialog " + (wide ? "wide" : "")}
       onCancel={(e) => {
         e.preventDefault();
@@ -243,6 +244,7 @@ export function ExportDialog({
   close,
   projectId,
   flush,
+  openGuide,
 }) {
   const [busy, setBusy] = useState(false),
     [fail, setFail] = useState(""),
@@ -296,8 +298,8 @@ export function ExportDialog({
         </div>
       </div>
       <p>
-        Le dossier contient le patron à assembler, le plan de coupe, le métrage
-        et les instructions de montage.
+        Le PDF réunit le patron à taille réelle, le plan de coupe avec son métrage
+        et la notice de couture de ce modèle.
       </p>
       <NumberField
         label="Largeur utile du tissu"
@@ -369,13 +371,16 @@ export function ExportDialog({
           <Check size={14} /> PDF validé et enregistré
         </div>
       )}
+      <button type="button" className="outline export-guide" disabled={busy || !!error || !draft} onClick={openGuide}>
+        Lire ou imprimer la notice seule
+      </button>
       {editions.length > 0 && (
         <details className="editions">
           <summary>Patrons validés ({editions.length})</summary>
           {editions.map((e) => (
             <a href={e.url} download key={e.id}>
               Révision {e.revision} ·{" "}
-              {new Date(e.created).toLocaleString("fr-FR")}{" "}
+              {new Date(e.created).toLocaleString("fr-FR")} · {e.hasSewingGuide ? "Avec notice" : "Ancienne édition"}{" "}
               <Download size={13} />
             </a>
           ))}

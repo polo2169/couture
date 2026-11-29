@@ -58,7 +58,9 @@ Pour la jupe, choisissez un mannequin et réglez la longueur. Activez la poche p
 
 Dans **Mes profils**, conservez des prises de mesures datées et appliquez-les à d’autres projets. La bibliothèque **Mes projets** permet aussi de sauvegarder et d’importer les réglages d’un projet en JSON. La copie du dossier de données inclut aussi les PDF validés et les fiches familiales.
 
-Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, ses instructions et les pièces à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages.
+Ouvrez **Notice de couture** dans le projet pour retrouver les numéros des pièces, les fournitures puis les étapes de montage de la variante choisie. **Télécharger la notice A4** permet de l’imprimer seule. La notice est aussi consultable sur la fiche d’un modèle de la bibliothèque avant de créer un projet. Les trois références FreeSewing renvoient à la notice de leur auteur. [Exemple de notice pour une jupe à deux plis et poches plaquées](public/exemples/notice-jupe-a-plis.pdf)
+
+Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, sa notice et les gabarits à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages. Pour un ancien projet, validez de nouveau le patron pour obtenir l’édition avec la notice détaillée. La version précédemment archivée reste téléchargeable.
 
 Les trois vêtements ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
 

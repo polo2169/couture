@@ -30,6 +30,7 @@ import { Library } from "./library";
 import { ProfilesDialog } from "./profiles";
 import { CutDialog, Dialog, ExportDialog, Guide, NameDialog } from "./dialogs";
 import { FasteningDialog } from "./fastening-dialog";
+import { SewingGuideDialog } from "./sewing-guide";
 import { GARMENTS, garmentOf } from "./catalog";
 import "./style.css";
 
@@ -403,6 +404,10 @@ function App() {
                   onClick={ws.redo}
                 />
               </div>
+              <button className="outline notice-trigger" disabled={!!calcError || !draft} onClick={() => setModal("sewing-guide")}>
+                <BookOpen size={16} />
+                Notice de couture
+              </button>
               <button
                 className="primary export-trigger"
                 disabled={!!calcError || !draft}
@@ -516,6 +521,7 @@ function App() {
       )}
       {modal === "export" && p && (
         <ExportDialog
+          openGuide={() => setModal("export-guide")}
           projectId={ws.activeId}
           flush={ws.flush}
           p={p}
@@ -524,6 +530,9 @@ function App() {
           edit={ws.edit}
           close={close}
         />
+      )}
+      {(modal === "sewing-guide" || modal === "export-guide") && p && (
+        <SewingGuideDialog project={p} close={modal === "export-guide" ? () => setModal("export") : close} />
       )}
       {modal === "cut" && p && (
         <CutDialog

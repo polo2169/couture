@@ -13,6 +13,7 @@ import { MODELS, modelById } from "./models";
 import { api, fmt, makeProject } from "./project";
 import { createScene } from "./scene";
 import { PatternBoard } from "./workbench";
+import { SewingGuideDialog } from "./sewing-guide";
 import "./pattern-gallery.css";
 
 const categories = {
@@ -220,6 +221,7 @@ function PatternCard({ model, external, select }) {
 }
 
 function PatternDetail({ model, external, source, back, start }) {
+  const [openGuide, setOpenGuide] = useState(false);
   const [own, setOwn] = useState(false),
     [view, setView] = useState(external ? "flat" : "model"),
     [result, setResult] = useState(null),
@@ -355,6 +357,8 @@ function PatternDetail({ model, external, source, back, start }) {
                 <Download size={16} />
                 Télécharger le tracé SVG
               </a>
+              <a className="outline catalog-guide" href={`https://freesewing.eu/docs/designs/${model.id}/instructions/`}
+                 target="_blank" rel="noreferrer">Notice de montage FreeSewing (anglais) <ArrowUpRight size={15} /></a>
               <a
                 className="source-link"
                 href={model.sourceUrl}
@@ -425,6 +429,9 @@ function PatternDetail({ model, external, source, back, start }) {
                 <Plus size={16} />
                 Créer un projet à mes mesures
               </button>
+              <button type="button" className="outline catalog-guide" disabled={!draft} onClick={() => setOpenGuide(true)}>
+                Lire la notice de couture
+              </button>
               {model.reference && (
                 <div className="reference-link">
                   <h3>Patron publié de coupe proche</h3>
@@ -442,6 +449,7 @@ function PatternDetail({ model, external, source, back, start }) {
             </>
           )}
         </aside>
+        {openGuide && local && <SewingGuideDialog project={local} close={() => setOpenGuide(false)} />}
       </div>
     </main>
   );

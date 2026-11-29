@@ -17,7 +17,8 @@ from fastapi.staticfiles import StaticFiles
 from .profiles import router as profiles_router
 from .garments import selected_garment
 from .pattern import pattern
-from .pdf_export import export_pdf
+from .pdf_export import export_pdf, export_guide_pdf
+from .guide import sewing_guide
 from .drape import drape_status, request_drape
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,28 +63,29 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
+PDF_EDITION = 2
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
     created TEXT NOT NULL, project_data TEXT NOT NULL, pdf BLOB NOT NULL,
-    UNIQUE(project_id, revision, pattern_revision)
+    pdf_edition INTEGER NOT NULL,
+    UNIQUE(project_id, revision, pattern_revision, pdf_edition)
 )"""
 
 
 def initialize_exports(db):
-    # An updated drawing can create another edition of the same saved project.
-    # SQLite requires a table rebuild to change the original UNIQUE constraint.
+    # Keep frozen PDFs when either the tracing or the printed sewing guide changes.
     version = db.execute("PRAGMA user_version").fetchone()[0]
-    if version == 0:
+    if version < 2:
         old = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exports'").fetchone()
         if old:
             db.execute("ALTER TABLE exports RENAME TO exports_v1")
         db.execute(EXPORT_SCHEMA)
         if old:
             fields = "id, project_id, revision, pattern_revision, name, created, project_data, pdf"
-            db.execute(f"INSERT INTO exports ({fields}) SELECT {fields} FROM exports_v1")
+            db.execute(f"INSERT INTO exports ({fields}, pdf_edition) SELECT {fields}, 1 FROM exports_v1")
             db.execute("DROP TABLE exports_v1")
-        db.execute("PRAGMA user_version=1")
+        db.execute("PRAGMA user_version=2")
 
 
 @asynccontextmanager
@@ -172,14 +174,25 @@ def export(data: dict):
     return Response(export_pdf(project_data(data)), media_type="application/pdf",
                     headers={"Content-Disposition": 'attachment; filename="patron-lisiere-A4.pdf"'})
 
+@app.post("/api/guide")
+def read_sewing_guide(data: dict):
+    project = project_data(data)
+    return sewing_guide(project, pattern(project))
 
-EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created"
+@app.post("/api/guide/pdf")
+def download_sewing_guide(data: dict):
+    return Response(export_guide_pdf(project_data(data)), media_type="application/pdf",
+                    headers={"Content-Disposition": 'attachment; filename="notice-couture-A4.pdf"'})
+
+
+EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created, pdf_edition"
 
 
 def export_record(row):
     return {
         "id": row["id"], "projectId": row["project_id"], "revision": row["revision"],
         "patternRevision": row["pattern_revision"], "name": row["name"], "created": row["created"],
+        "hasSewingGuide": row["pdf_edition"] >= 2,
         "url": f"/api/projects/{row['project_id']}/exports/{row['id']}",
     }
 
@@ -206,8 +219,8 @@ def freeze_export(identity: str, data: dict):
         project = saved["project"]
         pattern_revision = pattern(project)["revision"]
         existing = db.execute(
-            f"SELECT {EXPORT_FIELDS} FROM exports WHERE project_id=? AND revision=? AND pattern_revision=?",
-            (identity, revision, pattern_revision),
+            f"SELECT {EXPORT_FIELDS} FROM exports WHERE project_id=? AND revision=? AND pattern_revision=? AND pdf_edition=?",
+            (identity, revision, pattern_revision, PDF_EDITION),
         ).fetchone()
         if existing:
             return export_record(existing)
@@ -215,10 +228,10 @@ def freeze_export(identity: str, data: dict):
         snapshot_id = uuid4().hex
         db.execute(
             """INSERT INTO exports
-               (id, project_id, revision, pattern_revision, name, created, project_data, pdf)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+               (id, project_id, revision, pattern_revision, name, created, project_data, pdf, pdf_edition)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (snapshot_id, identity, revision, pattern_revision, project["name"], timestamp(),
-             json.dumps(project, ensure_ascii=False, allow_nan=False), pdf),
+             json.dumps(project, ensure_ascii=False, allow_nan=False), pdf, PDF_EDITION),
         )
         row = db.execute(f"SELECT {EXPORT_FIELDS} FROM exports WHERE id=?", (snapshot_id,)).fetchone()
         return export_record(row)
