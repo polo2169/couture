@@ -6,19 +6,21 @@ export const pleatCm = (value) =>
   value.toLocaleString("fr-FR", { maximumFractionDigits: 2 });
 
 export function PleatGuides({ mark, detailed = false }) {
-  const [edge, valley, target] = mark.guides;
-  const band = [
-    edge.points[0],
-    target.points[0],
-    target.points[1],
-    edge.points[1],
-  ];
+  const [edge, , target] = mark.guides;
+  const band = [...edge.points, ...target.points.slice().reverse()];
   const delta = target.points[0][0] - edge.points[0][0];
   // Stay inside both ends, including on a sloping panel seam.
   const top = Math.max(...mark.guides.map((g) => g.points[0][1]));
-  const bottom = Math.min(...mark.guides.map((g) => g.points[1][1]));
+  const bottom = Math.min(...mark.guides.map((g) => g.points.at(-1)[1]));
   const arrowY = top + (bottom - top) * 0.33;
-  const tip = target.points[0][0],
+  function atY(points,y) {
+    const i = points.findIndex((p,i) => i > 0 && y >= Math.min(p[1],points[i-1][1]) && y <= Math.max(p[1],points[i-1][1]));
+    if (i < 1) return points[0][0];
+    const [x0,y0] = points[i-1], [x1,y1] = points[i];
+    return x0 + (x1-x0) * (y-y0) / (y1-y0 || 1);
+  }
+  const labelY = top + (bottom - top) * .17;
+  const tip = atY(target.points, arrowY),
     wing = Math.min(0.95, delta * 0.25);
   return (
     <g
@@ -40,8 +42,8 @@ export function PleatGuides({ mark, detailed = false }) {
           {detailed && bottom - top > 5 && (
             <text
               className="pleat-letter"
-              x={points[0][0]}
-              y={top + (bottom - top) * 0.17}
+              x={atY(points, labelY)}
+              y={labelY}
               textAnchor="middle"
               fontSize={Math.min(2.45, delta * 0.53)}
             >
@@ -53,7 +55,7 @@ export function PleatGuides({ mark, detailed = false }) {
       {bottom - top > 2 * wing && (
         <path
           className="pleat-arrow"
-          d={`M${edge.points[0][0]} ${arrowY}H${tip}m${-wing} ${-wing * 0.72} ${wing} ${wing * 0.72} ${-wing} ${wing * 0.72}`}
+          d={`M${atY(edge.points, arrowY)} ${arrowY}H${tip}m${-wing} ${-wing * 0.72} ${wing} ${wing * 0.72} ${-wing} ${wing * 0.72}`}
           fill="none"
         >
           <title>Sens du pli · amener A sur C</title>

@@ -48,7 +48,8 @@ class ClothTest(unittest.TestCase):
                          drape._key(drape._payload(dict(base, id="b", name="Autre nom"))))
         striped = dict(base, settings={**base["settings"], "fabricZones": {"front": {"kind": "stripe"}},
                                        "pieceFabrics": {"fabric/front-upper": {"kind": "denim"}},
-                                       "materialFabrics": {"lining": {"kind": "satin"}}})
+                                       "materialFabrics": {"lining": {"kind": "satin"}},
+                                       "shapeEdits": {"front": [{"u": .9, "v": .5, "dx": 2, "dy": 0, "radius": 10}]}})
         self.assertEqual(drape._key(drape._payload(base)), drape._key(drape._payload(striped)))
         updated = dict(base, settings={"length":40})
         self.assertNotEqual(drape._key(drape._payload(base)), drape._key(drape._payload(updated)))

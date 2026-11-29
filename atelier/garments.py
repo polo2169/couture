@@ -929,6 +929,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
 def garment_pattern(project):
     garment = selected_garment(project)
     from .fabric_zones import cloth_layouts
+    from .shape_edits import apply_shape_edits, validate_shape_edits
     from .trouser_styles import TROUSER_STYLES, draft_styled_trousers
 
     if garment == "skirt":
@@ -972,9 +973,11 @@ def garment_pattern(project):
         else:
             draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
         result = draft(project, m, s, profile, allowance, hem)
-    if garment == "trousers" and (s.get("fabricZones") or s.get("pieceFabrics")):
+    if garment == "trousers" and (s.get("fabricZones") or s.get("pieceFabrics") or s.get("shapeEdits")):
         from .trouser_sides import separate_legs
+        validate_shape_edits(s)
         separate_legs(project, result, hem)
+    result["pieces"] = apply_shape_edits(result["pieces"], s)
     fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
     groups = {}

@@ -1,5 +1,6 @@
 import { MathUtils } from "three";
 import { clamp, mesh, sample, surfaceMesh, tube } from "./garment-scene-geometry.js";
+import { bindPaper } from "./pattern-surface.js";
 
 const { lerp } = MathUtils;
 const halfPi = Math.PI / 2;
@@ -48,7 +49,7 @@ export function bodiceLevel(levels, y, key) {
 // Every longitudinal thread runs up the front, crosses the measured shoulder
 // and returns to the back mark. Solve the local shoulder height for each
 // thread so a wide strap lies flat beside the neck.
-export function sewShoulderStraps(parent, form, top, atDepth, front, back, x, width, length, palette) {
+export function sewShoulderStraps(parent, form, top, atDepth, front, back, x, width, length, palette, sheet) {
   for (const sign of [-1, 1]) {
     const traces = new Map();
     const trace = (u) => {
@@ -93,7 +94,8 @@ export function sewShoulderStraps(parent, form, top, atDepth, front, back, x, wi
     const uv = geometry.getAttribute("uv").clone();
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * width, uv.getY(i) * length);
     geometry.setAttribute("uv1", uv);
-    mesh(parent, geometry, palette.fabric).userData.patternPiece = "strap";
+    bindPaper(mesh(parent, geometry, palette.fabric), "strap", sheet,
+      (u, v, paper) => paper.column((1 + (sign > 0 ? u : 1 - u)) / 4, v));
     for (const u of [.04, .96]) tube(parent, sample(52, trace(u)), .045, palette.thread, 55);
   }
 }

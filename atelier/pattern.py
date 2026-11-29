@@ -464,6 +464,8 @@ def pattern(project: dict) -> dict:
             pieces.append(rectangle(fid, label, width, zip_depth + 2, marks=marks))
 
     from .fabric_zones import cloth_layouts
+    from .shape_edits import apply_shape_edits
+    pieces = apply_shape_edits(pieces, raw)
     reserve = _number(raw, "reserve", 0, 0, 100, "La réserve d’achat")
     layout, other_cloths = cloth_layouts(project, {"fabric": pieces}, fabric, options["fabricFold"], reserve)
     supplies = ["Toile de coton peu extensible", *fastening_supplies]

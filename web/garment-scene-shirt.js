@@ -1,4 +1,5 @@
 import { MathUtils, SphereGeometry } from "three";
+import { bindPaper, paperSheet } from "./pattern-surface.js";
 import {
   tailoredCut,
   finishTailoring,
@@ -201,10 +202,29 @@ export function shirtSurface(parent, d, pal, draft) {
   };
   const panels = [];
   const layer = pal.liningView && tailored ? "lining" : "fabric";
+  const sheets = new Map();
+  function bind(mesh, id, mapping) {
+    if (!sheets.has(id)) sheets.set(id, paperSheet(draft, id));
+    return bindPaper(mesh, id, sheets.get(id), mapping);
+  }
   function bodyPiece(geometry, id, material, detail = "fabric") {
     const cloth = piecePalette(pal, id, d.garment === "shirt" ? (id === "front" ? "front" : "back") : undefined, material);
     const panel = mesh(parent, geometry, material === "lining" ? cloth.lining : cloth[detail]);
-    panel.userData.patternPiece = id;
+    const body = geometry.getAttribute("bodyCoordinates");
+    bind(panel, id, (u, v, paper, i) => {
+      let across = body.getX(i);
+      const depth = body.getY(i);
+      if (cut && !cut.vest && (id === "side" || id === "back")) {
+        const seam = clamp(cut.sideSeam(depth) / rootAngle(depth), .01, .999);
+        across = id === "back" ? across / seam : (across - seam) / (1 - seam);
+      } else if (id === "frontFacing" || id === "frontLining") {
+        const seam = cut.facingFraction(depth);
+        across = id === "frontFacing" ? across / seam : (across - seam) / (1 - seam);
+      }
+      const reversed = id === "frontLining" && cut?.vest;
+      return paper.row(reversed ? 1 - across : across, reversed || id === "side" ? -depth : depth);
+    });
+    geometry.deleteAttribute("bodyCoordinates");
     panel.userData.patternMaterial = material;
     panels.push(panel);
   }
@@ -246,19 +266,20 @@ export function shirtSurface(parent, d, pal, draft) {
       // unequally spaced samples do not create a false horizontal crease.
       const normals = g.getAttribute("normal");
       const physical = g.getAttribute("uv").clone();
+      const bodyCoordinates = physical.clone();
       const positions = g.getAttribute("position");
       const seamDistance = sideBody || frontFacing ? new Float32Array(positions.count) : null;
       for (let row = 0; row <= rows; row++)
         for (let col = 0; col <= columns; col++) {
           const [angle, y] = vertex(col / columns, row / rows);
           const index = row * (columns + 1) + col;
-          if (sideBody)
-            seamDistance[index] = Math.abs(angle - Math.PI) - cut.sideSeam(y);
-          if (frontFacing) {
-            const outer = rootAngle(lerp(b, a, row / rows));
-            const start = cut.frontLimit(y, outer, atDepth);
-            seamDistance[index] = Math.min(angle, TAU - angle) - lerp(start, outer, cut.facingFraction(y));
-          }
+          const angularWidth = rootAngle(lerp(b, a, row / rows));
+          const acrossAngle = rear ? Math.abs(angle - Math.PI) : Math.min(angle, TAU - angle);
+          const startAngle = cut && !rear ? cut.frontLimit(y, angularWidth, atDepth) : 0;
+          bodyCoordinates.setXY(index, (acrossAngle - startAngle) / Math.max(.001, angularWidth - startAngle),
+            Math.max(y, neckDepth(angle)));
+          if (sideBody) seamDistance[index] = acrossAngle - cut.sideSeam(y);
+          if (frontFacing) seamDistance[index] = acrossAngle - lerp(startAngle, angularWidth, cut.facingFraction(y));
           // Anchor the print at the common centre front/back. Both halves have
           // the same grain despite their opposite armhole parametrisations.
           const delta = Math.atan2(Math.sin(angle - (rear ? Math.PI : 0)),
@@ -282,6 +303,7 @@ export function shirtSurface(parent, d, pal, draft) {
           }
         }
       g.setAttribute("uv1", physical);
+      g.setAttribute("bodyCoordinates", bodyCoordinates);
       if (seamDistance) {
         const ids = sideBody ? ["back", "side"] : ["frontFacing", "frontLining"];
         const materials = sideBody ? [layer, layer] : ["fabric", "lining"];
@@ -455,11 +477,20 @@ export function shirtSurface(parent, d, pal, draft) {
             lerp(backSeam, TAU - halfPi, across), t);
         }, id === "topsleeve" ? 32 : 22, 38);
         const sleeveMesh = mesh(parent, g, layer === "lining" ? cloth.lining : cloth.fabric);
-        sleeveMesh.userData.patternPiece = id;
+        bind(sleeveMesh, id, (u, v, paper) => paper.column(side === 1 ? u : 1 - u, 1 - v));
         sleeveMesh.userData.patternMaterial = layer;
       }
     } else {
-      mesh(parent, surfaceMesh((u, v) => arm(side * u * TAU, (1 - v) * bodyEnd), 52, 38), sleevePal.fabric);
+      // Start the grid on the underarm stitching line so opposite edges map
+      // to the separate left and right edges of the sleeve on paper.
+      const g = surfaceMesh((u, v) => arm(-halfPi + (side === 1 ? u : 1 - u) * TAU, (1 - v) * bodyEnd), 52, 38);
+      bind(mesh(parent, g, sleevePal.fabric), "sleeve", (u, v, paper) => {
+        const across = side === 1 ? u : 1 - u;
+        const crown = paper.column(across, 0);
+        const wristDepth = paper.bottom;
+        const wrist = paper.row(across, wristDepth);
+        return [lerp(crown[0], wrist[0], 1 - v), lerp(crown[1], wristDepth, 1 - v)];
+      });
     }
     ring(parent, (b) => capRoot(b), sleevePal.seam, 0.083);
     const under = -halfPi;
@@ -471,15 +502,16 @@ export function shirtSurface(parent, d, pal, draft) {
     );
     if (cuffHeight) {
       const cuffPal = piecePalette(pal, "cuff", "sleeves");
-      mesh(
+      const vent = 2.58;
+      bind(mesh(
         parent,
         surfaceMesh(
-          (u, v) => arm(side * u * TAU, lerp(1, cuffStart, v), 0.12),
+          (u, v) => arm(vent + side * u * TAU, lerp(1, cuffStart, v), 0.12),
           48,
           4,
         ),
         cuffPal.belt,
-      );
+      ), "cuff", (u, v, paper) => paper.column(side === 1 ? u : 1 - u, (1 - v) / 2));
       for (const t of [cuffStart + 0.001, 1 - 0.001])
         ring(parent, (b) => arm(b, t, 0.16), cuffPal.seam, 0.067);
       for (const t of [
@@ -488,11 +520,11 @@ export function shirtSurface(parent, d, pal, draft) {
       ])
         ring(parent, (b) => arm(b, t, 0.15), cuffPal.thread, 0.049);
       // The sleeve opening sits towards the back, at the wrist edge.
-      const vent = 2.58;
       const binding = piecePalette(pal, "cuff-binding", "sleeves");
-      mesh(parent, surfaceMesh((u, v) =>
+      bind(mesh(parent, surfaceMesh((u, v) =>
         arm(vent + (u - .5) * .65 / hemRadius,
-          cuffStart - v * Math.min(.17, 6.8 / sleeveLength), .14), 4, 12), binding.fabric);
+          cuffStart - v * Math.min(.17, 6.8 / sleeveLength), .14), 4, 12), binding.fabric),
+        "cuff-binding", (u, v, paper) => paper.column(.25 + u / 4, v / 2));
       tube(
         parent,
         sample(20, (u) =>
@@ -533,7 +565,7 @@ export function shirtSurface(parent, d, pal, draft) {
     hipLevel: clamp(hipY / length, 0.5, 0.965),
   };
   if (cut) {
-    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket);
+    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket, bind);
     return { ...fabric, tailored: true };
   }
   const standPal = piecePalette(pal, "stand", "collar");
@@ -548,11 +580,11 @@ export function shirtSurface(parent, d, pal, draft) {
       (nz + 0.16 + 0.18 * h) * Math.cos(a) - 0.35,
     );
   };
-  mesh(
+  bind(mesh(
     parent,
     surfaceMesh((u, v) => stand(lerp(gap, TAU - gap, u), v), 86, 4),
     standPal.belt,
-  );
+  ), "stand", (u, v, paper) => paper.column(Math.abs(2 * u - 1), 1 - v));
   tube(
     parent,
     sample(86, (u) => stand(lerp(gap, TAU - gap, u), 0.96)),
@@ -597,11 +629,11 @@ export function shirtSurface(parent, d, pal, draft) {
         .lerp(outer, v)
         .add(point(roll * Math.sin(a), roll * 0.35, roll * Math.cos(a)));
     };
-    mesh(
+    bind(mesh(
       parent,
       surfaceMesh((u, v) => collar(u, 1 - v), 80, 8),
       collarPal.pocket,
-    );
+    ), "collar", (u, v, paper) => paper.column(Math.abs(2 * u - 1), v));
     tube(
       parent,
       sample(90, (u) => collar(u, 1)),

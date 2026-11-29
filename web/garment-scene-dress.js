@@ -2,6 +2,7 @@ import { MathUtils, TorusGeometry } from "three";
 import { TAU, clamp, cm, ellipse, mesh, piecePalette, splitAlongSeam, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { angleAtWidth, bodiceLevel, heightOnEdge, sewShoulderStraps } from "./dress-neckline.js";
+import { bindPaper, paperSheet } from "./pattern-surface.js";
 
 const { lerp } = MathUtils;
 const quarter = Math.PI / 2;
@@ -205,7 +206,16 @@ export function makeDress(parent, d, pal, draft, form) {
     function addPanel(geo, pid) {
       const fabric = piecePalette(pal, pid, zone, layer);
       const panel = mesh(parent, geo, fabric[layer]);
-      panel.userData.patternPiece = pid;
+      const flat = geo.getAttribute("uv1");
+      bindPaper(panel, pid, paperSheet(draft, pid), (u, v, paper, i) => {
+        const y = -flat.getY(i);
+        let x = Math.abs(flat.getX(i));
+        if (pid.startsWith("side-")) {
+          const princess = bodiceLevel(levels, y, "princessX") + (rear ? -.5 : .5) * frontExtraAt(y);
+          x += 3 + levels[0].princessX - 2 * princess;
+        }
+        return paper.onRow(x, y);
+      });
       panel.userData.patternMaterial = layer;
       panels.push(panel);
     }
@@ -249,7 +259,7 @@ export function makeDress(parent, d, pal, draft, form) {
   }
   if (strappy && !showLining) {
     sewShoulderStraps(parent, form, top, atDepth, frontEdge, backEdge, strapX, strapWidth,
-      style.strapLength ?? referenceLength, piecePalette(pal, "strap", "straps"));
+      style.strapLength ?? referenceLength, piecePalette(pal, "strap", "straps"), paperSheet(draft, "strap"));
   }
   if (bustier) {
     const bodice = pal.zones?.bodice ?? pal;

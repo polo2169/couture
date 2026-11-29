@@ -74,7 +74,7 @@ function trouserPocketStitches(parent, outline, surface, pal, denim, height) {
   }
 }
 
-export function sewnPatch(parent, outline, place, palette, denim = false, trouser = false) {
+export function sewnPatch(parent, outline, place, palette, denim = false, trouser = false, pattern = {id:"pocket"}) {
   const pal = palette.zones?.pockets ?? palette;
   if (!outline?.length) return;
   const columns = columnsFor(outline);
@@ -120,8 +120,17 @@ export function sewnPatch(parent, outline, place, palette, denim = false, trouse
     fabricCm.setXY(i, (flipPrint ? 1 - u : u) * sizeX, v * sizeY);
   });
   geometry.setAttribute("uv1", fabricCm);
+  const paper = tex.clone();
+  uv.forEach(([u,v],i)=>paper.setXY(i,pattern.mirror ? 1-u : u,1-v));
+  geometry.setAttribute("patternUV",paper);
   const fabric = mesh(parent, geometry, pal.pocket);
   fabric.userData.zone = "pocket";
+  fabric.userData.patternPiece = pattern.id;
+  const seamStart = parent.children.length;
+  function attachStitching() {
+    for (const detail of parent.children.slice(seamStart)) detail.userData.shapeSupport = fabric.uuid;
+    return fabric;
+  }
   if (trouser) {
     const surface = (x, y, lift) => {
       let i = 1;
@@ -133,7 +142,7 @@ export function sewnPatch(parent, outline, place, palette, denim = false, trouse
       return place(x, y, clothLift((x-left)/sizeX,v) + lift);
     };
     trouserPocketStitches(parent, outline, surface, pal, denim, sizeY);
-    return;
+    return attachStitching();
   }
 
   const strokes = denim ? [0, 0.045, 0.115] : [0, 0.055];
@@ -176,5 +185,5 @@ export function sewnPatch(parent, outline, place, palette, denim = false, trouse
     pal.seam,
     25,
   );
-  return fabric;
+  return attachStitching();
 }

@@ -63,6 +63,22 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
 
+    async def test_invalid_local_alteration_does_not_replace_saved_pattern(self):
+        project = deepcopy(server.DEFAULT)
+        status, result, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status, 201)
+        saved = json.loads(result)
+        project["settings"]["shapeEdits"] = {"front": [
+            {"u": .5, "v": .6, "dx": 2, "dy": 0, "radius": 1}
+        ]}
+        status, _, _ = await request("PUT", "/api/projects/" + saved["id"],
+                                     {"project": project, "revision": saved["revision"]})
+        self.assertEqual(status, 422)
+        _, result, _ = await request("GET", "/api/projects")
+        original = next(p for p in json.loads(result) if p["id"] == saved["id"])
+        self.assertEqual(original["revision"], saved["revision"])
+        self.assertEqual(original["project"], saved["project"])
+
     async def test_two_photographs_on_a_dress_remain_in_the_frozen_dossier(self):
         import base64
         from io import BytesIO

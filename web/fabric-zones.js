@@ -95,6 +95,6 @@ export function pieceFabricProject(project, pieceId, material = "fabric") {
 
 export function drapeGeometryKey(project) {
   if (!project) return "";
-  const { color, colour, fabricColor, fabric, fabricZones, pieceFabrics, materialFabrics, printFabric, placement, materialPlacements, ...shape } = project.settings || {};
+  const { color, colour, fabricColor, fabric, fabricZones, pieceFabrics, materialFabrics, printFabric, placement, materialPlacements, shapeEdits, ...shape } = project.settings || {};
   return JSON.stringify([project.garment ?? "skirt", project.patternId, project.profile, project.measures, shape]);
 }

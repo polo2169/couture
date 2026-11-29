@@ -99,7 +99,7 @@ def _layout_pleats(c, piece, record, folded, to_page):
             c.setFillColor(HexColor("#F1E3D9"))
             c.setStrokeColor(CLAY)
             c.setLineWidth(.45)
-            _path(c, [a[0], end[0], end[-1], a[-1]], placed, close=True, fill=True)
+            _path(c, [*reversed(a), *end], placed, close=True, fill=True)
             c.setDash(2, 2)
             _path(c, b, placed)
             c.restoreState()
@@ -109,6 +109,9 @@ def _overview(c, r, project):
     layout = r["layout"]
     name = str(project.get("name") or "Patron sur mesure")[:110]
     y = _head(c, "Dossier de coupe", name)
+    if any("editSeam" in p for p in r["pieces"]):
+        y = _wrapped(c, 40, y, "Les cotes finies ci-dessous sont celles du patron de base. "
+                     "Le plan de coupe et le métrage tiennent compte des retouches.", PAGE_W - 80) - 6
     dimensions = [
         ("Longueur finie", f"{r['length']:g} cm"),
         *([("Tour de poitrine fini", f"{r['finishedChest']:g} cm")] if "finishedChest" in r else []),
@@ -377,7 +380,13 @@ def _draw_pleat(c, mark, coord):
     bottom = min(g["points"][-1][1] for g in guides)
     if bottom > top + .8:
         depth = top + min(1.4, (bottom - top) / 2)
-        start, end = (coord((g["points"][0][0], depth)) for g in (guides[0], guides[-1]))
+        def at_depth(points):
+            for a, b in zip(points, points[1:]):
+                if min(a[1], b[1]) <= depth <= max(a[1], b[1]) and b[1] != a[1]:
+                    t = (depth - a[1]) / (b[1] - a[1])
+                    return coord((a[0] + (b[0] - a[0]) * t, depth))
+            return coord(points[0])
+        start, end = (at_depth(g["points"]) for g in (guides[0], guides[-1]))
         x, y = end
         c.setDash()
         c.setLineWidth(.85)

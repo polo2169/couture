@@ -60,12 +60,13 @@ function Brand() {
   );
 }
 function Stats({ draft, p }) {
+  const retouched = Object.values(p.settings.shapeEdits || {}).some(points => points.length);
   return (
     <div className="stats">
       {[
         [
           Ruler,
-          upperBody(garmentOf(p)) ? "Poitrine finie" : "Taille finie",
+          (upperBody(garmentOf(p)) ? "Poitrine" : "Taille") + (retouched ? " avant retouches" : " finie"),
           fmt(
             upperBody(garmentOf(p))
               ? draft?.finishedChest
@@ -525,13 +526,19 @@ function App() {
         <Dialog title="Utiliser l’atelier" close={close}>
           <p>
             Choisis un mannequin et entre ses mensurations. Tourne autour du
-            vêtement au doigt ou à la souris. Pour le modifier directement,
-            active « Retoucher », puis fais glisser la ligne de poitrine ou de
-            taille, le bassin ou l’ourlet.
+            vêtement au doigt ou à la souris. Dans la vue 3D, « Ajuster les mesures »
+            permet d’ajuster les mesures générales comme la taille ou la longueur.
           </p>
           <p>
-            « Patron à plat » montre les pièces et leurs coutures. Dans « Plan
-            de coupe », règle la largeur de ton tissu pour obtenir le métrage.
+            Pour ajuster une zone précise, active « Retoucher par points » sur
+            le mannequin ou dans « Patron à plat ». Touche la pièce puis fais
+            glisser le point. Le rayon règle la largeur de tissu entraînée.
+            Passe d’une vue à l’autre pour vérifier la forme, puis choisis
+            « Appliquer au patron ». Tu peux ajouter d’autres points ou
+            reprendre un point appliqué dans la liste.
+          </p>
+          <p>
+            Dans « Plan de coupe », règle la largeur de ton tissu pour obtenir le métrage.
             L’export A4 rassemble le dossier prêt à imprimer.
           </p>
           <p>

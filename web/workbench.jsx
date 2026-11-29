@@ -24,6 +24,7 @@ import { PleatGuides, pleatCm } from "./pleat-guides";
 import { PlacementEditor } from "./placement";
 import { drapeGeometryKey, materialNames, pieceMaterials } from "./fabric-zones";
 import { useCutSwatches } from "./pattern-cloth";
+import { ShapeBoard, ShapeSwitch, ShapeTools, useShapeEditor } from "./shape-editor";
 
 const coords = (points) => points.map(([x, y]) => x + "," + y).join(" ");
 function bounds(points) {
@@ -348,6 +349,9 @@ export function Workbench({
     [sim, setSim] = useState({ state: "idle" }),
     [simMessage, setSimMessage] = useState("");
   const model = view === "3d";
+  const shape = useShapeEditor(p, draft, edit, fabricTarget, setFabricTarget);
+  const shaping = mode === "shape" && view !== "plan" && !trace && !picking;
+  const hasShapeEdits = Object.values(p.settings.shapeEdits || {}).some(points => points.length);
   const [lining, setLining] = useState(false);
   const hasLining = (["strappy-dress", "strapless-dress"].includes(p.patternId) || tailoredTop(garmentOf(p))) &&
     draft?.pieces.some(piece => pieceMaterials(piece).includes("lining"));
@@ -356,6 +360,8 @@ export function Workbench({
   const geometry = drapeGeometryKey(p);
   live.current = p;
   cb.current = {
+    onShapePick: shape.pick,
+    onShapeDrag: shape.drag,
     onSelect,
     onTracePoint,
     onButtonPoint,
@@ -391,6 +397,8 @@ export function Workbench({
     try {
       s = createScene(host.current, {
         onSelect: (k) => cb.current.onSelect(k),
+        onShapePick: (point) => cb.current.onShapePick(point),
+        onShapeDrag: (point) => cb.current.onShapeDrag(point),
         onButtonPoint: (point) => cb.current.onButtonPoint?.(point),
         onCutPoint: (cm) => cb.current.onTracePoint?.(cm),
         onEdit: (k, v) => cb.current.onEdit(k, v),
@@ -429,14 +437,17 @@ export function Workbench({
       setPose(v);
       scene.current?.setView(v);
       scene.current?.setMode("cut", trace.panel);
-    } else scene.current?.setMode(liningVisible || tailoredTop(garmentOf(p)) ? "orbit" : mode);
-  }, [mode, trace?.panel, picking, p.garment, liningVisible]);
+    } else scene.current?.setMode(shaping ? "shape" : liningVisible || tailoredTop(garmentOf(p)) ? "orbit" : mode);
+  }, [mode, shaping, trace?.panel, picking, p.garment, liningVisible]);
   useEffect(() => {
     if (draft) scene.current?.setPattern?.(draft);
   }, [draft]);
   useEffect(() => {
     scene.current?.setLiningView?.(liningVisible);
   }, [liningVisible]);
+  useEffect(() => {
+    scene.current?.setShapePoint?.(shaping ? shape.point : null);
+  }, [shaping, shape.point, draft, liningVisible]);
   useEffect(() => {
     const leave = (e) => {
       if (e.key === "Escape") setExpanded(false);
@@ -463,6 +474,14 @@ export function Workbench({
     el.addEventListener("atelier:viewchange", position);
     return () => el.removeEventListener("atelier:viewchange", position);
   }, [model, annot, liningVisible]);
+  function orbit() {
+    if (shaping && !shape.canLeave()) return;
+    setMode("orbit");
+  }
+  function toggleShape() {
+    if (shaping) { orbit(); return; }
+    setMode("shape");
+  }
   function aim(key) {
     setPose(key);
     scene.current?.setView(key);
@@ -552,7 +571,7 @@ export function Workbench({
               </select>
               <ChevronDown size={12} />
             </div>
-            {annot && !sceneError && !trace && !picking && !liningVisible && (
+            {annot && !sceneError && !trace && !picking && !liningVisible && !shaping && !hasShapeEdits && (
               <div className="annotations">
                 <span ref={tagWaist} className="anno waist">
                   <i />
@@ -596,7 +615,7 @@ export function Workbench({
                   setPose("iso");
                 }}
               />
-              {!liningVisible && <IconButton
+              {!liningVisible && !shaping && !hasShapeEdits && <IconButton
                 icon={annot ? Eye : EyeOff}
                 label="Afficher ou masquer les cotes"
                 aria-pressed={annot}
@@ -619,18 +638,18 @@ export function Workbench({
               ) : !liningVisible && (
                 <div className="mode-switch">
                   <button
-                    aria-pressed={mode === "orbit" || tailoredTop(garmentOf(p))}
-                    onClick={() => setMode("orbit")}
+                    aria-pressed={!shaping && (mode === "orbit" || tailoredTop(garmentOf(p)))}
+                    onClick={orbit}
                   >
                     <Orbit size={16} />
                     Tourner
                   </button>
                   {!tailoredTop(garmentOf(p)) && <button
                     aria-pressed={mode === "edit"}
-                    onClick={() => setMode("edit")}
+                    onClick={() => { if (!shaping || shape.canLeave()) setMode("edit"); }}
                   >
                     <MousePointer2 size={15} />
-                    Retoucher
+                    Ajuster les mesures
                   </button>}
                 </div>
               )}
@@ -638,7 +657,8 @@ export function Workbench({
             {sceneError && <div className="stage-error">{sceneError}</div>}
           </>
         )}
-        {view === "patron" && <PatternBoard draft={draft} project={p} fabricTarget={fabricTarget}
+        {view === "patron" && shaping && <ShapeBoard editor={shape} project={p} />}
+        {view === "patron" && !shaping && <PatternBoard draft={draft} project={p} fabricTarget={fabricTarget}
           setFabricTarget={setFabricTarget} openFabricEditor={() => {
             if (expanded) {
               setExpanded(false);
@@ -693,12 +713,13 @@ export function Workbench({
           <i />
           {model
             ? sim.state === "ready"
-              ? "Drapé simulé"
+              ? hasShapeEdits || shaping ? "Drapé du patron de base avec aperçu des retouches" : "Drapé simulé"
               : "Aperçu paramétrique"
             : view === "patron"
               ? "Tracé à plat"
               : "Placement sur la laize"}
         </span>
+        {view !== "plan" && !trace && !picking && <ShapeSwitch enabled={shaping} disabled={!shape.piece || (model && !!sceneError)} onClick={toggleShape} />}
         {model && hasLining && !trace && !picking && <button aria-pressed={lining} disabled={!!sceneError}
           onClick={() => setLining(v => !v)}><Layers size={14} /> {lining ? "Voir l’extérieur" : "Voir la doublure"}</button>}
         {model && garmentOf(p) === "skirt" && (
@@ -715,10 +736,11 @@ export function Workbench({
               ? "Calcul en cours…"
               : sim.state === "ready"
                 ? "Revoir l’aperçu"
-                : "Simuler le tissu"}
+                : hasShapeEdits || shaping ? "Simuler le drapé de base" : "Simuler le tissu"}
           </button>
         )}
       </div>
+      {shaping && <ShapeTools editor={shape} model={model} />}
       {simMessage && (
         <div className="inline-error" role="alert">
           {simMessage}

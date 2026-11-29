@@ -150,14 +150,21 @@ def list_projects():
     with database() as db:
         return [record(row) for row in db.execute("SELECT * FROM projects ORDER BY updated DESC")]
 
+def project_to_save(data):
+    project = project_data(data)
+    if project["settings"].get("shapeEdits", {}) != {}:
+        pattern(project)
+    return project
+
 @app.post("/api/projects", status_code=201)
 def create(data: dict):
+    project = project_to_save(data)
     with database() as db:
-        return find(db, insert(db, project_data(data)))
+        return find(db, insert(db, project))
 
 @app.put("/api/projects/{identity}")
 def save(identity: str, data: dict):
-    project = project_data(data.get("project"))
+    project = project_to_save(data.get("project"))
     with database() as db:
         result = db.execute("UPDATE projects SET data=?, revision=revision+1, updated=? WHERE id=? AND revision=?",
                             (json.dumps(project, ensure_ascii=False, allow_nan=False), timestamp(), identity, data.get("revision")))

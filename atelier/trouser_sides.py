@@ -20,7 +20,7 @@ def _handed_piece(piece, side):
     marks = [{**mark, "points": coordinates(mark["points"])} for mark in piece["marks"]
              if mark.get("hand") in (None, "milieu", hand)]
     name = {"front": "Devant", "back": "Dos", "coin-pocket": "Poche ticket"}.get(pid, piece["name"])
-    return {**piece, "id": f"{pid}:{side}-leg", "sourceId": pid, "wornSide": side,
+    return {**piece, "id": f"{pid}:{side}-leg", "sourceId": pid, "sourceMirrored": mirror, "wornSide": side,
             "name": f"{name} · jambe {hand}", "quantity": 1, "pair": False,
             "points": coordinates(piece["points"]), "seam": coordinates(piece["seam"]),
             "grain": coordinates(piece["grain"]), "marks": marks,
@@ -33,7 +33,7 @@ def separate_legs(project, draft, hem):
     if not isinstance(zones, dict) or not isinstance(overrides, dict):
         return
     if not ({"left-leg", "right-leg"} & zones.keys()) and not any(
-        key.endswith((":left-leg", ":right-leg")) for key in overrides
+        key.endswith((":left-leg", ":right-leg")) for key in (*overrides, *project["settings"].get("shapeEdits", {}))
     ):
         return
     pieces = []

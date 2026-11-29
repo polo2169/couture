@@ -74,6 +74,15 @@ def sewing_guide(project, draft):
                     if not only_right or part.get("wornSide") != "left"]
             expanded.append({**step, "pieces": refs})
         steps = expanded
+    altered = [p["id"] for p in draft["pieces"] if "editSeam" in p]
+    if altered:
+        steps = [{"title": "Contrôler les raccords des pièces retouchées",
+                  "pieces": altered,
+                  "text": "Avant de couper le tissu, superposer les lignes de piqûre des bords à assembler, "
+                          "cran contre cran. Fermer les pinces et coucher les plis sur le papier. "
+                          "Vérifier les longueurs en conservant l’embu ou les fronces prévus. Reporter les "
+                          "corrections nécessaires sur les pièces voisines, les parementures et la doublure, "
+                          "puis bâtir une toile pour vérifier l’aisance et le tombé."}, *steps]
     chosen_fabric = fabric_label(project)
     supplies = list(draft["supplies"])
     chosen_fabric = draft["layout"].get("fabricLabel", chosen_fabric)

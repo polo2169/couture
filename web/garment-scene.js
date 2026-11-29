@@ -52,6 +52,19 @@ export function waistbandPanels(parent, draft, pal, sampleBand, rows) {
   for (const {id,start,length} of bands) {
     const cloth = piecePalette(pal, id, "waistband");
     const g = surfaceMesh((u,v) => sampleBand(start + length*u, v), Math.max(4, Math.ceil(80 * length / TAU)), rows);
+    const template = draft?.pieces?.find(p=>p.id===id);
+    const lengthMark = template?.marks?.find(m=>m.label === "Fin de croisure")?.points[0]?.[1];
+    const seam = template?.editSeam ?? template?.seam;
+    if (seam) {
+      const uv = g.attributes.uv, xy = new Float32Array(uv.count*2);
+      const sewnLength = lengthMark ?? Math.max(...seam.map(p=>p[1]));
+      const fold = Math.max(...seam.map(p=>p[0]))/2;
+      for (let i=0;i<uv.count;i++) {
+        xy[2*i] = rows === 1 ? fold : uv.getY(i)*fold;
+        xy[2*i+1] = (1-uv.getX(i))*sewnLength;
+      }
+      g.setAttribute("patternXY", new THREE.BufferAttribute(xy,2));
+    }
     const part = mesh(parent, g, cloth.belt);
     Object.assign(part.userData, {zone:"waist", patternPiece:id});
   }
@@ -332,6 +345,7 @@ export function makeTrousers(parent, d, pal, draft) {
     }
     return at(a, clamp(panelDepth / length, 0, 1), lift);
   };
+  body.draftPieces = draft?.pieces;
   body.panelPoint = trouserPanelProjection(draft?.panels, body, length, hipDepth);
   for (const side of [-1, 1]) {
     const legZone = side > 0 ? "left-leg" : "right-leg";
@@ -339,13 +353,13 @@ export function makeTrousers(parent, d, pal, draft) {
     for (const face of ["front", "back"]) {
       const panelCloth = legPiece(pal, face, -side);
       const yokeCloth = legPiece(pal, "back-yoke", -side);
-      const yokeLine = face === "back" && panelCloth !== yokeCloth && body.panelPoint && style.backYokeSeam;
+      const yokeLine = face === "back" && body.panelPoint && style.backYokeSeam;
       const grain = [];
       const geometry = surfaceMesh((u, v) => {
         const sector = side === 1 ? u : 1 - u;
         const back = face === "back";
         const p = shell(side, (sector + Number(back)) / 2, 1 - v);
-        if (body.panelPoint && (panelCloth.fabric.map?.channel === 1 || yokeLine)) {
+        if (body.panelPoint) {
           const flatX = body.panelPoint.flatX(face, -p.y, back ? 1-sector : sector);
           grain.push((back ? -side : side) * flatX, p.y);
         }
@@ -353,6 +367,20 @@ export function makeTrousers(parent, d, pal, draft) {
       }, 32, 54);
       if (grain.length) geometry.setAttribute("uv1", new THREE.Float32BufferAttribute(grain, 2));
       function addPanel(geo, id, palette) {
+        // Apply the exact same handedness as the cut template. A paired
+        // template shares one set of paper coordinates across both limbs.
+        const handedId = id + ":" + legZone;
+        const handed = draft?.pieces?.find(p=>p.id===handedId);
+        const grain = geo.attributes.uv1;
+        if (grain) {
+          const xy = new Float32Array(grain.count*2);
+          const grainSign = face === "back" ? -side : side;
+          for (let i=0; i<grain.count; i++) {
+            xy[2*i] = grain.getX(i)*(handed ? 1 : grainSign);
+            xy[2*i+1] = -grain.getY(i);
+          }
+          geo.setAttribute("patternXY", new THREE.BufferAttribute(xy,2));
+        }
         const piece = mesh(parent, geo, palette.fabric);
         piece.userData.patternPiece = id + ":" + legZone;
         panels.push(piece);
@@ -466,7 +494,7 @@ export function makeTrousers(parent, d, pal, draft) {
             5,
           ),
           piecePalette(pal, "loops", "waistband").fabric,
-        );
+        ).userData.patternPiece = "loops";
       }
   }
   return {
@@ -528,6 +556,7 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
     }
   }
   for (const side of [-1, 1]) {
+    const legZone = side > 0 ? "right-leg" : "left-leg";
     const cloth = legPiece(pal, "front", side);
     const facing = legPiece(pal, "pocket-facing", side, true);
     const patchId = style.rearPatchPocket || style.rearWelt || denim ||
@@ -536,7 +565,7 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
     const pocket = legPiece(pal, "rear-welt", side, true);
     const opening = style.frontPocketOpening;
     if (opening?.length > 1) {
-      if (front && facing !== cloth) {
+      if (front) {
         // The contrast facing is exposed between the shaped entry and the
         // side seam. Keep its print on the same grain as the flat facing.
         const xy = [], endY = opening.at(-1)[1];
@@ -556,7 +585,15 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
           return spot("front",side,x,y,.10);
         },8,18);
         strip.setAttribute("uv1", new THREE.Float32BufferAttribute(xy,2));
-        mesh(parent,strip,facing.fabric).userData.patternPiece = "pocket-facing";
+        const handedId = "pocket-facing:"+legZone;
+        const handed = body.draftPieces?.some(p=>p.id===handedId);
+        const coords = new Float32Array(xy);
+        for (let i=0; i<coords.length; i+=2) {
+          coords[i] *= handed ? 1 : -side;
+          coords[i+1] *= -1;
+        }
+        strip.setAttribute("patternXY",new THREE.BufferAttribute(coords,2));
+        mesh(parent,strip,facing.fabric).userData.patternPiece = handedId;
       }
       trace("front", side, opening, 0.17, cloth.seam, denim ? 0.15 : 0.18);
       trace(
@@ -586,12 +623,16 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
         }
       }
     }
+    const patchTag = (id) => {
+      const handed = body.draftPieces?.find(p=>p.id===id+":"+legZone);
+      return {id:handed?.id ?? id, mirror:!!handed && (id==="coin-pocket" ? side>0 : side<0)};
+    };
     if (style.coinPocket?.length && side === 1)
-      sewnPatch(parent, style.coinPocket, (x,y,lift) => spot("front",side,x,y,lift), legPiece(pal, "coin-pocket", side, true), denim, true);
+      sewnPatch(parent, style.coinPocket, (x,y,lift) => spot("front",side,x,y,lift), legPiece(pal, "coin-pocket", side, true), denim, true, patchTag("coin-pocket"));
     if (pocketOutline?.length)
-      sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), patch, denim, true);
+      sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), patch, denim, true, patchTag(patchId));
     else if (style.rearPatchPocket?.length)
-      sewnPatch(parent, style.rearPatchPocket, (x,y,lift) => spot("back",side,x,y,lift), patch, denim, true);
+      sewnPatch(parent, style.rearPatchPocket, (x,y,lift) => spot("back",side,x,y,lift), patch, denim, true, patchTag(patchId));
     if (style.backYokeSeam?.length) {
       trace("back", side, style.backYokeSeam, 0.1, cloth.seam, 0.115);
       for (const shift of [-0.18, -0.6]) {
@@ -644,7 +685,7 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
         spot("back", side, lerp(a[0], b[0], u), lerp(a[1], b[1], u) + (v - .5) * height,
           .13 + .16 * (1-v) + .09 * Math.sin(Math.PI*v) + extra);
       // Single raised lip below the slit, as sewn from the folded welt piece.
-      mesh(parent, surfaceMesh((u,v) => welt(side > 0 ? u : 1-u, 1-v), 24, 5), pocket.pocket);
+      mesh(parent, surfaceMesh((u,v) => welt(side > 0 ? u : 1-u, 1-v), 24, 5), pocket.pocket).userData.patternPiece = "rear-welt:"+legZone;
       tube(parent, sample(32, u => welt(u, 0)), .104, cloth.lining, 34);
       tube(parent, sample(32, u => welt(u, .88, .035)), .047, pocket.thread, 34);
       for (const u of [0, 1])
@@ -788,7 +829,7 @@ function addPatchPockets(
       parent,
       surfaceMesh((u, v) => patch(reverse ? 1 - u : u, v), 12, 8),
       pocket.pocket,
-    );
+    ).userData.patternPiece = "pocket";
     for (const edge of [
       (u) => patch(u, 0),
       (u) => patch(0, u),
@@ -895,7 +936,7 @@ export function makeFasteners(parent, d, pal, fabric, draft) {
         parent,
         surfaceMesh((u, v) => at(reverse ? 1 - u : u, v, 0.16), 4, 38),
         band.belt,
-      );
+      ).userData.patternPiece = "buttonholes";
       for (const u of [0.06, 0.94])
         tube(
           parent,

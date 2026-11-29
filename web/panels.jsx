@@ -47,6 +47,7 @@ export function NumberField({
   max = 300,
   id,
   unit = "cm",
+  updateWhileTyping = false,
 }) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
@@ -68,7 +69,14 @@ export function NumberField({
           type="text"
           inputMode="decimal"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            const entry = e.target.value;
+            setText(entry);
+            if (updateWhileTyping && entry.trim()) {
+              const n = Number(entry.replace(",", "."));
+              if (Number.isFinite(n) && n >= min && n <= max) onChange(n);
+            }
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();

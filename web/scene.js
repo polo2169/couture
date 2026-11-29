@@ -1,3 +1,4 @@
+import { shapeSurfaces, paperDrag } from "./shape-retouch.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { makeDress } from "./garment-scene-dress.js";
 import * as THREE from "three";
@@ -714,9 +715,9 @@ function makeSkirt(parent, d, pal, settled, draft) {
     const uv = g.getAttribute("uv");
     angles.forEach((u, i) => uv.setX(i, u));
   }
-  const skirtPanels = [];
+  const skirtPanels = [], cutSeam = [];
   const hasPanelFabric = Object.keys(pal.pieces ?? {}).some(id => /^fabric\/(front|back)(-upper|-lower)?$/.test(id));
-  if (hasPanelFabric || pal.zones?.front || pal.zones?.back) {
+  if (draft?.pieces || hasPanelFabric || pal.zones?.front || pal.zones?.back) {
     // In the Blender result each sewn quarter has its own vertices and its
     // first row starts again at the waist. This remains true after pleating,
     // even when the two side seams sit forward of the geometric side.
@@ -746,6 +747,32 @@ function makeSkirt(parent, d, pal, settled, draft) {
     for (const [index, part] of [g, other].entries()) {
       part.setIndex(border[index]);
       const id = index ? "back" : "front";
+      // In the settled mesh Blender preserved the flat cutting coordinates.
+      // In the immediate preview unwrap each sewn quarter along its paper row.
+      const outline = draft?.panels?.find(p => p.id === id)?.seam;
+      if (outline) {
+        const flat = part.getAttribute("uv1");
+        const xy = new Float32Array(positions.count * 2);
+        for (let i = 0; i < positions.count; i++) {
+          if (settled?.materialUVs?.length) {
+            xy[2*i] = Math.abs(flat.getX(i));
+            xy[2*i+1] = -flat.getY(i);
+            continue;
+          }
+          const depth = length * (rear ? coords.getY(i) : 1-coords.getY(i));
+          const a = TAU*coords.getX(i) + (!rear && s.slit ? Math.PI : 0) - (index ? Math.PI : 0);
+          const fraction = clamp(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) / (Math.PI*.5), 0, 1);
+          let width = 0;
+          for (let j=1; j<outline.length; j++) {
+            const [xa,ya] = outline[j-1], [xb,yb] = outline[j];
+            if (depth < Math.min(ya,yb)-.0001 || depth > Math.max(ya,yb)+.0001) continue;
+            width = Math.max(width, ya === yb ? Math.max(xa,xb) : xa+(xb-xa)*(depth-ya)/(yb-ya));
+          }
+          xy[2*i] = fraction*width;
+          xy[2*i+1] = depth;
+        }
+        part.setAttribute("patternXY", new THREE.BufferAttribute(xy,2));
+      }
       const addPanel = (geo, pid) => {
         const sheet = mesh(parent, geo, piecePalette(pal, pid, id).fabric);
         sheet.userData.patternPiece = pid;
@@ -756,14 +783,28 @@ function makeSkirt(parent, d, pal, settled, draft) {
       if (cut?.panel === id && (!pieces || pieces.some(p => p.id === id + "-upper"))) {
         const uv = part.getAttribute("uv"), flat = part.getAttribute("uv1");
         const lower = pieces?.find(p => p.id === id + "-lower");
-        const edge = lower?.seam?.[1];
+        const edge = (lower?.editSeam ?? lower?.seam)?.[1];
+        const paper = part.getAttribute("patternXY");
+        const distanceToCut = (x,y) => y-cut.centerY-x*(cut.sideY-cut.centerY)/edge[0];
         const [above, below] = splitAlongSeam(part, i => {
+          if (paper && edge) return distanceToCut(paper.getX(i),paper.getY(i));
           if (settled?.materialUVs?.length && edge)
-            return -flat.getY(i) - cut.centerY - Math.abs(flat.getX(i)) * (cut.sideY - cut.centerY) / edge[0];
+            return distanceToCut(Math.abs(flat.getX(i)),-flat.getY(i));
           const a = uv.getX(i) * TAU + (!rear && s.slit ? Math.PI : 0);
           const y = length * (rear ? uv.getY(i) : 1 - uv.getY(i));
           return y - THREE.MathUtils.lerp(cut.centerY, cut.sideY, Math.abs(Math.sin(a)));
         });
+        if (paper && edge) {
+          const xy = above.attributes.patternXY, p = above.attributes.position;
+          for (let i=0; i<xy.count; i++) {
+            const x = xy.getX(i);
+            if (Math.abs(distanceToCut(x,xy.getY(i)))>.0001) continue;
+            const location = point(p.getX(i),p.getY(i),p.getZ(i));
+            const angle = Math.atan2(location.x,location.z);
+            location.add(point(.12*Math.sin(angle),0,.12*Math.cos(angle)));
+            cutSeam.push({at:Math.sign(location.x)*x, location});
+          }
+        }
         part.dispose();
         addPanel(above, id + "-upper");
         addPanel(below, id + "-lower");
@@ -910,6 +951,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
       };
       const p = mesh(parent, surfaceMesh(patchPoint, 16, 12), patch.pocket);
       p.userData.zone = "hip";
+      p.userData.patternPiece = "pocket";
       tube(
         parent,
         sample(20, (u) => patchPoint(u, 1)),
@@ -997,7 +1039,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
           6,
         ),
         piecePalette(pal, "loops", "waistband").fabric,
-      );
+      ).userData.patternPiece = "loops";
     }
   }
   if (s.slit) {
@@ -1032,9 +1074,11 @@ function makeSkirt(parent, d, pal, settled, draft) {
     Number.isFinite(Number(cut.sideY))
   ) {
     const axis = cut.panel === "back" ? Math.PI : 0;
+    cutSeam.sort((a,b)=>a.at-b.at);
+    const stitches=cutSeam.filter((item,index)=>!index || item.location.distanceToSquared(cutSeam[index-1].location)>.00001);
     tube(
       parent,
-      sample(60, (u) => {
+      stitches.length>1 ? stitches.map(p=>p.location) : sample(60, (u) => {
         const angle = (u - 0.5) * Math.PI;
         const depth = THREE.MathUtils.lerp(
           Number(cut.centerY),
@@ -1201,7 +1245,7 @@ function createCanvasRenderer(canvas) {
 
 export function createScene(
   container,
-  { onSelect, onEdit, onViewChange, onCutPoint, onButtonPoint } = {},
+  { onSelect, onEdit, onViewChange, onCutPoint, onButtonPoint, onShapePick, onShapeDrag } = {},
 ) {
   const scene = new THREE.Scene(),
     camera = new THREE.OrthographicCamera(-75, 75, 75, -75, 0.1, 1700);
@@ -1297,6 +1341,7 @@ export function createScene(
   let currentView = "iso",
     buttonPlace = "front",
     buttonPress = null;
+  let shapeMap = null, shapePoint = null, shapePress = null, preferredShape = null, preferredPoint = null, marker = null;
   let cutPanel = "front",
     cutDepths = [],
     cutPress = null,
@@ -1379,6 +1424,16 @@ export function createScene(
   }
   function rebuildGuide() {
     release(guide);
+    marker = null;
+    if (mode === "shape") {
+      const location = shapeMap?.locate(shapePoint,camera,preferredShape);
+      if (location) {
+        marker = mesh(guide, new THREE.SphereGeometry(.85,14,10), pal.indicator);
+        marker.position.copy(location.p);
+        marker.renderOrder = 3;
+      }
+      return;
+    }
     if (!fabric || liningView) return;
     if (mode === "cut" && cutDepths.length) {
       const axis = cutPanel === "back" ? Math.PI : 0;
@@ -1450,6 +1505,20 @@ export function createScene(
       if (obj.isMesh && obj.material.map?.channel === 1)
         metricFabricUV(obj.geometry, pattern?.finishedHip ?? d.hip, d.length);
     });
+    shapeMap = shapeSurfaces(garment,pattern);
+    shapeMap.apply(d.s.shapeEdits, mode === "shape" ? shapePoint : null);
+    rebuildGuide();
+    paint();
+  }
+  function setShapePoint(value) {
+    if (!value || preferredPoint?.pieceId !== value.pieceId ||
+        Math.hypot(value.u-preferredPoint.u,value.v-preferredPoint.v) > .001) {
+      preferredShape = null;
+      preferredPoint = null;
+    }
+    shapePoint = value;
+    if (mode !== "shape") return;
+    shapeMap?.apply(d.s.shapeEdits,shapePoint);
     rebuildGuide();
     paint();
   }
@@ -1656,6 +1725,7 @@ export function createScene(
   }
   function setMode(value, panel) {
     const next =
+      value === "shape" ||
       value === "edit" ||
       value === "place-button" ||
       (value === "cut" && d?.garment === "skirt")
@@ -1672,8 +1742,10 @@ export function createScene(
       : "front";
     buttonPress = null;
     mode = next;
+    if (next !== "shape") { shapePress = null; preferredShape = null; }
+    shapeMap?.apply(d?.s.shapeEdits, next === "shape" ? shapePoint : null);
     cutPanel = panelName === "back" ? "back" : "front";
-    controls.enableRotate = mode === "orbit" || mode === "place-button";
+    controls.enableRotate = mode === "orbit" || mode === "place-button" || mode === "shape";
     canvas.style.cursor = mode === "orbit" ? "grab" : "crosshair";
     rebuildGuide();
     paint();
@@ -1704,6 +1776,26 @@ export function createScene(
     return depth > Math.max(d.hipDepth + 1, d.length * 0.58) ? "length" : "hip";
   }
   function pointerDown(e) {
+    if (mode === "shape") {
+      if (!e.isPrimary || e.button !== 0 || !shapeMap) return;
+      cast(e);
+      const screen = marker?.position.clone().project(camera);
+      const onHandle = screen && Math.hypot((mouse.x-screen.x)*w/2,(mouse.y-screen.y)*h/2)<12;
+      const loc = onHandle ? shapeMap.locate(shapePoint,camera,preferredShape) : shapeMap.pick(ray);
+      if (!loc) return;
+      if (!onHandle) {
+        const blocker = ray.intersectObject(form,true)[0];
+        if (blocker && blocker.distance + .12 < ray.ray.origin.distanceTo(loc.p)) return;
+      }
+      e.stopImmediatePropagation();
+      const {pieceId,u,v} = onHandle ? shapePoint : loc;
+      shapePress = {id:e.pointerId,x:e.clientX,y:e.clientY,loc,pieceId,u,v};
+      if (onShapePick?.({pieceId,u,v}) === false) {shapePress = null; return;}
+      preferredShape = loc.p.clone();
+      preferredPoint = {pieceId,u,v};
+      canvas.setPointerCapture?.(e.pointerId);
+      return;
+    }
     if (mode === "place-button") {
       buttonPress =
         e.isPrimary && e.button === 0
@@ -1733,7 +1825,19 @@ export function createScene(
     drag = { id: e.pointerId, key, x: e.clientX, y: e.clientY, total: 0 };
     canvas.setPointerCapture?.(e.pointerId);
   }
+  function shapeDelta(e,phase) {
+    const press = shapePress;
+    if (press?.id !== e.pointerId) return false;
+    const x=e.clientX-press.x, y=e.clientY-press.y;
+    if (Math.hypot(x,y)>2) press.moved=true;
+    if (press.moved || phase === "cancel") {
+      onShapeDrag?.({pieceId:press.pieceId,u:press.u,v:press.v, ...paperDrag(press.loc,camera,w,h,x,y),phase});
+    }
+    if (phase !== "preview") shapePress = null;
+    return true;
+  }
   function pointerMove(e) {
+    if (shapeDelta(e,"preview")) return;
     if (
       buttonPress?.id === e.pointerId &&
       Math.hypot(e.clientX - buttonPress.x, e.clientY - buttonPress.y) > 6
@@ -1753,6 +1857,7 @@ export function createScene(
     }
   }
   function pointerUp(e) {
+    if (shapeDelta(e,"commit")) return;
     if (mode === "place-button" && buttonPress?.id === e.pointerId) {
       const press = buttonPress;
       buttonPress = null;
@@ -1800,6 +1905,7 @@ export function createScene(
     onCutPoint?.(value);
   }
   function pointerCancel(e) {
+    if (shapeDelta(e,"cancel")) return;
     if (buttonPress?.id === e.pointerId) buttonPress = null;
     if (drag?.id === e.pointerId) drag = null;
     if (cutPress?.id === e.pointerId) cutPress = null;
@@ -1864,7 +1970,7 @@ export function createScene(
     }
     return result;
   }
-  canvas.addEventListener("pointerdown", pointerDown);
+  canvas.addEventListener("pointerdown", pointerDown, true);
   canvas.addEventListener("pointermove", pointerMove);
   canvas.addEventListener("pointerup", pointerUp);
   canvas.addEventListener("pointercancel", pointerCancel);
@@ -1877,6 +1983,7 @@ export function createScene(
     update,
     setDrape,
     setPattern,
+    setShapePoint,
     setMode,
     setView: chooseView,
     setLiningView(visible) {
@@ -1912,7 +2019,7 @@ export function createScene(
       if (frame) cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
-      canvas.removeEventListener("pointerdown", pointerDown);
+      canvas.removeEventListener("pointerdown", pointerDown, true);
       canvas.removeEventListener("pointermove", pointerMove);
       canvas.removeEventListener("pointerup", pointerUp);
       canvas.removeEventListener("pointercancel", pointerCancel);
