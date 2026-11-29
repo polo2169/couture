@@ -10,7 +10,8 @@ test("shared photos are packed once and restored on every piece with independent
     bodice: { ...photo, color: "#bea024", angle: 45, widthCm: 15 },
     skirt: { kind: "gingham", color: "#76102c" },
     pockets: { ...photo, name: "Ocre", sampleId: accentId, widthCm: 5 },
-  } } };
+  }, pieceFabrics: { "lining/front": { ...photo, angle: -30 } },
+  materialFabrics: { lining: { ...photo, sampleId: accentId, name: "Ocre" } } } };
   let reads = 0, uploads = 0;
   t.mock.method(globalThis, "fetch", async (url, request) => {
     if (!request) {
@@ -43,12 +44,19 @@ test("shared photos are packed once and restored on every piece with independent
     { ...project.settings.fabricZones.bodice, sampleId: newId, averageColor: "#a12a23" });
   assert.deepEqual(restored.settings.fabricZones.skirt, project.settings.fabricZones.skirt);
   assert.equal(restored.settings.fabricZones.pockets.sampleId, newAccentId);
+  assert.equal(restored.settings.pieceFabrics["lining/front"].sampleId, newId);
+  assert.equal(restored.settings.pieceFabrics["lining/front"].angle, -30);
+  assert.equal(restored.settings.materialFabrics.lining.sampleId, newAccentId);
   assert.deepEqual([reads, uploads], [2, 2]);
 
   const oldProject = { settings: { fabric: photo } };
   const oldBackup = await packSamples(oldProject);
   assert.ok(oldBackup.fabricSample.image.startsWith("data:image/jpeg;base64,"));
   assert.equal((await unpackSamples(oldProject, oldBackup)).settings.fabric.sampleId, newId);
+  const onlyLining = { settings: { pieceFabrics: { "lining/back": photo } } };
+  const liningBackup = await packSamples(onlyLining);
+  assert.deepEqual(Object.keys(liningBackup.fabricSamples), [id]);
+  assert.equal((await unpackSamples(onlyLining, liningBackup)).settings.pieceFabrics["lining/back"].sampleId, newId);
   const plainProject = { settings: { fabricZones: { skirt: { kind: "twill" } } } };
   assert.deepEqual(await packSamples(plainProject), {});
   assert.equal(await unpackSamples(plainProject, {}), plainProject);

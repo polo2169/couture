@@ -43,14 +43,58 @@ export function fabricZones(project, draft) {
     .map(([id, { label }]) => ({ id, label }));
 }
 
+export const materialNames = {
+  fabric: "Tissu extérieur",
+  lining: "Doublure",
+  interfacing: "Entoilage",
+  canvas: "Toile tailleur",
+  specialty: "Feutre de dessous de col",
+};
+const materialDefaults = {
+  lining: { kind: "satin", color: "#b9a9a0" },
+  interfacing: { kind: "canvas", color: "#e3ddd1" },
+  canvas: { kind: "canvas", color: "#c5b28e" },
+  specialty: { kind: "wool", color: "#756e67" },
+};
+
+export function pieceMaterials(piece) {
+  if (piece.materialCuts?.length) return [...new Set(piece.materialCuts.map(cut => cut.material))];
+  return [piece.material || "fabric"];
+}
+
 export function fabricProject(project, zone) {
   const fabric = project?.settings?.fabricZones?.[zone];
   if (!fabric) return project;
   return { ...project, settings: { ...project.settings, fabric, color: fabric.color || project.settings.color } };
 }
 
+function sourceForCut(project, pieceId, material) {
+  const { pieceFabrics = {}, materialFabrics = {}, fabricZones = {} } = project.settings;
+  const key = material + "/" + pieceId;
+  const sourceKey = material + "/" + pieceId.split(":")[0];
+  if (pieceFabrics[key]) return [key, pieceFabrics[key]];
+  if (pieceFabrics[sourceKey]) return [sourceKey, pieceFabrics[sourceKey]];
+  if (material === "fabric") {
+    const zone = zoneForPiece(project, pieceId);
+    if (fabricZones[zone]) return [zone, fabricZones[zone]];
+    return ["main", project.settings.fabric];
+  }
+  return [material, materialFabrics[material] || materialDefaults[material]];
+}
+
+export function pieceFabricKey(project, pieceId, material = "fabric") {
+  return sourceForCut(project, pieceId, material)[0];
+}
+
+export function pieceFabricProject(project, pieceId, material = "fabric") {
+  const [, fabric] = sourceForCut(project, pieceId, material);
+  if (!fabric) return project;
+  const color = fabric.color || materialDefaults[material]?.color || project.settings.color;
+  return { ...project, settings: { ...project.settings, fabric, color } };
+}
+
 export function drapeGeometryKey(project) {
   if (!project) return "";
-  const { color, colour, fabricColor, fabric, fabricZones, printFabric, placement, materialPlacements, ...shape } = project.settings || {};
+  const { color, colour, fabricColor, fabric, fabricZones, pieceFabrics, materialFabrics, printFabric, placement, materialPlacements, ...shape } = project.settings || {};
   return JSON.stringify([project.garment ?? "skirt", project.patternId, project.profile, project.measures, shape]);
 }

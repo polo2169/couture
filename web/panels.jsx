@@ -25,7 +25,6 @@ import {
 import { PocketEditor } from "./pocket-editor";
 import { fasteningSummary } from "./fastening-summary";
 import { styledTrouser } from "./models";
-import { FabricPanel } from "./fabric-panel";
 
 export function IconButton({ icon: Icon, label, ...props }) {
   return (
@@ -115,7 +114,7 @@ export function DressIcon({ type }) {
     </svg>
   );
 }
-export function MannequinPanel({ p, draft, edit, guide, profiles, allMeasurements }) {
+export function MannequinPanel({ p, edit, guide, profiles, allMeasurements }) {
   function changeProfile(k) {
     edit((old) => {
       const profiles = { ...old.profileMeasures, [old.profile]: old.measures };
@@ -201,8 +200,6 @@ export function MannequinPanel({ p, draft, edit, guide, profiles, allMeasurement
           <BookOpen size={15} /> Guide de mesure <ChevronRight size={14} />
         </button>
       </div>
-      <div className="panel-divider" />
-      <FabricPanel p={p} draft={draft} edit={edit} />
     </aside>
   );
 }

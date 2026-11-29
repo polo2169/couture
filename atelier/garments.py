@@ -7,9 +7,9 @@ import json
 import math
 
 from .measurements import OPTIONAL
-from .tailoring import FABRICS, draft_tailoring
+from .tailoring import draft_tailoring
 from .fastenings import PLACES, apply_fastenings, has_waist_opening, requires_center_seam
-from .pattern import PROFILE_MEASURES, _adjust_placement, _mark, _number, _piece, _place
+from .pattern import PROFILE_MEASURES, _mark, _number, _piece
 
 
 EXTRA_MEASURES = {
@@ -928,7 +928,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
 
 def garment_pattern(project):
     garment = selected_garment(project)
-    from .fabric_zones import shell_layouts
+    from .fabric_zones import cloth_layouts
     from .trouser_styles import TROUSER_STYLES, draft_styled_trousers
 
     if garment == "skirt":
@@ -972,12 +972,11 @@ def garment_pattern(project):
         else:
             draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
         result = draft(project, m, s, profile, allowance, hem)
-    if garment == "trousers" and s.get("fabricZones"):
+    if garment == "trousers" and (s.get("fabricZones") or s.get("pieceFabrics")):
         from .trouser_sides import separate_legs
         separate_legs(project, result, hem)
     fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
-    material_moves = s.get("materialPlacements", {})
     groups = {}
     for piece in result["pieces"]:
         if "materialCuts" in piece:
@@ -992,16 +991,9 @@ def garment_pattern(project):
                 groups.setdefault(cut["material"], []).append(placed)
         else:
             groups.setdefault(piece.get("material", "fabric"), []).append(piece)
-    layout, other_cloths = shell_layouts(project, groups.pop("fabric"), fabric, fold, reserve)
+    layout, other_cloths = cloth_layouts(project, groups, fabric, fold, reserve)
     if other_cloths:
         result["materialLayouts"] = other_cloths
-    if groups:
-        result.setdefault("materialLayouts", [])
-        for material, pieces in groups.items():
-            other = _place(pieces, fabric, fold)
-            _adjust_placement(other, material_moves.get(material))
-            other.update(reserveCm=0, purchaseCm=math.ceil(other["lengthCm"] - 1e-8))
-            result["materialLayouts"].append(dict(material=material, name=FABRICS[material], layout=other))
     signature = [garment, profile, m, s]
     if model_id:
         signature.append(model_id)

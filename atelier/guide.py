@@ -1,5 +1,7 @@
 """Notice de montage de la variante calculée par l’atelier."""
+from .fabric_zones import cut_instruction, cutting_labels, piece_cuts
 from .fabrics import fabric_label
+from .tailoring import FABRICS
 from .guide_bas import lower_steps
 from .guide_chemise import shirt_steps
 from .guide_robe import dress_steps
@@ -15,15 +17,25 @@ def sewing_guide(project, draft):
               "gathered-dress": "Robe à taille froncée", "strappy-dress": "Robe à bretelles",
               "strapless-dress": "Robe bustier"}
     pieces = []
-    cutting_fabrics = {part["pieceId"]: plan["fabricLabel"]
-                       for plan in [draft["layout"], *(item["layout"] for item in draft.get("materialLayouts", []))]
-                       if "fabricLabel" in plan for part in plan["placements"]}
+    cutting_fabrics = cutting_labels(draft)
+    settings = project.get("settings", {})
+    custom = bool(settings.get("pieceFabrics") or settings.get("materialFabrics"))
     for number, piece in enumerate(draft["pieces"], start=1):
+        cuts = piece_cuts(piece)
         cut = piece["cutInstruction"]
         if not piece.get("materialCuts") and draft["layout"]["fabricFold"] and not piece["fold"] and not piece["pair"]:
             cut += ", une épaisseur seulement"
-        if piece["id"] in cutting_fabrics:
-            cut += " · " + cutting_fabrics[piece["id"]]
+        if custom and len(cuts) > 1:
+            instructions = []
+            for layer in cuts:
+                role = layer["material"]
+                label = cutting_fabrics.get((piece["id"], role), FABRICS[role])
+                if not label.startswith(FABRICS[role]):
+                    label = FABRICS[role] + " · " + label
+                instructions.append(cut_instruction(piece, layer) + " · " + label)
+            cut = " / ".join(instructions)
+        elif label := cutting_fabrics.get((piece["id"], cuts[0]["material"])):
+            cut += " · " + label
         pieces.append({"id": piece["id"], "number": number, "name": piece["name"],
                        "quantity": piece["quantity"], "instruction": cut})
     margin = f"{draft['allowance']:g}".replace(".", ",")
@@ -69,7 +81,19 @@ def sewing_guide(project, draft):
         supplies[0] = "Tissu principal · " + chosen_fabric
         if project.get("patternId") == "five-pocket-jeans":
             supplies.append("Fil assorti et fil de surpiqûre")
-    supplies.extend(item["name"] for item in draft.get("materialLayouts", []) if item["material"].startswith("cloth-"))
+    if custom:
+        original_supplies = {
+            "lining": {"Doublure", "Doublure de coton souple", "Doublure stable en cotonnade serrée",
+                       "Toile de poche légère pour les sacs"},
+            "interfacing": {"Entoilage fin"},
+            "canvas": {"Toile tailleur"},
+            "specialty": {"Feutre de dessous de col"},
+        }
+        for role, descriptions in original_supplies.items():
+            cuts = [(p["id"], role) for p in draft["pieces"] if any(c["material"] == role for c in piece_cuts(p))]
+            if cuts and all(cut in cutting_fabrics for cut in cuts):
+                supplies = [item for item in supplies if item not in descriptions]
+    supplies.extend(item["name"] for item in draft.get("materialLayouts", []) if item["layout"].get("fabricLabel"))
     prep = "Laver et repasser le coton."
     if chosen_fabric or garment in ("dress", "waistcoat", "jacket") or project.get("patternId") in ("five-pocket-jeans", "dress-trousers", "chinos"):
         prep = "Préparer chaque matière selon ses consignes d’entretien et faire un essai de repassage sur une chute."

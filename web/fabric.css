@@ -101,3 +101,29 @@
   line-height: 1.4;
   color: var(--muted);
 }
+
+.left-column .fabric-panel {
+  margin-top: 14px;
+}
+.cut-layer-choice {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cut-layer-choice select {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  padding: 4px;
+}
+.piece-instruction .cut-layer-choice {
+  margin-inline: 5px;
+}
+@media (max-width: 600px) {
+  .mobile-controls { flex-wrap: wrap; }
+}

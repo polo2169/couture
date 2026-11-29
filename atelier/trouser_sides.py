@@ -29,7 +29,12 @@ def _handed_piece(piece, side):
 
 def separate_legs(project, draft, hem):
     zones = project["settings"].get("fabricZones", {})
-    if not isinstance(zones, dict) or not ({"left-leg", "right-leg"} & zones.keys()):
+    overrides = project["settings"].get("pieceFabrics", {})
+    if not isinstance(zones, dict) or not isinstance(overrides, dict):
+        return
+    if not ({"left-leg", "right-leg"} & zones.keys()) and not any(
+        key.endswith((":left-leg", ":right-leg")) for key in overrides
+    ):
         return
     pieces = []
     for piece in draft["pieces"]:

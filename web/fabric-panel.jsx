@@ -11,7 +11,7 @@ import {
   tileUrl,
   uploadSample,
 } from "./fabrics";
-import { fabricProject, fabricZones } from "./fabric-zones";
+import { fabricProject, fabricZones, materialNames, pieceFabricProject, pieceMaterials } from "./fabric-zones";
 import "./fabric.css";
 
 const colours = [
@@ -174,23 +174,41 @@ function PhotoDialog({ file, close, onSave }) {
   );
 }
 
-export function FabricPanel({ p, draft, edit }) {
+export function FabricPanel({ p, draft, edit, target, setTarget }) {
   const [samples, setSamples] = useState([]),
     [file, setFile] = useState(null),
     [listError, setListError] = useState("");
   const [refresh, setRefresh] = useState(0);
-  const [chosenZone, setChosenZone] = useState("");
   const zones = fabricZones(p, draft);
-  const zone = zones.find((item) => item.id === chosenZone)?.id || "";
-  const override = p.settings.fabricZones?.[zone];
-  const followsLeg = p.garment === "trousers" && zone === "pockets" &&
+  const pieces = draft?.pieces || [];
+  const materials = Object.keys(materialNames).filter(material =>
+    pieces.some(piece => pieceMaterials(piece).includes(material)));
+  const [role, pieceId] = target.split("/");
+  const mat = role === "material" && materials.includes(pieceId) ? pieceId : null;
+  const piece = pieceId && pieces.find(part => part.id === pieceId && pieceMaterials(part).includes(role));
+  const zone = !pieceId && zones.find(item => item.id === target)?.id;
+  const main = target === "" || target === "material/fabric";
+  const available = Boolean(main || piece || zone || mat);
+  const lastChoice = useRef(null);
+  const targetLabel = piece ? piece.name + " · " + materialNames[role] :
+    mat ? materialNames[mat] : zones.find(item => item.id === zone)?.label;
+  useEffect(() => {
+    if (targetLabel) lastChoice.current = { target, label: targetLabel };
+  }, [target, targetLabel]);
+  const key = piece ? target : (mat || zone);
+  const collection = piece ? "pieceFabrics" : mat ? "materialFabrics" : "fabricZones";
+  const override = !main && p.settings[collection]?.[key];
+  const followsLeg = zone === "pockets" && p.garment === "trousers" &&
     (p.settings.fabricZones?.["left-leg"] || p.settings.fabricZones?.["right-leg"]);
   const inheritedLegs = followsLeg && !override;
-  const current = fabricProject(p, zone);
+  const current = piece ? pieceFabricProject(p, piece.id, role)
+    : mat ? pieceFabricProject(p, "", mat) : fabricProject(p, zone);
+  const inheritLabel = piece ? "Suivre le tissu prévu pour cette coupe"
+    : mat ? "Utiliser la matière du modèle" : followsLeg ? "Suivre le tissu de chaque jambe" : "Utiliser le tissu principal";
   const camera = useRef(null),
     picker = useRef(null);
   const f = selectedFabric(current),
-    selected = zone && !override ? "inherit" : f.kind === "photo" ? f.sampleId : f.kind;
+    selected = !main && !override ? "inherit" : f.kind === "photo" ? f.sampleId : f.kind;
   const original = modelById(p.patternId);
   useEffect(() => {
     const ctrl = new AbortController();
@@ -208,20 +226,21 @@ export function FabricPanel({ p, draft, edit }) {
     return () => ctrl.abort();
   }, [refresh]);
   function apply(next, color = current.settings.color) {
+    if (!available) return;
     edit((old) => {
       const settings = { ...old.settings };
-      if (!zone) {
-        settings.fabric = next;
+      if (main) {
+        settings.fabric = { ...next, color };
         settings.color = color;
       } else {
-        const overrides = { ...settings.fabricZones };
-        if (next) overrides[zone] = { ...next, color };
-        else delete overrides[zone];
-        if (Object.keys(overrides).length) settings.fabricZones = overrides;
-        else delete settings.fabricZones;
+        const overrides = { ...settings[collection] };
+        if (next) overrides[key] = { ...next, color };
+        else delete overrides[key];
+        if (Object.keys(overrides).length) settings[collection] = overrides;
+        else delete settings[collection];
       }
       return { ...old, settings };
-    }, "tissu-" + (zone || "principal"));
+    }, "tissu-" + (target || "principal"));
   }
   function useSample(photo, width = 10) {
     apply({
@@ -251,24 +270,41 @@ export function FabricPanel({ p, draft, edit }) {
     e.target.value = "";
   }
   return (
-    <div className="panel-body material">
-      <div className="section-heading no-top">
-        <h3>Tissu</h3>
-        <Layers size={15} />
-      </div>
-      {zones.length > 0 && (
+    <aside className="panel fabric-panel" aria-label="Tissus du patron">
+      <div className="panel-heading"><Layers /><h2>Tissus du patron</h2></div>
+      <div className="panel-body material">
         <label className="fabric-zone">
           Appliquer le tissu à
-          <select value={zone} onChange={(e) => setChosenZone(e.target.value)}>
-            <option value="">Tissu principal</option>
-            {zones.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          <select id="fabric-target" value={main ? "" : target}
+            onChange={e => setTarget(e.target.value)}>
+            {!available && <option value={target} disabled>
+              {lastChoice.current?.target === target ? lastChoice.current.label : "Sélection du patron"} · indisponible
+            </option>}
+            <optgroup label="Matières du patron">
+              <option value="">Tissu principal</option>
+              {materials.filter(m => m !== "fabric").map(m =>
+                <option key={m} value={"material/" + m}>{materialNames[m]}</option>)}
+            </optgroup>
+            {materials.map(m => (
+              <optgroup key={m} label={"Pièces · " + materialNames[m]}>
+                {pieces.filter(part => pieceMaterials(part).includes(m)).map(part =>
+                  <option key={part.id} value={m + "/" + part.id}>
+                    {part.name}{pieceMaterials(part).length > 1 ? " · " + materialNames[m] : ""}
+                  </option>)}
+              </optgroup>
+            ))}
+            {zones.length > 0 && <optgroup label="Groupes de pièces">
+              {zones.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </optgroup>}
           </select>
         </label>
-      )}
+      {!available ? (
+        <p className="fabric-fit-note" role="status">Pour modifier ce tissu, rétablis la pièce ou sa matière dans le patron. Tu peux aussi choisir une autre cible.</p>
+      ) : <>
       <div className="fabric-choice">
         <span className="fabric-tile">
-          {(inheritedLegs ? ["left-leg", "right-leg"] : [zone]).map(id => {
-            const cloth = fabricProject(p, id);
+          {(inheritedLegs ? ["left-leg", "right-leg"] : [target]).map(id => {
+            const cloth = inheritedLegs ? fabricProject(p, id) : current;
             const url = tileUrl(cloth);
             return <span key={id} className="cloth-sample" style={url ?
               { backgroundImage: 'url("' + url + '")', backgroundSize: "cover" } :
@@ -282,7 +318,7 @@ export function FabricPanel({ p, draft, edit }) {
             value={selected}
             onChange={(e) => select(e.target.value)}
           >
-            {zone && <option value="inherit">{followsLeg ? "Suivre le tissu de chaque jambe" : "Utiliser le tissu principal"}</option>}
+            {!main && <option value="inherit">{inheritLabel}</option>}
             <optgroup label="Nuancier de l’atelier">
               {Object.entries(FABRICS).map(([id, name]) => (
                 <option key={id} value={id}>
@@ -359,9 +395,9 @@ export function FabricPanel({ p, draft, edit }) {
           <ImagePlus size={15} /> Importer une photo
         </button>
       </div>
-      {zone && override && (
+      {!main && override && (
         <button type="button" className="text-btn fabric-reset" onClick={() => apply(null)}>
-          <RotateCcw size={13} /> {followsLeg ? "Suivre le tissu de chaque jambe" : "Rétablir le tissu principal"}
+          <RotateCcw size={13} /> {piece || mat || followsLeg ? inheritLabel : "Rétablir le tissu principal"}
         </button>
       )}
       <input
@@ -403,6 +439,8 @@ export function FabricPanel({ p, draft, edit }) {
           }}
         />
       )}
-    </div>
+      </>}
+      </div>
+    </aside>
   );
 }

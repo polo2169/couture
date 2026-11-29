@@ -4,6 +4,7 @@ import {
   clamp,
   formNeck,
   mesh,
+  piecePalette,
   point,
   sample,
   smooth,
@@ -123,7 +124,34 @@ export function tailoredCut(d, draft, neckWidth, armhole, waistY) {
     }
     return (lo + hi) * 0.5;
   }
+  // The facing and the front share the same upstream drafting coordinates.
+  // Their widths locate the facing/lining join at each level of the chest.
+  const outline = id => draft?.pieces?.find(part => part.id === id)?.seam || [];
+  const face = outline("frontFacing"), full = outline("front");
+  const ratios = new Map();
+  function outerX(points, y) {
+    let right = 0;
+    for (let i = 0; i < points.length; i++) {
+      const [x1, y1] = points[i], [x2, y2] = points[(i + 1) % points.length];
+      if (y1 !== y2 && (y1 <= y) !== (y2 <= y))
+        right = Math.max(right, lerp(x1, x2, (y - y1) / (y2 - y1)));
+    }
+    return right;
+  }
+  function facingFraction(depth) {
+    if (!ratios.has(depth)) {
+      const width = outerX(full, depth), facing = outerX(face, depth);
+      ratios.set(depth, width && facing ? clamp(facing / width, .05, .97) : .38);
+    }
+    return ratios.get(depth);
+  }
+  const sideOffset = ventCenters.length === 2 ? Math.PI / 4 : .95;
+  const seamEnd = ventCenters.length === 2 ? length - vent : hem(Math.PI + sideOffset);
+  const sideSeam = depth => lerp(1.27, sideOffset,
+    smooth((depth - armhole * .85) / Math.max(1, (seamEnd - armhole * .85) * .55)));
   return {
+    facingFraction,
+    sideSeam,
     vest,
     style,
     first,
@@ -255,6 +283,18 @@ export function finishTailoring(
     0.06,
   );
   for (const side of [-1, 1]) {
+    if (pal.liningView) {
+      // Only the welt is visible on the inner face; the bag is between layers.
+      const marks = cut.style.innerPocketOpening;
+      if (side === 1 && marks?.length === 2) {
+        const [[x1, y1], [x2, y2]] = marks;
+        const welt = piecePalette(pal, "innerPocketWelt", "pockets");
+        mesh(parent, surfaceMesh((u, v) =>
+          frontArc(atDepth, lerp(x1, x2, u), lerp(y1, y2, u) + (v - .5) * style.innerPocketHeight, side, .19),
+          16, 3), welt.pocket);
+      }
+      continue;
+    }
     if (vest) {
       // The inside of a front point is shaded by the back. The outside
       // back hem remains the separate, higher hem of the actual back piece.
@@ -268,7 +308,7 @@ export function finishTailoring(
           40,
           5,
         ),
-        pal.lining,
+        piecePalette(pal, "frontLining", undefined, "lining").lining,
       );
       stitched(
         parent,
@@ -285,7 +325,7 @@ export function finishTailoring(
       (u) => front(edgeX(opening * u), opening * u, side, 0.13),
       vest ? pal.thread : pal.seam,
     );
-    const pocketPal = pal.zones?.pockets ?? pal;
+    const pocketPal = piecePalette(pal, vest ? "pocketWelt" : "pocket", "pockets");
     const [inner, outer] = style.waistPocket ?? [
       [d.chest * 0.062, waistY + (vest ? 0.2 : 3.7)],
       [d.chest * 0.2, waistY + (vest ? -1.5 : 3.2)],
@@ -307,7 +347,7 @@ export function finishTailoring(
       );
     };
     if (patchPocket?.outline?.length) {
-      sewnPatch(parent, patchPocket.outline, (x, y, lift) => frontArc(atDepth, x, y, side, lift), pal);
+      sewnPatch(parent, patchPocket.outline, (x, y, lift) => frontArc(atDepth, x, y, side, lift), pocketPal);
     } else if (style.waistPocket || d.s.pocket !== false) {
       mesh(
         parent,
@@ -352,8 +392,8 @@ export function finishTailoring(
       stitched(
         parent,
         (v) => {
-          const a = Math.PI + side * lerp(1.27, sideOffset, smooth(v / 0.55));
-          return atDepth(a, lerp(armhole * 0.85, seamEnd, v), 0.105);
+          const depth = lerp(armhole * 0.85, seamEnd, v);
+          return atDepth(Math.PI + side * cut.sideSeam(depth), depth, 0.105);
         },
         pal.seam,
         0.095,
@@ -398,11 +438,11 @@ export function finishTailoring(
       mesh(
         parent,
         surfaceMesh((u, v) => lapelAt(u, v), 18, 30),
-        pal.lapel,
+        piecePalette(pal, "frontFacing").lapel,
       );
       stitched(parent, (u) => lapelAt(u, 0), pal.seam, 0.096);
       stitched(parent, (v) => lapelAt(1, v), pal.thread, 0.065);
-      const collarPal = pal.zones?.collar ?? pal;
+      const collarPal = piecePalette(pal, "collar", "collar");
       // Each end of the turned-down collar meets its lapel at the gorge.
       const collar = (u, v) => {
         const a = lerp(side * halfPi, side * Math.PI, u);
@@ -427,6 +467,16 @@ export function finishTailoring(
           .lerp(outer, v)
           .add(point(0, Math.sin(v * Math.PI) * 0.35, 0));
       };
+      const standPal = piecePalette(pal, "collarStand", "collar");
+      mesh(parent, surfaceMesh((u, v) => {
+        const a = lerp(side * halfPi, side * Math.PI, u);
+        return atDepth(a, neckDepth(a), .16).lerp(collar(u, 0), v);
+      }, 32, 4), standPal.belt);
+      const under = piecePalette(pal, "underCollar", undefined, "specialty");
+      mesh(parent, surfaceMesh((u, v) => {
+        const a = lerp(side * halfPi, side * Math.PI, u);
+        return collar(u, v).add(point(-.07 * Math.sin(a), -.11, -.07 * Math.cos(a)));
+      }, 32, 6), under.fabric);
       mesh(parent, surfaceMesh(collar, 32, 6), collarPal.lapel);
       stitched(parent, (u) => collar(u, 1), collarPal.seam, 0.095);
       const collarTip = (u, v) => {
@@ -456,11 +506,13 @@ export function finishTailoring(
             side,
             0.18 + Math.sin(v * Math.PI) * 0.12,
           );
-        mesh(parent, surfaceMesh(welt, 16, 5), pocketPal.pocket);
-        stitched(parent, (u) => welt(u, 1), pocketPal.seam, 0.115);
+        const chestPal = piecePalette(pal, "chestPocketWelt", "pockets");
+        mesh(parent, surfaceMesh(welt, 16, 5), chestPal.pocket);
+        stitched(parent, (u) => welt(u, 1), chestPal.seam, 0.115);
       }
     }
   }
+  if (pal.liningView) return;
   const count = clamp(style.buttonCount ?? (vest ? 6 : 2), 1, 12);
   const spacing =
     style.buttonSpacing ??
@@ -518,7 +570,7 @@ export function finishTailoring(
     const ventTop = hem(center) - vent;
     const underlap = (u, v) =>
       atDepth(center + (u - 0.5) * 0.22, ventTop + v * (vent - 0.3), -0.65);
-    mesh(parent, surfaceMesh(underlap, 8, 22), pal.lining);
+    mesh(parent, surfaceMesh(underlap, 8, 22), piecePalette(pal, "back", undefined, "lining").lining);
     for (const hand of [-1, 1]) {
       stitched(
         parent,

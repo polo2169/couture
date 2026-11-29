@@ -77,7 +77,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 201)
             samples[zone] = {"kind": "photo", "sampleId": json.loads(created)["id"], "widthCm": 9, "angle": 24}
         project = {"name": "Robe bicolore", "profile": "femme", "garment": "dress", "patternId": "gathered-dress",
-                   "measures": {}, "settings": {"fabricZones": samples, "printFabric": True}}
+                   "measures": {}, "settings": {"fabricZones": dict(samples), "printFabric": True}}
         for invalid in ({"unknown": {"kind": "denim"}}, None, {"skirt": {"kind": "unknown"}},
                         {"front": {"kind": "gingham", "widthCm": 10**400}},
                         {"bodice": {"kind": "gingham", "color": []}}, {"pockets": {"kind": "photo", "sampleId": "0"*64}}):
@@ -100,6 +100,26 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         preview = (await request("POST", "/api/export", project))[1]
         self.assertEqual(preview.count(b"/Subtype /Image"), 1)
         self.assertEqual((await request("GET", url))[1], original)
+
+        lined = {**project, "patternId": "strapless-dress", "settings": {
+            "printFabric": True, "materialFabrics": {"lining": samples["bodice"]},
+            "pieceFabrics": {"lining/front": samples["skirt"], "fabric/front": {"kind": "satin", "color": "#713458"}}}}
+        status, body, _ = await request("POST", "/api/projects", lined)
+        self.assertEqual(status, 201)
+        record = json.loads(body)
+        saved_settings = record["project"]["settings"]
+        self.assertEqual(saved_settings["materialFabrics"]["lining"]["name"], "Coton canard")
+        self.assertEqual(saved_settings["pieceFabrics"]["lining/front"]["name"], "Coton abricot")
+        status, edition, _ = await request("POST", "/api/projects/" + record["id"] + "/export",
+                                           {"revision": record["revision"]})
+        self.assertEqual(status, 200)
+        printed = (await request("GET", json.loads(edition)["url"]))[1]
+        self.assertEqual(printed.count(b"/Subtype /Image"), 2)
+        for malformed in ({"materialFabrics": []}, {"materialFabrics": {"bad": {"kind": "satin"}}},
+                          {"pieceFabrics": {"lining/": {"kind": "satin"}}},
+                          {"pieceFabrics": {"lining/back": {"kind": "photo", "sampleId": "0"*64}}}):
+            invalid = {**lined, "settings": {**lined["settings"], **malformed}}
+            self.assertEqual((await request("POST", "/api/pattern", invalid))[0], 422)
 
     async def test_fabric_sample_survives_project_save_and_deduplicates(self):
         import base64

@@ -12,6 +12,8 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph
 from reportlab.pdfgen import canvas
 
+from .fabric_zones import cut_instruction, cutting_labels, fabric_for_piece, piece_cuts
+from .tailoring import FABRICS
 from .guide import sewing_guide
 from .pdf_fabric import paint_fabric, piece_textiles
 from .pattern import pattern
@@ -135,12 +137,18 @@ def _overview(c, r, project):
     _layout_page(c, r, layout, y)
 
 
+def _role_symbol(role):
+    return {"fabric": "T", "lining": "D", "interfacing": "E", "canvas": "C", "specialty": "F"}[role]
+
+
 def _layout_page(c, r, layout, y, material="fabric"):
     pleats = r.get("pleats")
     mode = "Tissu plié en deux, pli à gauche" if layout["fabricFold"] else "Tissu ouvert à plat"
     legend = " Les bandes teintées indiquent la réserve des plis." if pleats else ""
-    direction = ("Poser la flèche DF des gabarits à 45° de la lisière. Couper la toile sur la ligne de piqûre, sans marge."
-                 if material == "canvas" else "Le droit-fil suit la longueur du rouleau.")
+    canvas = any(p["cutMaterial"] == "canvas" for p in layout["placements"])
+    direction = ("Pour les pièces en toile tailleur, poser la flèche DF à 45° de la lisière et couper sans marge. "
+                 "Pour les autres pièces, suivre le droit-fil du rouleau." if canvas else
+                 "Le droit-fil suit la longueur du rouleau.")
     y = _wrapped(c, 40, y, f"{mode}. Laize utile de {layout['widthCm']:g} cm. {direction}{legend}", PAGE_W - 80)
     y -= 9
     work_w, used_h = layout["workingWidthCm"], layout["lengthCm"]
@@ -150,6 +158,7 @@ def _layout_page(c, r, layout, y, material="fabric"):
     c.setFillColor(PAPER)
     c.setStrokeColor(MUTED)
     c.rect(left, y - used_h * scale, work_w * scale, used_h * scale, fill=1)
+    roles = {p["cutMaterial"] for p in layout["placements"]}
     for record in layout["placements"]:
         c.setFillColor(Color(1, 1, 1))
         c.setStrokeColor(INK)
@@ -161,8 +170,12 @@ def _layout_page(c, r, layout, y, material="fabric"):
             _layout_pleats(c, piece, record, layout["fabricFold"], point)
         c.setFont("Helvetica-Bold", min(9, max(5, record["width"] * scale * .65)))
         c.setFillColor(INK)
-        c.drawCentredString(x, py, str(piece_no))
-    _wrapped(c, 40, 87, "Les numéros renvoient à la liste des pièces. Sur tissu plié, couper seulement l’épaisseur supérieure des éléments indiqués « une épaisseur ».", PAGE_W - 80, 9, 12)
+        legend_number = f"{piece_no}{_role_symbol(record['cutMaterial'])}" if len(roles) > 1 else str(piece_no)
+        c.drawCentredString(x, py, legend_number)
+    key = "Les numéros renvoient à la liste des pièces."
+    if len(roles) > 1:
+        key += " " + " · ".join(f"{_role_symbol(r)} = {FABRICS[r]}" for r in sorted(roles)) + "."
+    _wrapped(c, 40, 87, key + " Sur tissu plié, couper seulement l’épaisseur supérieure des éléments indiqués « une épaisseur ».", PAGE_W - 80, 9, 12)
     _foot(c, r["revision"])
     c.showPage()
 
@@ -252,7 +265,7 @@ def _guide_pages(c, project, r, tiles):
     y = _put(c, _paragraph(guide["preparation"], width), margin, y) - 11
     layout = r["layout"]
     listed_cloths = {"Tissu principal · " + layout["fabricLabel"]} if layout.get("fabricLabel") else set()
-    listed_cloths.update(item["name"] for item in r.get("materialLayouts", []) if item["material"].startswith("cloth-"))
+    listed_cloths.update(item["name"] for item in r.get("materialLayouts", []) if item["layout"].get("fabricLabel"))
     supplies = "  ·  ".join(item for item in guide["supplies"] if item not in listed_cloths)
     y = section(y, "Tissu et fournitures")
     fabric = f"Laize utile {layout['widthCm']:g} cm · longueur à prévoir {layout['purchaseCm']:g} cm"
@@ -262,9 +275,17 @@ def _guide_pages(c, project, r, tiles):
     for item in r.get("materialLayouts", []):
         other = item["layout"]
         line = f"{item['name']} · {other['purchaseCm']:g} cm sur {other['widthCm']:g} cm de laize"
-        y = _put(c, _paragraph(line.replace(".", ","), width, 10), margin, y) - 3
+        line = _paragraph(line.replace(".", ","), width, 10)
+        if y - line.height < 60:
+            finish_page()
+            y = section(header(), "Tissu et fournitures (suite)")
+        y = _put(c, line, margin, y) - 3
     if supplies:
-        y = _put(c, _paragraph(supplies, width, 10), margin, y) - 10
+        supply_text = _paragraph(supplies, width, 10)
+        if y - supply_text.height < 53:
+            finish_page()
+            y = section(header(), "Tissu et fournitures (suite)")
+        y = _put(c, supply_text, margin, y) - 10
 
     def piece_heading(y):
         y = section(y, "Pièces à couper")
@@ -272,6 +293,9 @@ def _guide_pages(c, project, r, tiles):
                                   "Les croquis servent à reconnaître les pièces.", width, 9.5,
                                   color=MUTED), margin, y) - 8
 
+    if y < 145:
+        finish_page()
+        y = header()
     y = piece_heading(y)
     for i in range(0, len(guide["pieces"]), 2):
         cards = []
@@ -280,7 +304,9 @@ def _guide_pages(c, project, r, tiles):
             tile = tiles[index]
             title = _paragraph(f"{piece['number']:02d}   {piece['name']}", piece_width - 49, 10, True)
             how = _paragraph(piece["instruction"], piece_width - 49, 9.5)
-            grid = _paragraph(f"Gabarit A4 · {tile['rows']} rang. × {tile['cols']} col.", piece_width - 49,
+            grid_label = (f"{tile['copies']} gabarits A4 repérés par matière" if tile["copies"] > 1
+                          else f"Gabarit A4 · {tile['rows']} rang. × {tile['cols']} col.")
+            grid = _paragraph(grid_label, piece_width - 49,
                               8, color=MUTED)
             cards.append((r["pieces"][index]["points"], title, how, grid))
         row_height = max(46, max(title.height + how.height + grid.height + 11
@@ -437,11 +463,19 @@ def _registration(c, left, top, row, col, spec):
     c.rect(x0, y0, TILE_W * cm, TILE_H * cm)
 
 
-def _sheets(c, r, p, spec, number, textile=None):
+def _paper_copies(project, piece):
+    """Print a template per layer when one printed paper face cannot show the chosen fabrics."""
+    settings = project.get("settings", {})
+    cuts = piece_cuts(piece)
+    if len(cuts) > 1 and settings.get("printFabric") and (settings.get("materialFabrics") or settings.get("pieceFabrics")):
+        swatches = [fabric_for_piece(project, piece["id"], cut["material"]) for cut in cuts]
+        if any(spec for spec, _ in swatches) and any(s != swatches[0] for s in swatches):
+            return [[cut] for cut in cuts]
+    return [cuts]
+
+
+def _sheets(c, r, p, spec, number, textile=None, cloth_label=None):
     left, top = (PAGE_W - TILE_W * cm) / 2, PAGE_H - 2.03 * cm
-    cloth_label = next((plan["fabricLabel"]
-                        for plan in [r["layout"], *(item["layout"] for item in r.get("materialLayouts", []))]
-                        if plan.get("fabricLabel") and any(cut["pieceId"] == p["id"] for cut in plan["placements"])), None)
     for row in range(spec["rows"]):
         for col in range(spec["cols"]):
             label = f"{chr(65 + row)}{col + 1}"
@@ -493,12 +527,32 @@ def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
             y = _head(c, "Plan de coupe", item["name"])
             _label(c, 40, y, f"Longueur à prévoir · {other['purchaseCm']:g} cm", 12, True)
             _layout_page(c, r, other, y - 22, item["material"])
-    tiles = [_tiling(p) for p in r["pieces"]]
+    copies = [_paper_copies(project, p) for p in r["pieces"]]
+    tiles = [{**_tiling(p), "copies": len(layers)} for p, layers in zip(r["pieces"], copies)]
     _guide_pages(c, project, r, tiles)
     if with_pattern:
         textiles = piece_textiles(c, project, r["pieces"], jpeg)
-        for i, (p, spec) in enumerate(zip(r["pieces"], tiles), start=1):
-            _sheets(c, r, p, spec, i, textiles.get(p["id"]))
+        labels = cutting_labels(r)
+        for i, (piece, copies_for_piece) in enumerate(zip(r["pieces"], copies), start=1):
+            for cuts in copies_for_piece:
+                cut = cuts[0]
+                role = cut["material"]
+                p = piece
+                if len(copies_for_piece) > 1:
+                    p = {**piece, "name": piece["name"] + " · " + FABRICS[role],
+                         "cutInstruction": cut_instruction(piece, cut)}
+                    if cut.get("net"):
+                        p["points"] = piece["seam"]
+                cloths = []
+                for layer in cuts:
+                    material = layer["material"]
+                    label = labels.get((piece["id"], material))
+                    if label:
+                        cloths.append(FABRICS[material] + " · " + label if len(cuts) > 1 else label)
+                label = " / ".join(cloths)
+                if c.stringWidth(_text(label), "Helvetica-Bold", 8) > PAGE_W - 85:
+                    label = "Tissus par matière et quantités indiqués dans la notice, pièce " + str(i)
+                _sheets(c, r, p, _tiling(p), i, textiles.get((piece["id"], role)), label)
     c.save()
     return file.getvalue()
 

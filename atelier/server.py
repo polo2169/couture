@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .fabrics import fabric_router, initialize_fabrics, validate_fabric
+from .fabrics import fabric_router, fabric_specs, initialize_fabrics, validate_fabric
 from .measurements import OPTIONAL
 from .profiles import router as profiles_router
 from .garments import selected_garment
@@ -65,7 +65,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 2
+PDF_EDITION = 3
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -182,8 +182,7 @@ def render_pattern_pdf(project, db=None):
     settings = project["settings"]
     if settings.get("printFabric") is not True:
         return export_pdf(project)
-    fabrics = [settings.get("fabric") or {}, *settings.get("fabricZones", {}).values()]
-    ids = sorted({f["sampleId"] for f in fabrics if f.get("kind") == "photo"})
+    ids = sorted({f["sampleId"] for f in fabric_specs(settings) if f.get("kind") == "photo"})
     if not ids:
         return export_pdf(project)
     query = f"SELECT id, jpeg FROM fabric_samples WHERE id IN ({','.join('?' for _ in ids)})"

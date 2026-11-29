@@ -318,6 +318,8 @@ export function tailoringShape(pattern, design, measurements) {
     style.chestPocket = [f.chestPocketTopLeft, f.chestPocketTopRight].map(
       point,
     );
+    style.innerPocketOpening = [f.innerPocketLeft, f.innerPocketRight].map(point);
+    style.innerPocketHeight = cm(dist(f.innerPocketTop, f.innerPocketBottom));
     style.waistPocketDepth = cm(
       Math.abs(f.frontPocketBottomLeft.y - f.frontPocketTopLeft.y),
     );

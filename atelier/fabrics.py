@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-KINDS = {"canvas": "Toile de coton", "denim": "Denim", "twill": "Sergé de coton",
+KINDS = {"canvas": "Toile de coton", "denim": "Denim", "twill": "Sergé de coton", "satin": "Satin de doublure",
          "wool": "Drap de laine", "gingham": "Vichy", "stripe": "Popeline rayée"}
 MAX_JPEG = 165_000
 IMAGE_PREFIX = "data:image/jpeg;base64,"
@@ -32,19 +32,49 @@ def fabric_label(project):
     return fabric.get("name") if fabric.get("kind") == "photo" else KINDS.get(fabric.get("kind"))
 
 
+def fabric_specs(settings):
+    if "fabric" in settings:
+        yield settings["fabric"]
+    for field in ("fabricZones", "materialFabrics", "pieceFabrics"):
+        yield from settings.get(field, {}).values()
+
+
 def validate_fabric(settings, database):
     from .fabric_zones import ZONES
+    from .tailoring import FABRICS
 
     if not isinstance(settings.get("printFabric", False), bool):
         raise HTTPException(422, "Le choix d’impression du tissu doit être activé ou désactivé.")
     zones = settings.get("fabricZones", {})
     if not isinstance(zones, dict) or zones.keys() - ZONES.keys():
         raise HTTPException(422, "Vérifie les groupes de pièces associés aux tissus.")
-    for spec in ([settings["fabric"]] if "fabric" in settings else []) + list(zones.values()):
-        _validate_spec(spec, database)
+    materials = settings.get("materialFabrics", {})
+    if not isinstance(materials, dict) or materials.keys() - (FABRICS.keys() - {"fabric"}):
+        raise HTTPException(422, "Vérifie les matières du patron associées aux tissus.")
+    pieces = settings.get("pieceFabrics", {})
+    if not isinstance(pieces, dict) or len(pieces) > 256:
+        raise HTTPException(422, "Les affectations de tissu aux pièces sont illisibles.")
+    for key in pieces:
+        material, _, piece = key.partition("/")
+        if material not in FABRICS or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]*(?::(?:left|right)-leg)?", piece):
+            raise HTTPException(422, "Chaque tissu doit se rapporter à une pièce et à une matière du patron.")
+    photos = {}
+    for spec in fabric_specs(settings):
+        _validate_spec(spec)
+        if spec["kind"] == "photo":
+            photos.setdefault(spec["sampleId"], []).append(spec)
+    if photos:
+        with database() as db:
+            keys = ",".join("?" for _ in photos)
+            rows = db.execute(f"SELECT {METADATA} FROM fabric_samples WHERE id IN ({keys})", tuple(photos)).fetchall()
+        if len(rows) != len(photos):
+            raise HTTPException(422, "Un échantillon est absent du nuancier. Importe sa photo ou sa sauvegarde complète.")
+        for row in rows:
+            for spec in photos[row["id"]]:
+                spec.update(name=row["name"], averageColor=row["averageColor"])
 
 
-def _validate_spec(spec, database):
+def _validate_spec(spec):
     if not isinstance(spec, dict) or spec.get("kind") not in (*KINDS, "photo"):
         raise HTTPException(422, "Choisis un tissu du nuancier.")
     if "color" in spec and (not isinstance(spec["color"], str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", spec["color"])):
@@ -57,11 +87,6 @@ def _validate_spec(spec, database):
         identity = spec.get("sampleId")
         if not isinstance(identity, str) or not IDENTIFIER.fullmatch(identity):
             raise HTTPException(422, "La référence de l’échantillon est invalide.")
-        with database() as db:
-            row = db.execute(f"SELECT {METADATA} FROM fabric_samples WHERE id=?", (identity,)).fetchone()
-        if not row:
-            raise HTTPException(422, "Cet échantillon est absent du nuancier. Importe sa photo ou sa sauvegarde complète.")
-        spec.update(name=row["name"], averageColor=row["averageColor"])
 
 
 def decode_sample(data):

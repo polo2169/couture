@@ -10,9 +10,11 @@ import {
   cm,
   ellipse,
   mesh,
+  piecePalette,
   point,
   sample,
   smooth,
+  splitAlongSeam,
   surfaceMesh,
   tube,
 } from "./garment-scene-geometry.js";
@@ -198,6 +200,14 @@ export function shirtSurface(parent, d, pal, draft) {
     ][quadrant];
   };
   const panels = [];
+  const layer = pal.liningView && tailored ? "lining" : "fabric";
+  function bodyPiece(geometry, id, material, detail = "fabric") {
+    const cloth = piecePalette(pal, id, d.garment === "shirt" ? (id === "front" ? "front" : "back") : undefined, material);
+    const panel = mesh(parent, geometry, material === "lining" ? cloth.lining : cloth[detail]);
+    panel.userData.patternPiece = id;
+    panel.userData.patternMaterial = material;
+    panels.push(panel);
+  }
   const sections = [];
   for (let quad = 0; quad < 4; quad++) {
     if (cut?.ventCenters.length === 2 && (quad === 1 || quad === 2))
@@ -220,6 +230,8 @@ export function shirtSurface(parent, d, pal, draft) {
         b = seams[i + 1];
       if (b - a < 0.01) continue;
       const sewnYoke = rear && yoke > 0 && b <= yoke;
+      const sideBody = cut && !cut.vest && rear;
+      const frontFacing = cut && !rear && pal.liningView;
       const columns = 38,
         rows = Math.max(3, Math.ceil((b - a) / 1.18));
       const vertex = (u, v) => {
@@ -235,10 +247,18 @@ export function shirtSurface(parent, d, pal, draft) {
       const normals = g.getAttribute("normal");
       const physical = g.getAttribute("uv").clone();
       const positions = g.getAttribute("position");
+      const seamDistance = sideBody || frontFacing ? new Float32Array(positions.count) : null;
       for (let row = 0; row <= rows; row++)
         for (let col = 0; col <= columns; col++) {
           const [angle, y] = vertex(col / columns, row / rows);
           const index = row * (columns + 1) + col;
+          if (sideBody)
+            seamDistance[index] = Math.abs(angle - Math.PI) - cut.sideSeam(y);
+          if (frontFacing) {
+            const outer = rootAngle(lerp(b, a, row / rows));
+            const start = cut.frontLimit(y, outer, atDepth);
+            seamDistance[index] = Math.min(angle, TAU - angle) - lerp(start, outer, cut.facingFraction(y));
+          }
           // Anchor the print at the common centre front/back. Both halves have
           // the same grain despite their opposite armhole parametrisations.
           const delta = Math.atan2(Math.sin(angle - (rear ? Math.PI : 0)),
@@ -262,8 +282,18 @@ export function shirtSurface(parent, d, pal, draft) {
           }
         }
       g.setAttribute("uv1", physical);
-      const cloth = d.garment === "shirt" ? pal.zones?.[rear ? "back" : "front"] ?? pal : pal;
-      panels.push(mesh(parent, g, sewnYoke ? cloth.belt : cloth.fabric));
+      if (seamDistance) {
+        const ids = sideBody ? ["back", "side"] : ["frontFacing", "frontLining"];
+        const materials = sideBody ? [layer, layer] : ["fabric", "lining"];
+        const halves = splitAlongSeam(g, index => seamDistance[index]);
+        g.dispose();
+        halves.forEach((part, i) => {
+          if (part.index.count) bodyPiece(part, ids[i], materials[i]);
+          else part.dispose();
+        });
+      } else {
+        bodyPiece(g, sewnYoke ? "back-yoke" : rear ? "back" : "front", layer, sewnYoke ? "belt" : "fabric");
+      }
     }
   }
   for (const h of cut ? [0.08] : [0.08, cm(s.hem, styled ? 1.3 : 2)]) {
@@ -412,13 +442,25 @@ export function shirtSurface(parent, d, pal, draft) {
       const capEase = 1 - Math.abs(1 - blend) ** 1.85;
       return root.lerp(end, capEase).setY(y);
     };
-    const sleevePal = pal.zones?.sleeves ?? pal;
+    const sleevePal = piecePalette(pal, cut ? "topsleeve" : "sleeve", "sleeves", layer);
     const bodyEnd = cuffHeight ? cuffStart : 1;
-    mesh(
-      parent,
-      surfaceMesh((u, v) => arm(side * u * TAU, (1 - v) * bodyEnd), 52, 38),
-      sleevePal.fabric,
-    );
+    if (cut) {
+      for (const id of ["topsleeve", "undersleeve"]) {
+        const cloth = piecePalette(pal, id, "sleeves", layer);
+        const g = surfaceMesh((u, v) => {
+          const t = (1 - v) * bodyEnd;
+          const backSeam = 2.28 + .21 * Math.sin(t * Math.PI);
+          const across = side === 1 ? u : 1 - u;
+          return arm(id === "topsleeve" ? lerp(-halfPi, backSeam, across) :
+            lerp(backSeam, TAU - halfPi, across), t);
+        }, id === "topsleeve" ? 32 : 22, 38);
+        const sleeveMesh = mesh(parent, g, layer === "lining" ? cloth.lining : cloth.fabric);
+        sleeveMesh.userData.patternPiece = id;
+        sleeveMesh.userData.patternMaterial = layer;
+      }
+    } else {
+      mesh(parent, surfaceMesh((u, v) => arm(side * u * TAU, (1 - v) * bodyEnd), 52, 38), sleevePal.fabric);
+    }
     ring(parent, (b) => capRoot(b), sleevePal.seam, 0.083);
     const under = -halfPi;
     tube(
@@ -428,6 +470,7 @@ export function shirtSurface(parent, d, pal, draft) {
       sleevePal.seam,
     );
     if (cuffHeight) {
+      const cuffPal = piecePalette(pal, "cuff", "sleeves");
       mesh(
         parent,
         surfaceMesh(
@@ -435,17 +478,21 @@ export function shirtSurface(parent, d, pal, draft) {
           48,
           4,
         ),
-        sleevePal.belt,
+        cuffPal.belt,
       );
       for (const t of [cuffStart + 0.001, 1 - 0.001])
-        ring(parent, (b) => arm(b, t, 0.16), sleevePal.seam, 0.067);
+        ring(parent, (b) => arm(b, t, 0.16), cuffPal.seam, 0.067);
       for (const t of [
         cuffStart + 0.35 / sleeveLength,
         1 - 0.35 / sleeveLength,
       ])
-        ring(parent, (b) => arm(b, t, 0.15), sleevePal.thread, 0.049);
+        ring(parent, (b) => arm(b, t, 0.15), cuffPal.thread, 0.049);
       // The sleeve opening sits towards the back, at the wrist edge.
       const vent = 2.58;
+      const binding = piecePalette(pal, "cuff-binding", "sleeves");
+      mesh(parent, surfaceMesh((u, v) =>
+        arm(vent + (u - .5) * .65 / hemRadius,
+          cuffStart - v * Math.min(.17, 6.8 / sleeveLength), .14), 4, 12), binding.fabric);
       tube(
         parent,
         sample(20, (u) =>
@@ -472,7 +519,7 @@ export function shirtSurface(parent, d, pal, draft) {
         sleevePal.thread,
       );
     }
-    if (cut) jacketSleeve(parent, sleevePal, arm, sleeveLength, style);
+    if (cut && !pal.liningView) jacketSleeve(parent, sleevePal, arm, sleeveLength, style);
   }
   const fabric = {
     at,
@@ -489,7 +536,7 @@ export function shirtSurface(parent, d, pal, draft) {
     finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket);
     return { ...fabric, tailored: true };
   }
-  const collarPal = pal.zones?.collar ?? pal;
+  const standPal = piecePalette(pal, "stand", "collar");
   const collarType = style.collar ?? (blouse ? "band" : "point");
   const gap = 0.06;
   const stand = (a, h) => {
@@ -504,13 +551,13 @@ export function shirtSurface(parent, d, pal, draft) {
   mesh(
     parent,
     surfaceMesh((u, v) => stand(lerp(gap, TAU - gap, u), v), 86, 4),
-    collarPal.belt,
+    standPal.belt,
   );
   tube(
     parent,
     sample(86, (u) => stand(lerp(gap, TAU - gap, u), 0.96)),
     0.068,
-    collarPal.thread,
+    standPal.thread,
     90,
   );
   for (const a of [gap, TAU - gap])
@@ -518,10 +565,11 @@ export function shirtSurface(parent, d, pal, draft) {
       parent,
       sample(4, (u) => stand(a, u)),
       0.069,
-      collarPal.seam,
+      standPal.seam,
       5,
     );
   if (collarType === "point") {
+    const collarPal = piecePalette(pal, "collar", "collar");
     const leafH = style.collarHeight ?? standHeight * 1.7;
     // Two front tips spread from the stand toward the chest. Each point is a
     // true edge of the leaf, so its corner remains visible on the side view.

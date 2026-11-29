@@ -2,6 +2,7 @@ export const FABRICS = {
   canvas: "Toile de coton",
   denim: "Denim",
   twill: "Sergé de coton",
+  satin: "Satin de doublure",
   wool: "Drap de laine",
   gingham: "Vichy",
   stripe: "Popeline rayée",
@@ -88,8 +89,12 @@ export async function uploadSample(data) {
   }
   return res.json();
 }
+const assignments = ["fabricZones", "materialFabrics", "pieceFabrics"];
+export function fabricSpecs(settings) {
+  return [settings.fabric, ...assignments.flatMap(key => Object.values(settings[key] || {}))].filter(Boolean);
+}
 function photoSpecs(settings) {
-  const specs = [settings.fabric, ...Object.values(settings.fabricZones || {})];
+  const specs = fabricSpecs(settings);
   return [...new Map(specs.filter((spec) => spec?.kind === "photo").map((spec) => [spec.sampleId, spec])).values()];
 }
 async function packSample(spec) {
@@ -110,7 +115,8 @@ export async function packSamples(project) {
   const specs = photoSpecs(project.settings);
   if (!specs.length) return {};
   // Keep the original envelope for projects using only a primary photograph.
-  if (!project.settings.fabricZones && specs.length === 1)
+  if (specs.length === 1 && project.settings.fabric?.kind === "photo" &&
+      !assignments.some(key => project.settings[key]))
     return { fabricSample: await packSample(specs[0]) };
   const samples = await Promise.all(specs.map(async (spec) => [spec.sampleId, await packSample(spec)]));
   return { fabricSamples: Object.fromEntries(samples) };
@@ -136,7 +142,9 @@ export async function unpackSamples(project, backup) {
   }
   const next = { ...settings };
   if (settings.fabric) next.fabric = remap(settings.fabric);
-  if (settings.fabricZones)
-    next.fabricZones = Object.fromEntries(Object.entries(settings.fabricZones).map(([id, spec]) => [id, remap(spec)]));
+  for (const key of assignments) {
+    if (settings[key])
+      next[key] = Object.fromEntries(Object.entries(settings[key]).map(([id, spec]) => [id, remap(spec)]));
+  }
   return { ...project, settings: next };
 }

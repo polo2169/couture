@@ -1,5 +1,5 @@
 import { MathUtils, TorusGeometry } from "three";
-import { TAU, clamp, cm, ellipse, mesh, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
+import { TAU, clamp, cm, ellipse, mesh, piecePalette, splitAlongSeam, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { angleAtWidth, bodiceLevel, heightOnEdge, sewShoulderStraps } from "./dress-neckline.js";
 
@@ -31,6 +31,7 @@ export function makeDress(parent, d, pal, draft, form) {
   const bustier = d.patternId === "strapless-dress";
   const openTop = strappy || bustier;
   const waistSeam = gathered || bustier;
+  const showLining = openTop && pal.liningView;
   const top = d.top * .9;
   const length = draft?.length ?? d.length;
   const waistY = draft?.waistY ?? top;
@@ -198,9 +199,26 @@ export function makeDress(parent, d, pal, draft, form) {
       if (n.lengthSq() > 0) normals.setXYZ(i,n.x,n.y,n.z);
     });
     const zone = waistSeam ? (skirt ? "skirt" : "bodice") : (rear ? "back" : "front");
-    const panel = mesh(parent, geometry, (pal.zones?.[zone] ?? pal).fabric);
-    panel.userData.patternPiece = (skirt ? "skirt-" : "") + (rear ? "back" : "front");
-    panels.push(panel);
+    const face = rear ? "back" : "front";
+    const layer = showLining ? "lining" : "fabric";
+    const id = (skirt ? "skirt-" : strappy && showLining ? "lining-" : "") + face;
+    function addPanel(geo, pid) {
+      const fabric = piecePalette(pal, pid, zone, layer);
+      const panel = mesh(parent, geo, fabric[layer]);
+      panel.userData.patternPiece = pid;
+      panel.userData.patternMaterial = layer;
+      panels.push(panel);
+    }
+    if (bustier && upperPanel) {
+      const halves = splitAlongSeam(geometry, i => {
+        const y = -uv.getY(i);
+        const x = bodiceLevel(levels, y, "princessX") + (rear ? -.5 : .5) * frontExtraAt(y);
+        return Math.abs(uv.getX(i)) - x;
+      });
+      geometry.dispose();
+      addPanel(halves[0], face);
+      addPanel(halves[1], "side-" + face);
+    } else addPanel(geometry, id);
   }
   for (let q = 0; q < 4; q++) {
     if (openTop) section(q, Math.min(frontNeck, backNeck, sideDepth), waistY, true, false);
@@ -208,8 +226,10 @@ export function makeDress(parent, d, pal, draft, form) {
       section(q, 0, arm, true, false);
       section(q, arm, waistY, false, false);
     }
-    section(q, waistY, length, false, waistSeam);
+    if (!showLining) section(q, waistY, length, false, waistSeam);
   }
+  const fabric = { at: (a,t,lift) => atDepth(a,t*length,lift), atDepth, top,
+    chestLevel: arm / length, hipLevel: hipY / length, panels };
   function stitch(path, material, radius, steps) {
     tube(parent, sample(steps, path), radius, material, steps + 1);
   }
@@ -225,11 +245,11 @@ export function makeDress(parent, d, pal, draft, form) {
   }
   for (const side of [-quarter, quarter]) {
     if (!openTop) stitch(t => atDepth(side, t * shoulderEnd * arm, .085), pal.thread, .07, 8);
-    stitch(t => atDepth(side, lerp(openTop ? sideDepth : arm, length, t), .075), pal.seam, .065, 88);
+    stitch(t => atDepth(side, lerp(openTop ? sideDepth : arm, showLining ? waistY : length, t), .075), pal.seam, .065, 88);
   }
-  if (strappy) {
+  if (strappy && !showLining) {
     sewShoulderStraps(parent, form, top, atDepth, frontEdge, backEdge, strapX, strapWidth,
-      style.strapLength ?? referenceLength, pal.zones?.straps ?? pal);
+      style.strapLength ?? referenceLength, piecePalette(pal, "strap", "straps"));
   }
   if (bustier) {
     const bodice = pal.zones?.bodice ?? pal;
@@ -244,6 +264,10 @@ export function makeDress(parent, d, pal, draft, form) {
   }
   if (waistSeam)
     stitch(t => atDepth(t * TAU, waistY, .075), pal.seam, .115, 110);
+  if (showLining) {
+    if (!waistSeam) stitch(t => atDepth(t * TAU, waistY, .07), pal.seam, .075, 100);
+    return fabric;
+  }
   for (const h of [0, cm(d.s.hem, 2.5)])
     stitch(t => atDepth(t * TAU, length - h, .07), h ? pal.thread : pal.seam, h ? .057 : .09, 124);
 
@@ -266,7 +290,7 @@ export function makeDress(parent, d, pal, draft, form) {
         for (let i = 0; i < 3; i++)
           angle -= (arcFraction(angle) - want) * quarter / (1 + .18 * Math.cos(2 * angle));
         return atDepth(side * angle, y, lift);
-      }, pal);
+      }, piecePalette(pal, "pocket", "pockets"));
   }
-  return { at: (a,t,lift) => atDepth(a, t * length, lift), atDepth, top, chestLevel: arm / length, hipLevel: hipY / length, panels };
+  return fabric;
 }

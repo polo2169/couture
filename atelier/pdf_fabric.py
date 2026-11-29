@@ -42,29 +42,31 @@ def _printed_tile(kind, colour):
 
 
 def piece_textiles(c, project, pieces, jpeg):
-    from .fabric_zones import fabric_for_piece
+    from .fabric_zones import fabric_for_piece, piece_cuts
 
     settings = project.get("settings", {})
     if settings.get("printFabric", False) is not True:
         return {}
-    prepared = {}
-    textiles = {}
+    prepared, textiles = {}, {}
     for piece in pieces:
-        cuts = piece.get("materialCuts")
-        if piece.get("material", "fabric") != "fabric" or (
-                cuts is not None and not any(cut["material"] == "fabric" for cut in cuts)):
-            continue
-        spec, colour = fabric_for_piece(project, piece["id"])
-        if not spec or spec.get("kind") not in ("photo", "stripe", "gingham"):
-            continue
-        rgb = _rgb(colour)
-        sample_id = spec.get("sampleId") if spec["kind"] == "photo" else None
-        key = (spec["kind"], rgb, sample_id, spec.get("widthCm", 8), spec.get("angle", 0))
-        if key not in prepared:
-            form = FORM if not prepared else f"{FORM}{len(prepared) + 1}"
-            photo = jpeg.get(sample_id) if isinstance(jpeg, dict) else jpeg
-            prepared[key] = _prepare(c, spec, rgb, photo, form)
-        textiles[piece["id"]] = prepared[key]
+        for cut in piece_cuts(piece):
+            role = cut["material"]
+            spec, colour = fabric_for_piece(project, piece["id"], role)
+            target = piece["id"], role
+            rgb = _rgb(colour)
+            if not spec and not (settings.get("pieceFabrics") or settings.get("materialFabrics")
+                                 or (role == "fabric" and settings.get("color"))):
+                continue
+            if spec.get("kind") not in ("photo", "stripe", "gingham"):
+                textiles[target] = {"solid": _blend(PAPER, rgb, .29)}
+                continue
+            sample_id = spec.get("sampleId") if spec["kind"] == "photo" else None
+            key = (spec["kind"], rgb, sample_id, spec.get("widthCm", 8), spec.get("angle", 0))
+            if key not in prepared:
+                form = FORM if not prepared else f"{FORM}{len(prepared) + 1}"
+                photo = jpeg.get(sample_id) if isinstance(jpeg, dict) else jpeg
+                prepared[key] = _prepare(c, spec, rgb, photo, form)
+            textiles[target] = prepared[key]
     return textiles
 
 
@@ -115,6 +117,11 @@ def paint_fabric(c, textile, piece, coord, x0, y0, viewport_width, viewport_heig
         shape.lineTo(*coord(v))
     shape.close()
     c.saveState()
+    if "solid" in textile:
+        c.setFillColorRGB(*(v / 255 for v in textile["solid"]))
+        c.drawPath(shape, stroke=0, fill=1)
+        c.restoreState()
+        return
     c.clipPath(shape, stroke=0, fill=0)
     # Positive angles in the SVG preview turn clockwise (y points down).
     # Use exactly the same fabric origin on every paper tile of the piece.

@@ -25,6 +25,7 @@ import "@fontsource/instrument-serif/latin-400.css";
 import { api, fmt, useWorkspace } from "./project";
 import { PocketDialog } from "./pocket-editor";
 import { GarmentPanel, IconButton, MannequinPanel } from "./panels";
+import { FabricPanel } from "./fabric-panel";
 import { Workbench } from "./workbench";
 import { PatternGallery } from "./pattern-gallery";
 import { Library } from "./library";
@@ -147,6 +148,13 @@ function App() {
     [draft, setDraft] = useState(null),
     [calcError, setCalcError] = useState(""),
     [notice, setNotice] = useState("");
+  const [fabricTarget, setFabricTarget] = useState("");
+  useEffect(() => setFabricTarget(""), [ws.activeId]);
+  function openFabricEditor() {
+    if (compact) setDrawer("fabric");
+    else document.getElementById("fabric-target")?.focus();
+  }
+  const fabrics = p && <FabricPanel p={p} draft={draft} edit={ws.edit} target={fabricTarget} setTarget={setFabricTarget} />;
   const [trace, setTrace] = useState(null),
     [cutInitial, setCutInitial] = useState(null);
   const [picking, setPicking] = useState(null);
@@ -255,7 +263,6 @@ function App() {
   const left = p && (
       <MannequinPanel
         p={p}
-        draft={draft}
         edit={ws.edit}
         allMeasurements={() => { setDrawer(""); setModal("measurements"); }}
         profiles={() => {
@@ -443,16 +450,23 @@ function App() {
               <SlidersHorizontal size={15} />
               {GARMENTS[garmentOf(p)].panel}
             </button>
+            <button className="outline" onClick={() => setDrawer("fabric")}>
+              <Layers size={15} /> Tissus du patron
+            </button>
           </div>
           <div className="workspace">
-            <div className="left-column">{!compact && left}</div>
+            <div className="left-column">{!compact && <>{left}{fabrics}</>}</div>
             <div className="center-column">
               <Workbench
+                key={ws.activeId}
                 p={p}
                 edit={ws.edit}
                 draft={draft}
                 view={view}
                 setView={setView}
+                fabricTarget={fabricTarget}
+                setFabricTarget={setFabricTarget}
+                openFabricEditor={openFabricEditor}
                 calcError={calcError}
                 onSelect={selectZone}
                 trace={trace}
@@ -480,11 +494,11 @@ function App() {
       {drawer && p && (
         <Dialog
           close={() => setDrawer("")}
-          title={drawer === "left" ? "Mannequin" : GARMENTS[garmentOf(p)].panel}
+          title={drawer === "fabric" ? "Tissus du patron" : drawer === "left" ? "Mannequin" : GARMENTS[garmentOf(p)].panel}
         >
-          <div className="drawer-panel">{drawer === "left" ? left : right}</div>
+          <div className="drawer-panel">{drawer === "fabric" ? fabrics : drawer === "left" ? left : right}</div>
           <button className="primary full" onClick={() => setDrawer("")}>
-            Revenir au modèle
+            {view === "3d" ? "Revenir au modèle" : "Revenir au patron"}
           </button>
         </Dialog>
       )}

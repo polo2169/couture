@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { defaultLength } from "./catalog.js";
 import { motif, selectedFabric } from "./fabrics.js";
-import { drapeGeometryKey, fabricProject } from "./fabric-zones.js";
+import { drapeGeometryKey, fabricProject, pieceFabricProject } from "./fabric-zones.js";
 import { metricFabricUV, motifTexture, canvasMotif, paintTextileFace } from "./scene-textile.js";
 
 import {
@@ -16,6 +16,8 @@ import {
   cm,
   ellipse,
   formNeck,
+  piecePalette,
+  splitAlongSeam,
   mesh,
   surfaceMesh,
   tube,
@@ -27,6 +29,7 @@ import {
   makeFasteners,
   pickedButtonPoint,
   waistbandOpenings,
+  waistbandPanels,
 } from "./garment-scene.js";
 
 function dimensions(project = {}) {
@@ -136,7 +139,7 @@ function weave(kind = "canvas") {
                 : 1
               : 0;
       const v = clamp(
-        244 + warp + weft + twill + 6 * (seed / 4294967296 - 0.5),
+        244 + (kind === "satin" ? .22 * warp + .32 * weft : warp + weft + twill) + 6 * (seed / 4294967296 - 0.5),
         152,
         255,
       );
@@ -312,8 +315,8 @@ function modelBody(d) {
   return { coords, bottom: rows[0][0], neck };
 }
 
-function makeTailorsForm(parent, d, pal) {
-  const { coords: bodyCoords, neck } = modelBody(d),
+function makeTailorsForm(parent, d, pal, bodiceOnly = false) {
+  const { coords: bodyCoords, bottom: hipEnd, neck } = modelBody(d),
     { top, floor } = d;
   // The skirt encloses the lower form. Omit this hidden part of the display mesh
   // so a compressed preview fold never exposes linen through an opaque garment.
@@ -321,7 +324,7 @@ function makeTailorsForm(parent, d, pal) {
   const tailored = d.garment === "jacket" || d.garment === "waistcoat";
   const dress = d.garment === "dress";
   const underarm = d.waistToArmpit ?? top * .45;
-  const bottom = dress ? Math.max(1, underarm - 3) : tailored
+  const bottom = bodiceOnly ? hipEnd : dress ? Math.max(1, underarm - 3) : tailored
     ? top * 0.98
     : shirt
       ? top * 0.89 - d.neck * 0.22
@@ -415,7 +418,7 @@ function makeTailorsForm(parent, d, pal) {
     ],
     pal.darkWood,
   );
-  const stemTop = d.upperBody
+  const stemTop = bodiceOnly ? hipEnd + 1 : d.upperBody
     ? Math.min(-1, top * 0.9 - d.length + 2)
     : d.garment === "trousers"
       ? floor + 7
@@ -712,7 +715,8 @@ function makeSkirt(parent, d, pal, settled, draft) {
     angles.forEach((u, i) => uv.setX(i, u));
   }
   const skirtPanels = [];
-  if (pal.zones?.front || pal.zones?.back) {
+  const hasPanelFabric = Object.keys(pal.pieces ?? {}).some(id => /^fabric\/(front|back)(-upper|-lower)?$/.test(id));
+  if (hasPanelFabric || pal.zones?.front || pal.zones?.back) {
     // In the Blender result each sewn quarter has its own vertices and its
     // first row starts again at the waist. This remains true after pleating,
     // even when the two side seams sit forward of the geometric side.
@@ -741,7 +745,29 @@ function makeSkirt(parent, d, pal, settled, draft) {
     const other = g.clone();
     for (const [index, part] of [g, other].entries()) {
       part.setIndex(border[index]);
-      skirtPanels.push(mesh(parent, part, (pal.zones[index ? "back" : "front"] ?? pal).fabric));
+      const id = index ? "back" : "front";
+      const addPanel = (geo, pid) => {
+        const sheet = mesh(parent, geo, piecePalette(pal, pid, id).fabric);
+        sheet.userData.patternPiece = pid;
+        skirtPanels.push(sheet);
+      };
+      const cut = s.cut;
+      const pieces = draft?.pieces;
+      if (cut?.panel === id && (!pieces || pieces.some(p => p.id === id + "-upper"))) {
+        const uv = part.getAttribute("uv"), flat = part.getAttribute("uv1");
+        const lower = pieces?.find(p => p.id === id + "-lower");
+        const edge = lower?.seam?.[1];
+        const [above, below] = splitAlongSeam(part, i => {
+          if (settled?.materialUVs?.length && edge)
+            return -flat.getY(i) - cut.centerY - Math.abs(flat.getX(i)) * (cut.sideY - cut.centerY) / edge[0];
+          const a = uv.getX(i) * TAU + (!rear && s.slit ? Math.PI : 0);
+          const y = length * (rear ? uv.getY(i) : 1 - uv.getY(i));
+          return y - THREE.MathUtils.lerp(cut.centerY, cut.sideY, Math.abs(Math.sin(a)));
+        });
+        part.dispose();
+        addPanel(above, id + "-upper");
+        addPanel(below, id + "-lower");
+      } else addPanel(part, id);
     }
   } else skirtPanels.push(mesh(parent, g, pal.fabric));
   for (const panel of skirtPanels) panel.userData.zone = "skirt";
@@ -836,14 +862,9 @@ function makeSkirt(parent, d, pal, settled, draft) {
     lift(a, 0, 0.12 + 0.1 * Math.sin(v * Math.PI)).add(
       point(0, v * beltHeight, 0),
     );
-  const waistband = pal.zones?.waistband ?? pal;
+  const waistband = piecePalette(pal, "waistband", "waistband");
   if (s.waistband !== false) {
-    const belt = mesh(
-      parent,
-      surfaceMesh((u, v) => beltAt(u * TAU, v), 82, 4),
-      waistband.belt,
-    );
-    belt.userData.zone = "waist";
+    waistbandPanels(parent, draft, pal, beltAt, 4);
     for (const a of openings)
       tube(
         parent,
@@ -861,27 +882,15 @@ function makeSkirt(parent, d, pal, settled, draft) {
         94,
       );
     // Close the fabric lip so the waistband reads correctly from above.
-    mesh(
-      parent,
-      surfaceMesh(
-        (u, v) => {
-          const a = u * TAU;
-          return beltAt(a, 1).add(
-            point(-0.48 * v * Math.sin(a), -0.08 * v, -0.48 * v * Math.cos(a)),
-          );
-        },
-        82,
-        1,
-      ),
-      waistband.belt,
-    );
+    waistbandPanels(parent, draft, pal, (a, v) => beltAt(a, 1).add(
+      point(-.48 * v * Math.sin(a), -.08 * v, -.48 * v * Math.cos(a))), 1);
   }
   if (s.pocket && front && draft?.patchPocket?.outline?.length) {
     for (const sign of [-1, 1])
       sewnPatch(parent, draft.patchPocket.outline,
-        (x, y, offset) => panelPoint(front, x, y, sign, offset), pal);
+        (x, y, offset) => panelPoint(front, x, y, sign, offset), piecePalette(pal, "pocket", "pockets"));
   } else if (s.pocket) {
-    const patch = pal.zones?.pockets ?? pal;
+    const patch = piecePalette(pal, "pocket", "pockets");
     const marked = front?.marks.find(
       (m) => m.type === "pocket-position",
     )?.points;
@@ -987,7 +996,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
           4,
           6,
         ),
-        waistband.fabric,
+        piecePalette(pal, "loops", "waistband").fabric,
       );
     }
   }
@@ -1268,6 +1277,7 @@ export function createScene(
     fabric,
     pattern = null,
     settledMesh = null,
+    liningView = false,
     signature = "",
     geometryKey = "",
     formKey = "",
@@ -1311,6 +1321,12 @@ export function createScene(
   }
   controls.addEventListener("change", paint);
 
+  function bodiceOnly() {
+    return liningView && ["strapless-dress", "strappy-dress"].includes(d?.patternId);
+  }
+  function framingCenter() {
+    return bodiceOnly() ? d.top * .43 : (d.top + d.floor + 3) * .5;
+  }
   function resize() {
     w = container.clientWidth;
     h = container.clientHeight;
@@ -1327,7 +1343,7 @@ export function createScene(
       ? d.shoulder + (["waistcoat", "dress"].includes(d.garment) ? 12 : 0.85 * d.armLength + 12)
       : 0;
     const unit = Math.max(
-      frustum,
+      bodiceOnly() ? d.top * 1.5 : frustum,
       Math.max(shirtWidth, maxCirc * 0.45 + 8) / ar,
     );
     camera.left = (-unit * ar) / 2;
@@ -1340,7 +1356,7 @@ export function createScene(
   function chooseView(v = "iso") {
     currentView = v in fixedAngles ? v : "iso";
     const a = fixedAngles[currentView],
-      y = (d.top + d.floor + 3) * 0.5;
+      y = framingCenter();
     controls.target.set(0, y, 0);
     camera.position.set(
       Math.sin(a) * 280,
@@ -1363,7 +1379,7 @@ export function createScene(
   }
   function rebuildGuide() {
     release(guide);
-    if (!fabric) return;
+    if (!fabric || liningView) return;
     if (mode === "cut" && cutDepths.length) {
       const axis = cutPanel === "back" ? Math.PI : 0;
       cutDepths.forEach((depth, index) => {
@@ -1417,7 +1433,13 @@ export function createScene(
   }
   function rebuildGarment(settled = settledMesh) {
     release(garment);
-    const swatches = { ...pal, zones: Object.fromEntries(zonePalettes) };
+    const zones = {}, pieces = {}, layers = {};
+    for (const [key, palette] of zonePalettes) {
+      if (key.endsWith("/")) layers[key.slice(0, -1)] = palette;
+      else if (key.includes("/")) pieces[key] = palette;
+      else zones[key] = palette;
+    }
+    const swatches = { ...pal, zones, pieces, layers, liningView };
     if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, modelBody(d));
     else if (d.upperBody) fabric = makeShirt(garment, d, swatches, pattern);
     else if (d.garment === "trousers")
@@ -1433,15 +1455,27 @@ export function createScene(
   }
   function updateFabrics(project) {
     const zones = project.settings?.fabricZones ?? {};
+    const assignments = new Map([[null, project]]);
+    for (const key of Object.keys(zones))
+      assignments.set(key, fabricProject(project, key));
+    const layers = new Set(Object.keys(project.settings?.materialFabrics ?? {}));
+    if (["waistcoat", "jacket"].includes(d.garment) || ["strappy-dress", "strapless-dress"].includes(d.patternId))
+      layers.add("lining");
+    if (d.garment === "jacket") layers.add("specialty");
+    for (const material of layers)
+      assignments.set(material + "/", pieceFabricProject(project, "", material));
+    for (const key of Object.keys(project.settings?.pieceFabrics ?? {})) {
+      const [material, id] = key.split("/");
+      assignments.set(key, pieceFabricProject(project, id, material));
+    }
     const used = new Set();
     const materials = ["fabric", "belt", "pocket", "lapel", "thread", "seam", "lining"];
     for (const [zone, local] of zonePalettes) {
-      if (Object.hasOwn(zones, zone)) continue;
+      if (assignments.has(zone)) continue;
       materials.forEach(key => local[key].dispose());
       zonePalettes.delete(zone);
     }
-    for (const zone of [null, ...Object.keys(zones)]) {
-      const piece = zone ? fabricProject(project, zone) : project;
+    for (const [zone, piece] of assignments) {
       const choice = selectedFabric(piece);
       const colour = garmentColor(piece.settings ?? {});
       const kind = choice.kind;
@@ -1468,18 +1502,20 @@ export function createScene(
         map = fabrics.get(kind);
       }
       const c = new THREE.Color(kind === "photo" ? choice.averageColor || colour : colour);
-      if (!printed && kind !== "canvas") {
+      if (!printed && kind !== "canvas" && kind !== "satin") {
         const brightness = Math.max(c.r, c.g, c.b);
         c.multiplyScalar(1 + (kind === "denim" ? .7 : .46) * (1 - brightness));
       }
-      for (const name of ["fabric", "belt", "pocket", "lapel"]) {
+      for (const name of ["fabric", "belt", "pocket", "lapel", ...(zone?.startsWith("lining/") ? ["lining"] : [])]) {
+        local[name].roughness = kind === "satin" ? .32 : .84;
         if (local[name].map === map) continue;
         local[name].map = map;
         local[name].needsUpdate = true;
       }
       local.seam.color.copy(c).multiplyScalar(.61);
       local.thread.color.copy(c).lerp(new THREE.Color("#e6b090"), .25);
-      local.lining.color.set(printed ? colour : c).multiplyScalar(.58);
+      if (zone?.startsWith("lining/")) local.lining.color.set(printed ? 0xffffff : c);
+      else local.lining.color.set(printed ? colour : c).multiplyScalar(.58);
       local.fabric.color.set(printed ? 0xffffff : c);
       local.belt.color.copy(local.fabric.color).multiplyScalar(.91);
       local.pocket.color.copy(local.fabric.color).multiplyScalar(printed ? .98 : kind === "canvas" ? 1.035 : 1.105);
@@ -1528,6 +1564,7 @@ export function createScene(
     const nextForm = JSON.stringify([
       d.profile,
       d.garment,
+      bodiceOnly(),
       d.chest,
       d.neck,
       d.shoulder,
@@ -1545,7 +1582,7 @@ export function createScene(
     ]);
     if (formKey !== nextForm) {
       release(form);
-      makeTailorsForm(form, d, pal);
+      makeTailorsForm(form, d, pal, bodiceOnly());
       formKey = nextForm;
     }
     rebuildGarment();
@@ -1554,7 +1591,7 @@ export function createScene(
     frustum = (d.top + 5 - d.floor) * 1.115;
     if (!previousHeight) chooseView("iso");
     else {
-      const newY = (d.top + d.floor + 3) * 0.5,
+      const newY = framingCenter(),
         dy = newY - controls.target.y;
       controls.target.y = newY;
       camera.position.y += dy;
@@ -1603,7 +1640,7 @@ export function createScene(
         d.top * 0.88 - Math.max(d.armLength, d.length) - 12,
       );
       release(form);
-      makeTailorsForm(form, d, pal);
+      makeTailorsForm(form, d, pal, bodiceOnly());
       formKey = "";
       if (d.floor !== previousFloor) {
         ground.position.y = d.floor + 0.025;
@@ -1842,6 +1879,22 @@ export function createScene(
     setPattern,
     setMode,
     setView: chooseView,
+    setLiningView(visible) {
+      if (liningView === !!visible) return;
+      const wasBodice = bodiceOnly();
+      liningView = !!visible;
+      if (wasBodice !== bodiceOnly()) {
+        release(form);
+        makeTailorsForm(form, d, pal, bodiceOnly());
+        formKey = "";
+        const dy = framingCenter() - controls.target.y;
+        controls.target.y += dy;
+        camera.position.y += dy;
+        controls.update();
+        resize();
+      }
+      rebuildGarment();
+    },
     zoom,
     reset,
     getAnchors,

@@ -9,6 +9,8 @@ import {
   cm,
   ellipse,
   mesh,
+  piecePalette,
+  splitAlongSeam,
   point,
   sample,
   smooth,
@@ -34,8 +36,25 @@ const faceAngles = {
 };
 
 // Signed flat-pattern offsets go towards the wearer's right, opposite to X.
-function legCloth(pal, patternSign) {
-  return pal.zones?.[patternSign > 0 ? "right-leg" : "left-leg"] ?? pal;
+function legPiece(pal, id, patternSign, pocket = false) {
+  const leg = patternSign > 0 ? "right-leg" : "left-leg";
+  return piecePalette(pal, id + ":" + leg, pocket && pal.zones?.pockets ? "pockets" : leg);
+}
+
+export function waistbandPanels(parent, draft, pal, sampleBand, rows) {
+  const pieces = draft?.pieces?.filter(p => p.id.startsWith("waistband-")) ?? [];
+  const bands = pieces.length > 1 ? pieces.map((p,i) => {
+    const start = faceAngles[p.id.slice(10)];
+    const next = faceAngles[pieces[(i + 1) % pieces.length].id.slice(10)];
+    const length = THREE.MathUtils.euclideanModulo(start - next, TAU);
+    return {id:p.id, start:start - length, length};
+  }) : [{id:"waistband", start:0, length:TAU}];
+  for (const {id,start,length} of bands) {
+    const cloth = piecePalette(pal, id, "waistband");
+    const g = surfaceMesh((u,v) => sampleBand(start + length*u, v), Math.max(4, Math.ceil(80 * length / TAU)), rows);
+    const part = mesh(parent, g, cloth.belt);
+    Object.assign(part.userData, {zone:"waist", patternPiece:id});
+  }
 }
 
 export function waistbandOpenings(d, draft) {
@@ -315,21 +334,38 @@ export function makeTrousers(parent, d, pal, draft) {
   };
   body.panelPoint = trouserPanelProjection(draft?.panels, body, length, hipDepth);
   for (const side of [-1, 1]) {
-    const cloth = legCloth(pal, -side);
+    const legZone = side > 0 ? "left-leg" : "right-leg";
+    const cloth = legPiece(pal, "front", -side);
     for (const face of ["front", "back"]) {
+      const panelCloth = legPiece(pal, face, -side);
+      const yokeCloth = legPiece(pal, "back-yoke", -side);
+      const yokeLine = face === "back" && panelCloth !== yokeCloth && body.panelPoint && style.backYokeSeam;
       const grain = [];
       const geometry = surfaceMesh((u, v) => {
         const sector = side === 1 ? u : 1 - u;
         const back = face === "back";
         const p = shell(side, (sector + Number(back)) / 2, 1 - v);
-        if (body.panelPoint && cloth.fabric.map?.channel === 1) {
+        if (body.panelPoint && (panelCloth.fabric.map?.channel === 1 || yokeLine)) {
           const flatX = body.panelPoint.flatX(face, -p.y, back ? 1-sector : sector);
           grain.push((back ? -side : side) * flatX, p.y);
         }
         return p;
       }, 32, 54);
       if (grain.length) geometry.setAttribute("uv1", new THREE.Float32BufferAttribute(grain, 2));
-      panels.push(mesh(parent, geometry, cloth.fabric));
+      function addPanel(geo, id, palette) {
+        const piece = mesh(parent, geo, palette.fabric);
+        piece.userData.patternPiece = id + ":" + legZone;
+        panels.push(piece);
+      }
+      if (yokeLine?.length) {
+        const start = yokeLine[0], end = yokeLine.at(-1);
+        const slope = (end[1] - start[1]) / (end[0] - start[0]);
+        const [yoke, back] = splitAlongSeam(geometry, i =>
+          -grain[2*i + 1] - start[1] - slope * (-side * grain[2*i] - start[0]));
+        addPanel(yoke, "back-yoke", yokeCloth);
+        addPanel(back, "back", panelCloth);
+        geometry.dispose();
+      } else addPanel(geometry, face, panelCloth);
     }
     for (const b of [Math.PI / 2, 1.5 * Math.PI]) {
       const start = b > Math.PI ? fork / length : 0;
@@ -390,14 +426,10 @@ export function makeTrousers(parent, d, pal, draft) {
     );
   }
   if (d.beltHeight) {
-    const waistband = pal.zones?.waistband ?? pal;
+    const waistband = piecePalette(pal, "waistband", "waistband");
     const band = (a, v, lift = 0) =>
       at(a, 0, lift + 0.13).add(point(0, d.beltHeight * v, 0));
-    mesh(
-      parent,
-      surfaceMesh((u, v) => band(u * TAU, v), 72, 4),
-      waistband.belt,
-    ).userData.zone = "waist";
+    waistbandPanels(parent, draft, pal, band, 4);
     for (const v of [0.05, 0.95])
       circle(
         parent,
@@ -433,7 +465,7 @@ export function makeTrousers(parent, d, pal, draft) {
             3,
             5,
           ),
-          waistband.fabric,
+          piecePalette(pal, "loops", "waistband").fabric,
         );
       }
   }
@@ -496,11 +528,15 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
     }
   }
   for (const side of [-1, 1]) {
-    const cloth = legCloth(pal, side);
-    const pocket = pal.zones?.pockets ?? cloth;
+    const cloth = legPiece(pal, "front", side);
+    const facing = legPiece(pal, "pocket-facing", side, true);
+    const patchId = style.rearPatchPocket || style.rearWelt || denim ||
+      ["chinos", "dress-trousers"].includes(d.patternId) ? "back-patch" : "pocket";
+    const patch = legPiece(pal, patchId, side, true);
+    const pocket = legPiece(pal, "rear-welt", side, true);
     const opening = style.frontPocketOpening;
     if (opening?.length > 1) {
-      if (front && pal.zones?.pockets) {
+      if (front && facing !== cloth) {
         // The contrast facing is exposed between the shaped entry and the
         // side seam. Keep its print on the same grain as the flat facing.
         const xy = [], endY = opening.at(-1)[1];
@@ -520,7 +556,7 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
           return spot("front",side,x,y,.10);
         },8,18);
         strip.setAttribute("uv1", new THREE.Float32BufferAttribute(xy,2));
-        mesh(parent,strip,pocket.fabric);
+        mesh(parent,strip,facing.fabric).userData.patternPiece = "pocket-facing";
       }
       trace("front", side, opening, 0.17, cloth.seam, denim ? 0.15 : 0.18);
       trace(
@@ -551,11 +587,11 @@ function addTrouserDetails(parent, d, pal, body, style, denim, pocketOutline, fr
       }
     }
     if (style.coinPocket?.length && side === 1)
-      sewnPatch(parent, style.coinPocket, (x,y,lift) => spot("front",side,x,y,lift), pocket, denim, true);
+      sewnPatch(parent, style.coinPocket, (x,y,lift) => spot("front",side,x,y,lift), legPiece(pal, "coin-pocket", side, true), denim, true);
     if (pocketOutline?.length)
-      sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), pocket, denim, true);
+      sewnPatch(parent, pocketOutline, (x, y, lift) => spot("back", side, x, y, lift), patch, denim, true);
     else if (style.rearPatchPocket?.length)
-      sewnPatch(parent, style.rearPatchPocket, (x,y,lift) => spot("back",side,x,y,lift), pocket, denim, true);
+      sewnPatch(parent, style.rearPatchPocket, (x,y,lift) => spot("back",side,x,y,lift), patch, denim, true);
     if (style.backYokeSeam?.length) {
       trace("back", side, style.backYokeSeam, 0.1, cloth.seam, 0.115);
       for (const shift of [-0.18, -0.6]) {
@@ -730,7 +766,7 @@ function addPatchPockets(
   if (draft?.patchPocket?.outline?.length) {
     for (const side of [-1, 1])
       sewnPatch(parent, draft.patchPocket.outline, (px, py, lift) =>
-        surfaceSpot(fabric, d, place, py, side * px, lift), pal);
+        surfaceSpot(fabric, d, place, py, side * px, lift), piecePalette(pal, "pocket", "pockets"));
     return;
   }
   const marks = draft?.panels
@@ -742,7 +778,7 @@ function addPatchPockets(
     height = marks[3][1] - y;
   }
   for (const side of [-1, 1]) {
-    const pocket = pal.zones?.pockets ?? (fabric.leg ? legCloth(pal, side) : pal);
+    const pocket = fabric.leg ? legPiece(pal, "pocket", side, true) : piecePalette(pal, "pocket", "pockets");
     const patch = (u, v) => {
       const depth = y + v * height * (1 - Math.abs(2 * u - 1) * 0.2);
       return surfaceSpot(fabric, d, place, depth, side * (x + u * width), 0.18);
@@ -854,7 +890,7 @@ export function makeFasteners(parent, d, pal, fabric, draft) {
       };
       // Surface winding follows the local positive offset direction relative to the camera.
       const reverse = b.position === "back" || b.position === "right";
-      const band = (shirt || d.garment === "skirt") ? pal.zones?.[b.position] ?? pal : pal;
+      const band = piecePalette(pal, "buttonholes", shirt || d.garment === "skirt" ? b.position : null);
       mesh(
         parent,
         surfaceMesh((u, v) => at(reverse ? 1 - u : u, v, 0.16), 4, 38),

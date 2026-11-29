@@ -34,6 +34,58 @@ export function mesh(parent, geometry, material) {
   return obj;
 }
 
+// A gabarit can be cut in several materials. A handed trouser template
+// inherits a saved assignment from its original paired template.
+export function piecePalette(pal, pieceId, fallbackZone, material = "fabric") {
+  const [source] = pieceId.split(":");
+  return pal.pieces?.[material + "/" + pieceId] ?? pal.pieces?.[material + "/" + source]
+    ?? (material === "fabric" ? pal.zones?.[fallbackZone] : pal.layers?.[material]) ?? pal;
+}
+
+// A diagonal seam can cross a grid triangle. Clip both cloth panels along
+// exactly the same interpolated edge, keeping the sewn surface and its UVs.
+export function splitAlongSeam(geometry, signedDistance) {
+  const attributes = Object.entries(geometry.attributes);
+  const distance = Array.from({ length: geometry.getAttribute("position").count }, (_, i) => signedDistance(i));
+  const triangles = geometry.index.array;
+  return [-1, 1].map(side => {
+    const out = new THREE.BufferGeometry();
+    const columns = Object.fromEntries(attributes.map(([name]) => [name, []]));
+    const indices = [], vertices = new Map();
+    function vertex(a, b = a) {
+      if (distance[a] === 0) b = a;
+      else if (distance[b] === 0) a = b;
+      if (a > b) [a,b] = [b,a];
+      const key = a + ":" + b;
+      if (vertices.has(key)) return vertices.get(key);
+      const t = a === b ? 0 : distance[a] / (distance[a] - distance[b]);
+      const id = vertices.size;
+      vertices.set(key, id);
+      for (const [name, attr] of attributes) {
+        const dest = columns[name];
+        for (let c = 0; c < attr.itemSize; c++) {
+          const from = attr.array[a * attr.itemSize + c];
+          dest.push(from + t * (attr.array[b * attr.itemSize + c] - from));
+        }
+      }
+      return id;
+    }
+    for (let i = 0; i < triangles.length; i += 3) {
+      const poly = [];
+      for (let j = 0; j < 3; j++) {
+        const a = triangles[i + j], b = triangles[i + (j + 1) % 3];
+        if (side * distance[a] >= 0) poly.push(vertex(a));
+        if (distance[a] * distance[b] < 0) poly.push(vertex(a, b));
+      }
+      for (let j = 2; j < poly.length; j++) indices.push(poly[0], poly[j-1], poly[j]);
+    }
+    for (const [name, attr] of attributes)
+      out.setAttribute(name, new THREE.Float32BufferAttribute(columns[name], attr.itemSize));
+    out.setIndex(indices);
+    return out;
+  });
+}
+
 export function surfaceMesh(fn, across, up) {
   const positions = [],
     uv = [],

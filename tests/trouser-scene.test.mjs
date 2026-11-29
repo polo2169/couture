@@ -56,3 +56,26 @@ for (const contrast of [false, true]) {
     });
   });
 }
+
+test("a handed front, back yoke and patch each keep the cloth of their own pattern", () => {
+  const pal = palette(), leftFront = palette(), yoke = palette(), patch = palette();
+  pal.pieces = {
+    "fabric/front:left-leg": leftFront,
+    "fabric/back-yoke:right-leg": yoke,
+    "fabric/back-patch:right-leg": patch,
+  };
+  const sewn = new Group();
+  const fitted = makeTrousers(sewn, garment, pal, {
+    ...draft, style: {backYokeSeam: [[0,9], [12,6], [25,4]]},
+  });
+  const byId = Object.fromEntries(fitted.panels.map(p => [p.userData.patternPiece, p]));
+  assert.equal(byId["front:left-leg"].material, leftFront.fabric);
+  assert.equal(byId["front:right-leg"].material, pal.fabric);
+  assert.equal(byId["back:left-leg"].material, pal.fabric);
+  assert.equal(byId["back:right-leg"].material, pal.fabric);
+  const upper = byId["back-yoke:right-leg"];
+  assert.equal(upper.material, yoke.fabric);
+  upper.geometry.computeBoundingBox();
+  assert.ok(upper.geometry.boundingBox.max.x < .01 && upper.geometry.boundingBox.min.y > -9.5);
+  assert.equal(sewn.children.filter(p => p.userData.zone === "pocket" && p.material === patch.pocket).length, 1);
+});

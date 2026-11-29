@@ -104,6 +104,17 @@
           20.746
         ]
       ],
+      "innerPocketOpening": [
+        [
+          5.821,
+          35.1
+        ],
+        [
+          16.6,
+          35.1
+        ]
+      ],
+      "innerPocketHeight": 0.755,
       "waistPocketDepth": 16.125,
       "sleeveButtons": 4,
       "sleeveLength": 63,

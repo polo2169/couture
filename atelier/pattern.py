@@ -177,7 +177,8 @@ def _place(pieces, fabric_width, folded):
                 raise ValueError(f"La pièce « {piece['name']} » dépasse les {work_width:g} cm disponibles. Augmentez la laize ou choisissez la coupe à plat.")
             on_fold = folded and piece["fold"]
             note = "Au pli" if on_fold else "Deux épaisseurs en miroir" if paired else "Une épaisseur"
-            todo.append({"pieceId": piece["id"], "id": f"{piece['id']}:{i + 1}", "name": piece["name"], "mirrored": mirrored,
+            todo.append({"pieceId": piece["id"], "cutMaterial": piece.get("cutMaterial", "fabric"),
+                         "id": f"{piece.get('placementId', piece['id'])}:{i + 1}", "name": piece["name"], "mirrored": mirrored,
                          "quantity": 2 if paired else 1, "note": note, "onFold": on_fold, "width": width,
                          "height": height, "shape": [[x - xmin, y - ymin] for x, y in pts]})
     # First-fit decreasing shelves place the straight grain along the roll and reserve its
@@ -462,9 +463,9 @@ def pattern(project: dict) -> dict:
             marks = [_mark("fold", "Pli", (3.5, 0), (3.5, zip_depth + 2))] if fid == "fly-shield" else []
             pieces.append(rectangle(fid, label, width, zip_depth + 2, marks=marks))
 
-    from .fabric_zones import shell_layouts
+    from .fabric_zones import cloth_layouts
     reserve = _number(raw, "reserve", 0, 0, 100, "La réserve d’achat")
-    layout, other_cloths = shell_layouts(project, pieces, fabric, options["fabricFold"], reserve)
+    layout, other_cloths = cloth_layouts(project, {"fabric": pieces}, fabric, options["fabricFold"], reserve)
     supplies = ["Toile de coton peu extensible", *fastening_supplies]
     if not configured:
         supplies.append(f"Fermeture à glissière à ajuster à {zip_depth:g} cm")

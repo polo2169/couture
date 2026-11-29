@@ -3,6 +3,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { api, fmt } from "./project";
 import { NumberField, Toggle } from "./panels";
+import { materialNames } from "./fabric-zones";
+import { useCutSwatches } from "./pattern-cloth";
 import "./placement.css";
 
 const rounded = (value) => Math.round(value * 100) / 100;
@@ -134,6 +136,9 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
   const width = layout.workingWidthCm,
     length = Math.max(1, layout.lengthCm);
   const room = Math.min(25, length * 0.3);
+  const roleOf = placed => placed.cutMaterial || (materialNames[material] ? material : "fabric");
+  const swatches = useCutSwatches(p, layout.placements.map(placed =>
+    ({ pieceId: placed.pieceId, material: roleOf(placed) })));
   const pieceNumbers = new Map(draft.pieces.map((p, index) => [p.id, index + 1]));
   const choices = layout.placements.map((piece) => {
     const siblings = layout.placements.filter(
@@ -143,7 +148,7 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
       siblings.length > 1
         ? " · " + (siblings.indexOf(piece) + 1) + "/" + siblings.length
         : "";
-    return { id: piece.id, number: pieceNumbers.get(piece.pieceId), label: piece.name + suffix };
+    return { id: piece.id, number: pieceNumbers.get(piece.pieceId), label: piece.name + (siblings.some(s => roleOf(s) !== roleOf(piece)) ? " · " + materialNames[roleOf(piece)] : "") + suffix };
   });
   return (
     <div className="drawing-view placement-editor">
@@ -155,7 +160,7 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
           </select>
         </label>
       )}
-      {material === "canvas" && <p className="placement-weave">Poser la flèche de droit-fil du gabarit à 45° de la lisière. Couper sur la ligne de piqûre, sans marge.</p>}
+      {layout.placements.some(placed => roleOf(placed) === "canvas") && <p className="placement-weave">Pour les pièces en toile tailleur, placer le droit-fil à 45° de la lisière et couper sans marge.</p>}
       <div className="placement-fabric">
         <NumberField
           label={draft.materialLayouts?.length ? "Laize commune" : "Laize utile"}
@@ -186,6 +191,7 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
         onPointerUp={(e) => end(e, false)}
         onPointerCancel={(e) => end(e, true)}
       >
+        {swatches.definitions}
         <rect
           x={0}
           y={0}
@@ -217,7 +223,7 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
             >
               <polygon
                 points={points(piece.points)}
-                fill={active ? "#f5d6bd" : "#f8ecdd"}
+                fill={swatches.fill(piece.pieceId, roleOf(piece))}
                 stroke={active ? "#8b4937" : "#8a6e5d"}
                 strokeWidth={active ? 0.55 : 0.28}
               />

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Box,
   ChevronDown,
@@ -22,8 +22,8 @@ import { IconButton, NumberField, Toggle } from "./panels";
 import { createScene } from "./scene";
 import { PleatGuides, pleatCm } from "./pleat-guides";
 import { PlacementEditor } from "./placement";
-import { selectedFabric, tileUrl } from "./fabrics";
-import { drapeGeometryKey, fabricProject, zoneForPiece } from "./fabric-zones";
+import { drapeGeometryKey, materialNames, pieceMaterials } from "./fabric-zones";
+import { useCutSwatches } from "./pattern-cloth";
 
 const coords = (points) => points.map(([x, y]) => x + "," + y).join(" ");
 function bounds(points) {
@@ -36,12 +36,23 @@ function bounds(points) {
     h: Math.max(...ys) - Math.min(...ys),
   };
 }
-export function PatternBoard({ draft, project }) {
-  const [selected, setSelected] = useState(null);
+export function PatternBoard({ draft, project, fabricTarget, setFabricTarget, openFabricEditor }) {
+  const [localTarget, setLocalTarget] = useState("");
+  const target = fabricTarget ?? localTarget;
+  const choose = setFabricTarget || setLocalTarget;
+  const [scope, id] = target.split("/");
+  const all = draft?.pieces || [];
+  const materials = Object.keys(materialNames).filter(m => all.some(part => pieceMaterials(part).includes(m)));
+  const filter = scope === "material" && materials.includes(id) ? id : "";
+  const selected = materialNames[scope] && all.some(part => part.id === id && pieceMaterials(part).includes(scope)) ? id : null;
   const [showFabric, setShowFabric] = useState(true);
-  const swatchId = "fabric-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const overrides = project?.settings?.fabricZones || {};
-  const withFabric = !!project?.settings?.fabric || Object.keys(overrides).length > 0;
+  const cuts = all.filter(part => !filter || pieceMaterials(part).includes(filter))
+    .map(piece => {
+      const material = (selected === piece.id ? scope : filter) || pieceMaterials(piece)[0];
+      const cut = piece.materialCuts?.find(c => c.material === material);
+      return { piece, pieceId: piece.id, material, points: cut?.net ? piece.seam : piece.points, cut };
+    });
+  const swatches = useCutSwatches(project, showFabric ? cuts : []);
   const [compare, setCompare] = useState(false);
   const [reference, setReference] = useState(null);
   const hasPleats = !!draft?.pleats;
@@ -64,14 +75,7 @@ export function PatternBoard({ draft, project }) {
     return () => controller.abort();
   }, [compare, hasPleats, project]);
   if (!draft) return null;
-  const assignedZone = (id) => {
-    const zone = zoneForPiece(project, id);
-    return overrides[zone] ? zone : "main";
-  };
-  const boxes = draft.pieces.map((piece) => ({
-    piece,
-    box: bounds(piece.points),
-  }));
+  const boxes = cuts.map(item => ({ ...item, box: bounds(item.points) }));
   const area = boxes.reduce(
     (sum, { box }) => sum + (box.w + 5) * (box.h + 5),
     0,
@@ -84,7 +88,8 @@ export function PatternBoard({ draft, project }) {
     nextY = 0,
     shelfHeight = 0,
     width = 0;
-  const parts = boxes.map(({ piece, box }) => {
+  const parts = boxes.map((item) => {
+    const { box } = item;
     if (nextX && nextX + box.w > targetWidth) {
       nextX = 0;
       nextY += shelfHeight + 6;
@@ -94,7 +99,7 @@ export function PatternBoard({ draft, project }) {
     nextX += box.w + 5;
     shelfHeight = Math.max(shelfHeight, box.h);
     width = Math.max(width, nextX);
-    return { piece, origin, box };
+    return { ...item, origin };
   });
   const chosen = parts.find(({ piece }) => piece.id === selected);
   const selectedPiece = chosen?.piece;
@@ -116,30 +121,23 @@ export function PatternBoard({ draft, project }) {
     : [-5, -5, width + 5, nextY + shelfHeight + 10];
   return (
     <div className="drawing-view">
+      {materials.length > 1 && !selectedPiece && (
+        <label className="cut-layer-choice">Matière à examiner
+          <select value={filter} onChange={e => choose(e.target.value ? "material/" + e.target.value : "")}>
+            <option value="">Toutes les matières</option>
+            {materials.map(m => <option key={m} value={m}>{materialNames[m]}</option>)}
+          </select>
+        </label>
+      )}
       <svg
         className="plan-svg"
         viewBox={viewport.join(" ")}
         aria-label="Pièces du patron à plat"
       >
-        {withFabric && showFabric && <defs>
-          {["main", ...Object.keys(overrides)].map((zone) => {
-            const source = fabricProject(project, zone);
-            const f = selectedFabric(source), url = tileUrl(source);
-            return (
-              <pattern key={zone} id={swatchId + "-" + zone} patternUnits="userSpaceOnUse"
-                width={f.widthCm} height={f.widthCm} patternTransform={"rotate(" + f.angle + ")"}>
-                <rect width={f.widthCm} height={f.widthCm} fill="#fff" />
-                {url ? <image href={url} width={f.widthCm} height={f.widthCm} opacity=".47" />
-                     : <rect width={f.widthCm} height={f.widthCm} fill={source.settings.color} opacity=".4" />}
-              </pattern>
-            );
-          })}
-        </defs>}
-        {(chosen ? [chosen] : parts).map(({ piece, origin, box }) => {
-          const mainCloth = (!piece.material || piece.material === "fabric") &&
-            (!piece.materialCuts || piece.materialCuts.some(cut => cut.material === "fabric"));
+        {showFabric && swatches.definitions}
+        {(chosen ? [chosen] : parts).map(({ piece, material, points, cut, origin, box }) => {
           function select() {
-            setSelected((value) => (value === piece.id ? null : piece.id));
+            choose(selected === piece.id ? "" : material + "/" + piece.id);
           }
           return (
             <g
@@ -160,18 +158,18 @@ export function PatternBoard({ draft, project }) {
               style={{ cursor: "pointer" }}
             >
               <polygon
-                points={coords(piece.points)}
-                fill={withFabric && showFabric && mainCloth ? "url(#" + swatchId + "-" + assignedZone(piece.id) + ")" : "#ead9c3"}
+                points={coords(points)}
+                fill={showFabric ? swatches.fill(piece.id, material) : "#ead9c3"}
                 stroke="#7d5c50"
                 strokeWidth=".30"
               />
-              <polygon
+              {!cut?.net && <polygon
                 points={coords(piece.seam)}
                 fill="none"
                 stroke="#976a54"
                 strokeWidth=".21"
                 strokeDasharray="1 .55"
-              />
+              />}
               {piece.marks.some((m) => m.type === "pleat") && plain?.pieces && (
                 <polygon
                   className="unpleated-outline"
@@ -232,16 +230,24 @@ export function PatternBoard({ draft, project }) {
           );
         })}
       </svg>
-      {withFabric && <label className="fabric-plan-toggle">
+      {project && <label className="fabric-plan-toggle">
         <input type="checkbox" checked={showFabric} onChange={e => setShowFabric(e.target.checked)} />
         Voir le tissu sur les pièces
       </label>}
       {selectedPiece && (
         <div className="piece-instruction">
-          {selectedPiece.name} · {selectedPiece.cutInstruction}{" "}
-          <button className="text-btn" onClick={() => setSelected(null)}>
-            Toutes les pièces
-          </button>
+          <span>{selectedPiece.name} · {chosen.cut
+            ? chosen.cut.quantity + (chosen.cut.pair ? " en miroir" : selectedPiece.fold ? " au pli" : " sur une épaisseur") + (chosen.cut.net ? " · sans marge" : "")
+            : selectedPiece.cutInstruction}</span>
+          {pieceMaterials(selectedPiece).length > 1 && (
+            <label className="cut-layer-choice">Couche du gabarit
+              <select value={chosen.material} onChange={e => choose(e.target.value + "/" + selectedPiece.id)}>
+                {pieceMaterials(selectedPiece).map(m => <option key={m} value={m}>{materialNames[m]}</option>)}
+              </select>
+            </label>
+          )}
+          {openFabricEditor && <button className="text-btn" onClick={openFabricEditor}>Choisir le tissu</button>}
+          <button className="text-btn" onClick={() => choose("")}>Toutes les pièces</button>
         </div>
       )}
       {hasPleats && front && (
@@ -260,7 +266,7 @@ export function PatternBoard({ draft, project }) {
           )}
           <div className="pleat-actions">
             {!chosen?.piece.marks.some((m) => m.type === "pleat") && (
-              <button type="button" onClick={() => setSelected(front.piece.id)}>
+              <button type="button" onClick={() => choose(front.material + "/" + front.piece.id)}>
                 Agrandir le devant
               </button>
             )}
@@ -317,6 +323,7 @@ export function Workbench({
   draft,
   view,
   setView,
+  fabricTarget, setFabricTarget, openFabricEditor,
   calcError,
   onSelect,
   trace,
@@ -341,6 +348,11 @@ export function Workbench({
     [sim, setSim] = useState({ state: "idle" }),
     [simMessage, setSimMessage] = useState("");
   const model = view === "3d";
+  const [lining, setLining] = useState(false);
+  const hasLining = (["strappy-dress", "strapless-dress"].includes(p.patternId) || tailoredTop(garmentOf(p))) &&
+    draft?.pieces.some(piece => pieceMaterials(piece).includes("lining"));
+  const liningVisible = !!hasLining && lining && !trace && !picking;
+
   const geometry = drapeGeometryKey(p);
   live.current = p;
   cb.current = {
@@ -417,11 +429,14 @@ export function Workbench({
       setPose(v);
       scene.current?.setView(v);
       scene.current?.setMode("cut", trace.panel);
-    } else scene.current?.setMode(tailoredTop(garmentOf(p)) ? "orbit" : mode);
-  }, [mode, trace?.panel, picking, p.garment]);
+    } else scene.current?.setMode(liningVisible || tailoredTop(garmentOf(p)) ? "orbit" : mode);
+  }, [mode, trace?.panel, picking, p.garment, liningVisible]);
   useEffect(() => {
     if (draft) scene.current?.setPattern?.(draft);
   }, [draft]);
+  useEffect(() => {
+    scene.current?.setLiningView?.(liningVisible);
+  }, [liningVisible]);
   useEffect(() => {
     const leave = (e) => {
       if (e.key === "Escape") setExpanded(false);
@@ -430,7 +445,7 @@ export function Workbench({
     return () => window.removeEventListener("keydown", leave);
   }, []);
   useEffect(() => {
-    if (!model || !annot) return;
+    if (!model || !annot || liningVisible) return;
     const position = () => {
       const a = scene.current?.getAnchors?.();
       if (!a) return;
@@ -447,7 +462,7 @@ export function Workbench({
     const el = host.current;
     el.addEventListener("atelier:viewchange", position);
     return () => el.removeEventListener("atelier:viewchange", position);
-  }, [model, annot]);
+  }, [model, annot, liningVisible]);
   function aim(key) {
     setPose(key);
     scene.current?.setView(key);
@@ -537,7 +552,7 @@ export function Workbench({
               </select>
               <ChevronDown size={12} />
             </div>
-            {annot && !sceneError && !trace && !picking && (
+            {annot && !sceneError && !trace && !picking && !liningVisible && (
               <div className="annotations">
                 <span ref={tagWaist} className="anno waist">
                   <i />
@@ -581,12 +596,12 @@ export function Workbench({
                   setPose("iso");
                 }}
               />
-              <IconButton
+              {!liningVisible && <IconButton
                 icon={annot ? Eye : EyeOff}
                 label="Afficher ou masquer les cotes"
                 aria-pressed={annot}
                 onClick={() => setAnnot((v) => !v)}
-              />
+              />}
             </div>
             <div className="stage-bottom">
               {picking ? (
@@ -601,7 +616,7 @@ export function Workbench({
                     : "2. Touche la hauteur au côté."}{" "}
                   <button onClick={cancelTrace}>Annuler</button>
                 </div>
-              ) : (
+              ) : !liningVisible && (
                 <div className="mode-switch">
                   <button
                     aria-pressed={mode === "orbit" || tailoredTop(garmentOf(p))}
@@ -623,7 +638,13 @@ export function Workbench({
             {sceneError && <div className="stage-error">{sceneError}</div>}
           </>
         )}
-        {view === "patron" && <PatternBoard draft={draft} project={p} />}
+        {view === "patron" && <PatternBoard draft={draft} project={p} fabricTarget={fabricTarget}
+          setFabricTarget={setFabricTarget} openFabricEditor={() => {
+            if (expanded) {
+              setExpanded(false);
+              requestAnimationFrame(openFabricEditor);
+            } else openFabricEditor();
+          }} />}
         {view === "plan" &&
           (draft ? (
             <PlacementEditor p={p} draft={draft} edit={edit} />
@@ -678,6 +699,8 @@ export function Workbench({
               ? "Tracé à plat"
               : "Placement sur la laize"}
         </span>
+        {model && hasLining && !trace && !picking && <button aria-pressed={lining} disabled={!!sceneError}
+          onClick={() => setLining(v => !v)}><Layers size={14} /> {lining ? "Voir l’extérieur" : "Voir la doublure"}</button>}
         {model && garmentOf(p) === "skirt" && (
           <button
             disabled={sim.state === "pending" || !!calcError || !!sceneError}

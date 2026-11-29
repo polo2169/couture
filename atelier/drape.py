@@ -39,7 +39,8 @@ def _payload(project):
         raise ValueError("Le calcul de drapé Blender est disponible pour la jupe.")
     # Only immutable inputs to the simulation enter a job or its cache key.
     settings = project.get("settings", {})
-    visual = {"color", "colour", "fabricColor", "fabric", "fabricZones", "printFabric", "placement", "materialPlacements"}
+    visual = {"color", "colour", "fabricColor", "fabric", "fabricZones", "pieceFabrics", "materialFabrics",
+              "printFabric", "placement", "materialPlacements"}
     return {"profile": project.get("profile", "femme"), "measures": project.get("measures", {}),
             "settings": {k: v for k, v in settings.items() if k not in visual}}
 

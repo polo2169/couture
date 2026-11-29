@@ -11,7 +11,7 @@ import { NumberField, Toggle, IconButton } from "./panels";
 import { api, fmt } from "./project";
 import { GARMENTS, tailoredTop, upperBody } from "./catalog";
 import { MODELS, modelOf } from "./models";
-import { motif } from "./fabrics";
+import { fabricSpecs } from "./fabrics";
 import { GarmentArt } from "./garment-art";
 
 export function Dialog({ title, close, children, wide = false }) {
@@ -345,8 +345,8 @@ export function ExportDialog({
           edit((o) => ({ ...o, settings: { ...o.settings, fabricFold: v } }));
         }}
       />
-      {[p.settings.fabric, ...Object.values(p.settings.fabricZones || {})].some((spec) => motif(spec?.kind)) && (
-        <Toggle label="Imprimer le motif sur les gabarits" value={!!p.settings.printFabric}
+      {(p.settings.color || fabricSpecs(p.settings).length > 0) && (
+        <Toggle label="Imprimer les couleurs et motifs sur les gabarits" value={!!p.settings.printFabric}
           onChange={(printFabric) => {
             setDone(false);
             edit((old) => ({ ...old, settings: { ...old.settings, printFabric } }));
