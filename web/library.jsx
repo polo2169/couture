@@ -12,7 +12,7 @@ import { Dialog } from "./dialogs";
 import { api } from "./project";
 import { GARMENTS, garmentOf } from "./catalog";
 import { GarmentArt } from "./garment-art";
-import { modelOf } from "./models";
+import { modelOf, modelPreviewUrl } from "./models";
 import { packSamples, unpackSamples } from "./fabrics";
 import "./library.css";
 
@@ -131,7 +131,7 @@ function ProjectArt({ project }) {
     >
       {project.patternId && modelOf(project) ? (
         <img
-          src={"/model-previews/" + project.patternId + ".webp"}
+          src={modelPreviewUrl(project.patternId)}
           alt=""
           className="saved-model-thumb"
         />

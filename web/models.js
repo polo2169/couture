@@ -197,6 +197,10 @@ export const MODELS = [
   },
 ];
 export const modelById = (id) => MODELS.find((model) => model.id === id);
+export function modelPreviewUrl(id) {
+  const version = __MODEL_PREVIEW_VERSIONS__[id];
+  return "/model-previews/" + id + ".webp" + (version ? "?v=" + version : "");
+}
 export const styledTrouser = (id) => ["five-pocket-jeans", "dress-trousers", "chinos"].includes(id);
 export function modelOf(project) {
   const garment = project?.garment || "skirt";

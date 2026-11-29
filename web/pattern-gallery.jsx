@@ -9,7 +9,7 @@ import {
   Plus,
   RotateCcw,
 } from "lucide-react";
-import { MODELS, modelById } from "./models";
+import { MODELS, modelById, modelPreviewUrl } from "./models";
 import { api, fmt, makeProject } from "./project";
 import { createScene } from "./scene";
 import { PatternBoard } from "./workbench";
@@ -206,7 +206,7 @@ function PatternCard({ model, external, select }) {
           src={
             external
               ? model.previewUrl
-              : "/model-previews/" + model.id + ".webp"
+              : modelPreviewUrl(model.id)
           }
           alt={
             external
