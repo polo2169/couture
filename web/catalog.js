@@ -96,6 +96,8 @@ export const MEASURES = {
   hip: ["Tour de bassin", 36, 220],
   hipDepth: ["Hauteur de bassin", 7, 45],
   chest: ["Tour de poitrine", 42, 210],
+  upperBust: ["Tour de haut de poitrine", 38, 210],
+  underBust: ["Tour de dessous de poitrine", 34, 205],
   neck: ["Tour de cou", 22, 65],
   wrist: ["Tour de poignet", 8, 38],
   shoulder: ["Carrure d’épaule à épaule", 20, 75],
@@ -149,6 +151,8 @@ export function fillMeasures(garment, profile, measured = {}, patternId) {
 }
 export function defaultLength(garment, profile, measures, patternId) {
   if (garment === "dress") {
+    if (patternId === "strappy-dress") return { femme: 98, homme: 105, enfant: 70 }[profile];
+    if (patternId === "strapless-dress") return { femme: 100, homme: 108, enfant: 71 }[profile];
     const lengths = patternId === "gathered-dress"
       ? { femme: 102, homme: 110, enfant: 73 }
       : { femme: 96, homme: 103, enfant: 68 };
@@ -169,13 +173,18 @@ export function controlLimits(p) {
   switch (garmentOf(p)) {
     case "dress": {
       const reference = PROFILES[p.profile];
+      const scale = (p.measures.height ?? reference.height) / reference.height;
       const waistY = p.measures.hpsToWaistBack ??
-        reference.hpsToWaistBack * ((p.measures.height ?? reference.height) / reference.height);
+        reference.hpsToWaistBack * scale;
+      const underarm = waistY - (p.measures.waistToArmpit ?? reference.waistToArmpit * scale) + 1;
+      const shoulderBridge = (p.measures.shoulder ?? reference.shoulder) * .19;
       return {
         length: [Math.ceil(waistY + (p.measures.hipDepth ?? reference.hipDepth) + (p.settings.hem ?? 3) + 2), 170],
-        ease: [4, 40],
+        ease: p.patternId === "strapless-dress" ? [2, 8] : [4, 40],
         hipEase: [2, 40],
         flare: [0, 80],
+        strapLength: [Math.max(12, Math.ceil((shoulderBridge + 1 / .46) * 10) / 10),
+          Math.min(50, Math.floor((shoulderBridge + (underarm - 1) / .54) * 10) / 10)],
       };
     }
     case "waistcoat":
@@ -229,12 +238,12 @@ export const defaultZip = (profile) => ({
   length: profile === "enfant" ? 10 : 15,
   visible: true,
 });
-export function switchFit(old, type, length) {
+export function switchFit(old, type, length, measures) {
   const g = garmentOf(old);
   const next = { ...old.settings, length };
   const currentFit = modelFit(old.patternId, g, old.profile);
   const targetFit = modelFit(old.patternId, g, type);
-  for (const field of ["ease", "hipEase"]) {
+  for (const field of ["ease", "hipEase", ...(old.patternId === "strappy-dress" ? ["strapWidth"] : [])]) {
     if (old.settings[field] === currentFit[field])
       next[field] = targetFit[field];
   }
@@ -253,17 +262,26 @@ export function switchFit(old, type, length) {
       );
     }
   }
+  if (old.patternId === "strappy-dress" && next.strapLength != null) {
+    const [min, max] = controlLimits({ ...old, profile: type, measures, settings: next }).strapLength;
+    next.strapLength = Math.max(min, Math.min(max, next.strapLength));
+  }
   return next;
 }
 
 export const measurementGroups = [
-  { name: "Buste et épaules", fields: ["height", "chest", "neck", "shoulder", "shoulderSlope", "hpsToBust", "hpsToWaistBack", "waistToArmpit"] },
+  { name: "Buste et épaules", fields: ["height", "chest", "upperBust", "underBust", "neck", "shoulder", "shoulderSlope", "hpsToBust", "hpsToWaistBack", "waistToArmpit"] },
   { name: "Bras et poignets", fields: ["biceps", "armLength", "shoulderToElbow", "wrist"] },
   { name: "Bassin et jambes", fields: ["waist", "highHip", "hip", "waistToHighHip", "hipDepth", "rise", "thigh", "inseam", "crotchToKnee", "knee", "ankle"] },
 ];
 
 // Keep an intentional hem adjustment when the person's leg measurements change.
 export function withMeasurements(project, measures) {
+  if (project.patternId === "strappy-dress" && project.settings.strapLength != null) {
+    const [min, max] = controlLimits({ ...project, measures }).strapLength;
+    const strapLength = Math.max(min, Math.min(max, project.settings.strapLength));
+    return { ...project, measures, settings: { ...project.settings, strapLength } };
+  }
   if (garmentOf(project) !== "trousers") return { ...project, measures };
   const standard = (m) => defaultLength("trousers", project.profile, m);
   const difference = standard(measures) - standard(project.measures);

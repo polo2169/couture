@@ -12,7 +12,8 @@ def sewing_guide(project, draft):
     models = {"overshirt": "Chemise à pans arrondis", "band-blouse": "Blouse à col officier",
               "wide-trousers": "Pantalon large", "five-pocket-jeans": "Jean cinq poches",
               "dress-trousers": "Pantalon de costume", "chinos": "Chino",
-              "gathered-dress": "Robe à taille froncée"}
+              "gathered-dress": "Robe à taille froncée", "strappy-dress": "Robe à bretelles",
+              "strapless-dress": "Robe bustier"}
     pieces = []
     cutting_fabrics = {part["pieceId"]: plan["fabricLabel"]
                        for plan in [draft["layout"], *(item["layout"] for item in draft.get("materialLayouts", []))]
@@ -27,7 +28,9 @@ def sewing_guide(project, draft):
                        "quantity": piece["quantity"], "instruction": cut})
     margin = f"{draft['allowance']:g}".replace(".", ",")
     hem = f"{draft['hem']:g}".replace(".", ",")
-    if garment in ("waistcoat", "jacket"):
+    if "legAssemblySteps" in draft:
+        steps = draft["legAssemblySteps"]
+    elif garment in ("waistcoat", "jacket"):
         steps = draft["tailoringSteps"]
     elif garment == "dress":
         steps = dress_steps(draft)
@@ -41,10 +44,24 @@ def sewing_guide(project, draft):
     patch = draft.get("patchPocket")
     if patch and patch["custom"]:
         from .patch_pockets import guide_detail
-        piece_id = "back-patch" if any(p["id"] == "back-patch" for p in pieces) else "pocket"
+        piece_id = "back-patch" if any(p.get("sourceId", p["id"]) == "back-patch" for p in draft["pieces"]) else "pocket"
         steps = [dict(step) for step in steps]
         stage = next(step for step in steps if piece_id in step["pieces"])
         stage["text"] += " " + guide_detail(patch, garment)
+    if "legAssemblySteps" in draft:
+        # The maker sees two numbered paper patterns for what was one mirrored pair.
+        groups = {}
+        for part in draft["pieces"]:
+            groups.setdefault(part.get("sourceId", part["id"]), []).append(part)
+            if "sourceId" in part:
+                groups[part["id"]] = [part]
+        expanded = []
+        for step in steps:
+            only_right = "coin-pocket" in step["pieces"]
+            refs = [part["id"] for source in step["pieces"] for part in groups[source]
+                    if not only_right or part.get("wornSide") != "left"]
+            expanded.append({**step, "pieces": refs})
+        steps = expanded
     chosen_fabric = fabric_label(project)
     supplies = list(draft["supplies"])
     chosen_fabric = draft["layout"].get("fabricLabel", chosen_fabric)

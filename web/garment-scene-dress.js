@@ -1,6 +1,7 @@
 import { MathUtils, TorusGeometry } from "three";
 import { TAU, clamp, cm, ellipse, mesh, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
+import { angleAtWidth, bodiceLevel, heightOnEdge, sewShoulderStraps } from "./dress-neckline.js";
 
 const { lerp } = MathUtils;
 const quarter = Math.PI / 2;
@@ -26,24 +27,45 @@ function panelWidth(seam, depth, fallback) {
 export function makeDress(parent, d, pal, draft, form) {
   const style = draft?.style ?? {};
   const gathered = d.patternId === "gathered-dress";
+  const strappy = d.patternId === "strappy-dress";
+  const bustier = d.patternId === "strapless-dress";
+  const openTop = strappy || bustier;
+  const waistSeam = gathered || bustier;
   const top = d.top * .9;
   const length = draft?.length ?? d.length;
   const waistY = draft?.waistY ?? top;
   const hipY = draft?.hipY ?? Math.min(length - 1, waistY + d.hipDepth);
   const arm = draft?.armholeDepth ?? Math.max(8, waistY - (d.waistToArmpit ?? top * .45));
   const drop = style.shoulderDrop ?? 3;
-  const frontNeck = style.frontNeckDepth ?? d.neck * .22;
-  const backNeck = style.backNeckDepth ?? d.neck * .085;
+  const frontNeck = style.frontNeckDepth ?? (openTop ? arm * .81 : d.neck * .22);
+  const backNeck = style.backNeckDepth ?? (openTop ? arm * .89 : d.neck * .085);
   const neckWidth = style.neckWidth ?? d.neck * .21;
   const bust = draft?.finishedChest ?? d.chest + cm(d.s.ease, 10);
-  const waist = draft?.finishedWaist ?? (gathered ? d.waist + 8 : Math.max(bust, d.waist + 10));
+  const waist = draft?.finishedWaist ?? (waistSeam ? d.waist + 4 : Math.max(bust, d.waist + 10));
   const hip = draft?.finishedHip ?? d.hip + cm(d.s.hipEase, 12);
   const hem = draft?.hemCircumference ?? hip + (gathered ? 34 : 22) + cm(d.s.flare, 0);
   const fullness = style.gatherRatio ?? 1.55;
-  const neckDepth = (a) => (Math.cos(a) >= 0 ? frontNeck : backNeck) * Math.abs(Math.cos(a)) ** 1.65;
+  const referenceLength = d.s.strapLength ?? .65 * waistY;
+  const strapX = style.strapX ?? bust * .105;
+  const strapWidth = style.strapWidth ?? d.s.strapWidth ?? 2;
+  const sideDepth = style.sideTopY ?? arm;
+  const frontEdge = style.frontTopEdge ?? [[0,frontNeck], [strapX,(strappy ? .43 * referenceLength : arm * .67)], [bust / 4,sideDepth]];
+  const backEdge = style.backTopEdge ?? [[0,backNeck], [strapX,(strappy ? .48 * referenceLength : arm * .76)], [bust / 4,sideDepth]];
+  const levels = style.bustierLevels ?? [
+    {y: arm * .69, circumference: bust * .96, princessX: strapX}, {y: arm + 1.5, circumference: bust, princessX: strapX},
+    {y: (arm + waistY) / 2, circumference: (waist + bust) / 2, princessX: strapX * .9},
+    {y: waistY, circumference: waist, princessX: strapX * .8},
+  ];
+  const frontExtraAt = (y) => levels[0].frontExtra == null ? 0 : bodiceLevel(levels, y, "frontExtra");
+  const neckDepth = (a) => {
+    if (!openTop) return (Math.cos(a) >= 0 ? frontNeck : backNeck) * Math.abs(Math.cos(a)) ** 1.65;
+    const near = Math.atan2(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
+    return heightOnEdge(Math.cos(a) >= 0 ? frontEdge : backEdge, arcFraction(near));
+  };
   const panels = [];
   const seams = Object.fromEntries((draft?.panels ?? []).map(p => [p.id, p.seam]));
   const cutWidth = (isRear, skirt, y) => {
+    if (bustier && !skirt) return bodiceLevel(levels, y, "circumference") / 4 + (isRear ? -1 : 1) * frontExtraAt(y);
     const side = isRear ? "back" : "front";
     const local = skirt ? y - waistY : y;
     const fallback = y < waistY ? bust : skirt ? lerp(style.skirtTopCircumference ?? waist * fullness, hem, progress(y, waistY, length)) : hip;
@@ -59,9 +81,21 @@ export function makeDress(parent, d, pal, draft, form) {
   const [hemX, hemZ] = ellipse(hem * (gathered ? .94 : .982), gathered ? 1.31 : 1.38);
   const gatheredCount = clamp(Math.round(waist * .21), 12, 30);
   const atDepth = (a, depth, lift = 0) => {
-    const y = clamp(depth, neckDepth(a), length);
+    const y = clamp(depth, openTop ? 0 : neckDepth(a), length);
     const sin = Math.sin(a), cos = Math.cos(a);
     const worldY = top - y;
+    if (bustier && y <= waistY) {
+      const ratio = lerp(d.profile === "homme" ? 1.62 : 1.46, 1.41, progress(y, arm, waistY));
+      const [x,z] = ellipse(bodiceLevel(levels, y, "circumference"), ratio);
+      const bustCurve = frontExtraAt(y) * 1.3 * Math.exp(-((Math.abs(sin) - .47) ** 2) / .095) * Math.max(0, cos);
+      const p = point((x + lift) * sin, worldY, (z + lift) * cos + bustCurve - .2);
+      const linen = form.coords(a, worldY, .18 + lift - 2.2 * smooth(((d.waistToArmpit ?? 17) + 6 - worldY) / 8));
+      const clearance = (linen.x - p.x) * sin + (linen.z - p.z) * cos;
+      const contact = .5 * (clearance + Math.sqrt(clearance * clearance + .12));
+      p.x += contact * sin;
+      p.z += contact * cos;
+      return p;
+    }
     if (y <= arm) {
       // Linen remains visible through the two openings. Follow the same form
       // here so the dress cannot cut through it at the shoulder or the bust.
@@ -75,7 +109,7 @@ export function makeDress(parent, d, pal, draft, form) {
       const neckPhi = lerp(phi, near, smooth(progress(near, 1.35, quarter)));
       const wrap = lerp(neckPhi, near, smooth(progress(y, rim, arm * .78)));
       const surfaceAngle = (sin < 0 ? -1 : 1) * (cos >= 0 ? wrap : Math.PI - wrap);
-      const p = form.coords(surfaceAngle, worldY, fit + lift);
+      const p = form.coords(strappy ? a : surfaceAngle, worldY, fit + lift);
       // The shoulder plane is nearly horizontal. A vertical clearance keeps
       // the cloth and its binding above the linen between the sampled rows.
       p.y += (.55 + lift) * (1 - smooth(progress(y, 0, arm * .65)));
@@ -126,13 +160,17 @@ export function makeDress(parent, d, pal, draft, form) {
     q === 0 ? u * limit : q === 1 ? Math.PI - (1 - u) * limit :
     q === 2 ? Math.PI + u * limit : TAU - (1 - u) * limit;
   const upper = (q, u, r) => {
+    if (openTop) {
+      const a = angleAt(q, u);
+      return [a, lerp(neckDepth(a), waistY, r)];
+    }
     const a = angleAt(q, u, rootAngle(r));
     return [a, lerp(neckDepth(a), arm, r)];
   };
   function section(q, start, end, upperPanel, skirt) {
     const rear = q === 1 || q === 2;
     const rows = Math.max(4, Math.ceil((end - start) / (upperPanel ? 1.15 : 2.3)));
-    const columns = gathered && skirt ? 42 : 28;
+    const columns = (gathered && skirt) || (bustier && upperPanel) ? 42 : 28;
     const physical = [], directions = [];
     const geometry = surfaceMesh((u,v) => {
       const [a, y] = upperPanel ? upper(q, u, 1 - v) : [angleAt(q, u), lerp(end, start, v)];
@@ -143,7 +181,7 @@ export function makeDress(parent, d, pal, draft, form) {
       directions.push(normal);
       const delta = Math.atan2(Math.sin(a - (rear ? Math.PI : 0)), Math.cos(a - (rear ? Math.PI : 0)));
       let across;
-      if (upperPanel) {
+      if (upperPanel && !openTop) {
         const sin = Math.sin(delta);
         across = (rear ? -p.x : p.x) * (Math.abs(sin) < 1e-6 ? 1 : delta / sin) * (1 - .10 * sin * sin);
         // Join the projection onto the actual width at the underarm.
@@ -159,32 +197,52 @@ export function makeDress(parent, d, pal, draft, form) {
     directions.forEach((n,i) => {
       if (n.lengthSq() > 0) normals.setXYZ(i,n.x,n.y,n.z);
     });
-    const zone = gathered ? (skirt ? "skirt" : "bodice") : (rear ? "back" : "front");
+    const zone = waistSeam ? (skirt ? "skirt" : "bodice") : (rear ? "back" : "front");
     const panel = mesh(parent, geometry, (pal.zones?.[zone] ?? pal).fabric);
     panel.userData.patternPiece = (skirt ? "skirt-" : "") + (rear ? "back" : "front");
     panels.push(panel);
   }
   for (let q = 0; q < 4; q++) {
-    section(q, 0, arm, true, false);
-    section(q, arm, waistY, false, false);
-    section(q, waistY, length, false, gathered);
+    if (openTop) section(q, Math.min(frontNeck, backNeck, sideDepth), waistY, true, false);
+    else {
+      section(q, 0, arm, true, false);
+      section(q, arm, waistY, false, false);
+    }
+    section(q, waistY, length, false, waistSeam);
   }
   function stitch(path, material, radius, steps) {
     tube(parent, sample(steps, path), radius, material, steps + 1);
   }
   // A finished neckline, two bound armholes, and two short shoulder joins.
   stitch(t => atDepth(t * TAU, neckDepth(t * TAU), .065), pal.seam, .115, 90);
-  for (const [q, edge] of [[0,1],[1,0],[2,1],[3,0]]) {
-    stitch(t => {
-      const [a,y] = upper(q,edge,lerp(shoulderEnd,1,t));
-      return atDepth(a, y, .075);
-    }, pal.seam, .098, 32);
+  if (!openTop) {
+    for (const [q, edge] of [[0,1],[1,0],[2,1],[3,0]]) {
+      stitch(t => {
+        const [a,y] = upper(q,edge,lerp(shoulderEnd,1,t));
+        return atDepth(a, y, .075);
+      }, pal.seam, .098, 32);
+    }
   }
   for (const side of [-quarter, quarter]) {
-    stitch(t => atDepth(side, t * shoulderEnd * arm, .085), pal.thread, .07, 8);
-    stitch(t => atDepth(side, lerp(arm, length, t), .075), pal.seam, .065, 88);
+    if (!openTop) stitch(t => atDepth(side, t * shoulderEnd * arm, .085), pal.thread, .07, 8);
+    stitch(t => atDepth(side, lerp(openTop ? sideDepth : arm, length, t), .075), pal.seam, .065, 88);
   }
-  if (gathered)
+  if (strappy) {
+    sewShoulderStraps(parent, form, top, atDepth, frontEdge, backEdge, strapX, strapWidth,
+      style.strapLength ?? referenceLength, pal.zones?.straps ?? pal);
+  }
+  if (bustier) {
+    const bodice = pal.zones?.bodice ?? pal;
+    for (const rear of [false, true]) for (const sign of [-1,1]) {
+      stitch(t => {
+        const y = lerp(style.princessTopY ?? levels[0].y, waistY, t);
+        const x = bodiceLevel(levels, y, "princessX") + (rear ? -.5 : .5) * frontExtraAt(y);
+        const a = (rear ? Math.PI : 0) + sign * angleAtWidth(x / cutWidth(rear, false, y));
+        return atDepth(a, y, .095);
+      }, bodice.seam, .09, 55);
+    }
+  }
+  if (waistSeam)
     stitch(t => atDepth(t * TAU, waistY, .075), pal.seam, .115, 110);
   for (const h of [0, cm(d.s.hem, 2.5)])
     stitch(t => atDepth(t * TAU, length - h, .07), h ? pal.thread : pal.seam, h ? .057 : .09, 124);

@@ -5,6 +5,13 @@ const byPiece = new Map(Object.entries(catalog).flatMap(([id, group]) =>
 
 export function zoneForPiece(project, pieceId) {
   const garment = project?.garment ?? "skirt";
+  if (garment === "trousers") {
+    const [base, leg] = pieceId.split(":");
+    if (leg === "left-leg" || leg === "right-leg")
+      return byPiece.get(base) === "pockets" && project.settings?.fabricZones?.pockets ? "pockets" : leg;
+  }
+  if (garment === "dress" && project.patternId === "strapless-dress" && ["front", "back", "side-front", "side-back"].includes(pieceId))
+    return "bodice";
   if (garment === "dress" && (pieceId === "front" || pieceId === "back"))
     return project.patternId === "gathered-dress" ? "bodice" : pieceId;
   if (garment === "skirt" && /^(front|back)(-upper|-lower)?$/.test(pieceId))
@@ -21,10 +28,15 @@ export function zoneForPiece(project, pieceId) {
 
 export function fabricZones(project, draft) {
   const visible = new Set();
+  if (project?.garment === "trousers" && draft?.garment === "trousers") {
+    visible.add("left-leg");
+    visible.add("right-leg");
+  }
   for (const piece of draft?.pieces ?? []) {
     if (piece.material && piece.material !== "fabric") continue;
     if (piece.materialCuts && !piece.materialCuts.some(cut => cut.material === "fabric")) continue;
     visible.add(zoneForPiece(project, piece.id));
+    if (piece.sourceId && byPiece.get(piece.sourceId) === "pockets") visible.add("pockets");
   }
   return Object.entries(catalog)
     .filter(([id]) => visible.has(id))

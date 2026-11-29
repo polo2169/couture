@@ -7,7 +7,8 @@ from .patch_pockets import CLASSIC, panel_design, placement, pocket_piece
 from .pattern import PROFILE_MEASURES, _mark, _number
 
 
-DRESS_MODELS = {"a-line-dress": "Robe trapèze", "gathered-dress": "Robe à taille froncée"}
+DRESS_MODELS = {"a-line-dress": "Robe trapèze", "gathered-dress": "Robe à taille froncée",
+                "strappy-dress": "Robe à bretelles", "strapless-dress": "Robe bustier"}
 
 
 def _balance(width, center_flat, y, toward):
@@ -48,6 +49,9 @@ def _gathered_skirt(pid, width, hip, hem_width, hip_depth, length, allowance, he
 
 def draft_dress(project, m, s, profile, allowance, hem):
     model = project.get("patternId", "a-line-dress")
+    if model in ("strappy-dress", "strapless-dress"):
+        from .dress_bodices import draft_open_dress
+        return draft_open_dress(model, m, s, profile, allowance, hem)
     gathered = model == "gathered-dress"
     child = profile == "enfant"
     scale = m["height"] / PROFILE_MEASURES[profile]["height"]

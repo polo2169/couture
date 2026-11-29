@@ -164,7 +164,7 @@ def _near_detail(path, detail, margin, closed=False):
 
 def _check_details(panel, path, half, width, functional):
     for m in panel["marks"]:
-        if m.get("hand") and m["hand"] != half:
+        if m.get("hand") not in (None, "milieu", half):
             continue
         closed = m["type"] in ("dart", "pleat", "pocket-position")
         if m["type"] not in ("zip", "slit") and not (closed and functional):
@@ -182,10 +182,10 @@ def _zipper(zipper, panels, pieces, supplies, instructions, allowance, origin, l
         x, y = path[-1]
         inward = 1 if place in ("front", "back") else -1
         zip_mark = _mark("zip", f"Pose zip · {label}", *path)
+        end_mark = _mark("notch", f"Arrêt zip · {label}", (x, y), (x + inward * .7, y))
         if place in ("left", "right"):
-            zip_mark["hand"] = "gauche" if place == "left" else "droite"
-        panel["marks"].extend([zip_mark,
-                               _mark("notch", f"Arrêt zip · {label}", (x, y), (x + inward * .7, y))])
+            zip_mark["hand"] = end_mark["hand"] = "gauche" if place == "left" else "droite"
+        panel["marks"].extend([zip_mark, end_mark])
     zipper["startDepth"] = origin
     kind = "apparente" if zipper["visible"] else "invisible"
     supplies.append(f"Glissière {kind} de {length:g} cm")
@@ -273,8 +273,8 @@ def _seam_placket(b, panels, width, origin, limit, garment, instructions):
         marks = [(x + shift, y) for x, y in route]
         hand = "gauche" if place == "left" else "droite" if place == "right" else "milieu"
         _check_details(panel, route, hand, width, True)
-        panel["marks"].append(_mark("placket", f"Piquage patte · {label}", *marks))
-        panel["marks"].append(_mark("notch", f"Pied de patte · {label}", route[-1], marks[-1]))
+        panel["marks"].append(dict(_mark("placket", f"Piquage patte · {label}", *marks), hand=hand))
+        panel["marks"].append(dict(_mark("notch", f"Pied de patte · {label}", route[-1], marks[-1]), hand=hand))
     instructions.append(f"Au {label}, réserver l’ouverture jusqu’au cran. Appliquer une patte sur chaque "
                         f"bord au trait de piquage, à {width/2:g} cm de la couture d’origine. "
                         "Dégarnir les marges après piqûre. Superposer les deux pattes sur leur axe.")
@@ -322,7 +322,7 @@ def _inset_placket(b, panels, width, origin, limit, at, dx, instructions):
         across_pleat |= len(sections) > 1
         for section in sections:
             _check_details(panel, section, half, width, True)
-            panel["marks"].append(_mark("placket", f"Fente à ouvrir · {half}", *section))
+            panel["marks"].append(dict(_mark("placket", f"Fente à ouvrir · {half}", *section), hand=half))
     length = depths[samples[-1]]
     distances = [depths[s] for s in stations]
     if across_pleat:
@@ -357,7 +357,7 @@ def _button_row(b, panels, pieces, supplies, instructions, allowance, origin, li
         if b["mode"] == "decorative":
             flat = _flat_button_paths(panel, [pt])[0]
             _check_details(panel, flat, half, b["diameter"], False)
-            panel["marks"].append(_mark("button", f"Bouton {i+1} · {half}", *flat))
+            panel["marks"].append(dict(_mark("button", f"Bouton {i+1} · {half}", *flat), hand=half))
     supplies.append(f"{b['count']} bouton(s) de {b['diameter'] * 10:g} mm")
     if b["mode"] == "decorative":
         instructions.append(f"Coudre les boutons décoratifs aux points du {label}. Sur les pièces en miroir "

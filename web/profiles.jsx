@@ -200,7 +200,7 @@ export function ProfilesDialog({ p, edit, close }) {
           [type]: measures,
         },
         profileLengths: lengths,
-        settings: switchFit(old, type, length),
+        settings: switchFit(old, type, length, measures),
         measurementReference: {
           id: card.id,
           revision: snapshot.revision,

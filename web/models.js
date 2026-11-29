@@ -31,6 +31,24 @@ export const MODELS = [
     },
   },
   {
+    id: "strappy-dress",
+    patternId: "strappy-dress",
+    garment: "dress",
+    name: "Robe à bretelles",
+    subtitle: "Bretelles rapportées · ligne évasée",
+    color: "#577F96",
+    description: "Deux bretelles en tissu relient le devant au dos. Une doublure finit le haut de la robe et enferme les extrémités des bretelles. Leur largeur et leur longueur se règlent sur le patron.",
+  },
+  {
+    id: "strapless-dress",
+    patternId: "strapless-dress",
+    garment: "dress",
+    name: "Robe bustier",
+    subtitle: "Corsage à découpes · jupe lisse",
+    color: "#934F61",
+    description: "Le corsage sans bretelles épouse le buste grâce à ses découpes verticales. La doublure porte les baleines souples et le ruban de taille. Une jupe évasée rejoint le corsage à la taille.",
+  },
+  {
     id: "five-pocket-jeans",
     patternId: "five-pocket-jeans",
     garment: "trousers",
@@ -193,6 +211,11 @@ export function modelOf(project) {
 export function modelFit(patternId, garment, profile) {
   const child = profile === "enfant";
   if (garment === "dress") {
+    if (patternId === "strapless-dress")
+      return { ease: child ? 4 : 3, hipEase: child ? 6 : 8, flare: 34, hem: 3 };
+    if (patternId === "strappy-dress")
+      return { ease: child ? 6 : 8, hipEase: child ? 6 : 8, flare: 24, hem: 3,
+        strapWidth: child ? 1.5 : profile === "homme" ? 2.5 : 2 };
     const gathered = patternId === "gathered-dress";
     return {
       ease: (gathered ? 8 : 10) - (child ? 2 : 0),

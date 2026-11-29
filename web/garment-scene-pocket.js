@@ -29,7 +29,52 @@ function columnsFor(outline) {
   });
 }
 
-export function sewnPatch(parent, outline, place, palette, denim = false) {
+// Offset by a constant seam distance from each edge, including the diagonal
+// sides of a jean pocket. Scaling towards the centre made the rows converge.
+function insetOutline(outline, margin) {
+  const normals = outline.map(([x,y], i) => {
+    const [a,b] = outline[(i + 1) % outline.length];
+    const length = Math.hypot(a - x, b - y) || 1;
+    return [(y - b) / length, (a - x) / length];
+  });
+  return outline.map(([x,y], i) => {
+    const [a,b] = normals[(i + normals.length - 1) % normals.length];
+    const [c,d] = normals[i];
+    const scale = margin / Math.max(.35, 1 + a*c + b*d);
+    return [x + scale * (a + c), y + scale * (b + d)];
+  });
+}
+
+function trouserPocketStitches(parent, outline, surface, pal, denim, height) {
+  const follow = (path, material, radius, lift) => {
+    const points = [];
+    for (let i = 1; i < path.length; i++) {
+      const [x,y] = path[i - 1], [a,b] = path[i];
+      const n = Math.max(1, Math.ceil(Math.hypot(a-x, b-y) / .48));
+      for (let j = i === 1 ? 0 : 1; j <= n; j++)
+        points.push(surface(MathUtils.lerp(x,a,j/n), MathUtils.lerp(y,b,j/n), lift));
+    }
+    tube(parent, points, radius, material, Math.max(4, points.length), 5);
+  };
+  const [a,b] = outline;
+  const close = [...outline, a];
+  follow(close, pal.seam, denim ? .113 : .088, -.015);
+  const thread = denim ? pal.topstitch : pal.thread;
+  for (const width of denim ? [.21, .53] : [.24]) {
+    const edge = insetOutline(outline, width);
+    // The pocket is sewn down its sides and around its base. Its turned top
+    // has a separate line of stitching, set back from the opening.
+    follow([...edge.slice(1), edge[0]], thread, denim ? .068 : .057, .065);
+  }
+  const hem = Math.min(1.9, height * .17);
+  follow([[a[0]+.2,a[1]+hem],[b[0]-.2,b[1]+hem]], thread, .065, .065);
+  for (const [start, direction] of [[a,1],[b,-1]]) {
+    follow([[start[0]+direction*.16,start[1]+.20],[start[0]+direction*.23,start[1]+.92]],
+      thread, denim ? .113 : .087, .08);
+  }
+}
+
+export function sewnPatch(parent, outline, place, palette, denim = false, trouser = false) {
   const pal = palette.zones?.pockets ?? palette;
   if (!outline?.length) return;
   const columns = columnsFor(outline);
@@ -43,6 +88,10 @@ export function sewnPatch(parent, outline, place, palette, denim = false) {
   const across = columns.length - 1,
     down = Math.max(5, Math.ceil(sizeY));
   const uv = [];
+  const clothLift = (u,v) => trouser
+    ? .145 + .20 * Math.sin(Math.PI*u) * Math.sin(Math.PI*v) +
+      .12 * Math.sin(Math.PI*u) * Math.exp(-((v/.12)**2))
+    : .21 + .21 * Math.sin(Math.PI*u) * Math.sin(Math.PI*v);
   const geometry = surfaceMesh(
     (u, v) => {
       const [x, a, b] = columns[Math.round(u * across)];
@@ -52,7 +101,7 @@ export function sewnPatch(parent, outline, place, palette, denim = false) {
       return place(
         x,
         y,
-        0.21 + 0.21 * Math.sin(Math.PI * widthFraction) * Math.sin(Math.PI * v),
+        clothLift(widthFraction, v),
       );
     },
     across,
@@ -73,6 +122,19 @@ export function sewnPatch(parent, outline, place, palette, denim = false) {
   geometry.setAttribute("uv1", fabricCm);
   const fabric = mesh(parent, geometry, pal.pocket);
   fabric.userData.zone = "pocket";
+  if (trouser) {
+    const surface = (x, y, lift) => {
+      let i = 1;
+      while (i < across && columns[i][0] < x) i++;
+      const [x0,a0,b0] = columns[i-1], [x1,a1,b1] = columns[i];
+      const t = MathUtils.clamp((x - x0) / (x1 - x0), 0, 1);
+      const a = MathUtils.lerp(a0,a1,t), b = MathUtils.lerp(b0,b1,t);
+      const v = MathUtils.clamp((y-a) / Math.max(.001,b-a),0,1);
+      return place(x, y, clothLift((x-left)/sizeX,v) + lift);
+    };
+    trouserPocketStitches(parent, outline, surface, pal, denim, sizeY);
+    return;
+  }
 
   const strokes = denim ? [0, 0.045, 0.115] : [0, 0.055];
   for (const inset of strokes) {

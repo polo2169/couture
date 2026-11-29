@@ -10,8 +10,17 @@ _piece_zones = {pid: key for key, group in _catalog.items() for pid in group["pi
 
 def zone_for_piece(project, piece_id):
     garment = project.get("garment", "skirt")
-    if garment == "dress" and piece_id in ("front", "back"):
-        return "bodice" if project.get("patternId") == "gathered-dress" else piece_id
+    if garment == "trousers":
+        base, _, leg = piece_id.partition(":")
+        if leg in ("left-leg", "right-leg"):
+            if _piece_zones.get(base) == "pockets" and "pockets" in project.get("settings", {}).get("fabricZones", {}):
+                return "pockets"
+            return leg
+    if garment == "dress":
+        if project.get("patternId") == "strapless-dress" and piece_id in ("front", "side-front", "back", "side-back"):
+            return "bodice"
+        if piece_id in ("front", "back"):
+            return "bodice" if project.get("patternId") == "gathered-dress" else piece_id
     if garment == "skirt" and piece_id in ("front", "back", "front-upper", "front-lower", "back-upper", "back-lower"):
         return piece_id.split("-")[0]
     if garment == "shirt":

@@ -138,7 +138,7 @@ export function MannequinPanel({ p, draft, edit, guide, profiles, allMeasurement
         measures,
         profileMeasures: profiles,
         profileLengths: lengths,
-        settings: switchFit(old, k, length),
+        settings: switchFit(old, k, length, measures),
       };
     });
   }
@@ -366,6 +366,14 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
                 <p className="cutting-note">À 1,5 ×, on fronce 15 cm de jupe sur 10 cm de corsage.</p>
               </>
             )}
+            {p.patternId === "strappy-dress" && <>
+              <Slider id="reg-strap-width" label="Largeur de bretelle finie"
+                value={p.settings.strapWidth ?? draft?.style?.strapWidth ?? 2}
+                min={0.8} max={5} step={0.1} onChange={(v) => set("strapWidth", v)} />
+              <Slider id="reg-strap-length" label="Longueur entre attaches"
+                value={p.settings.strapLength ?? draft?.style?.strapLength ?? Math.round((p.measures.hpsToWaistBack ?? 40) * 6.5) / 10}
+                min={limits.strapLength[0]} max={limits.strapLength[1]} step={0.1} onChange={(v) => set("strapLength", v)} />
+            </>}
           </>
         ) : (
           <>
@@ -390,7 +398,9 @@ export function GarmentPanel({ p, draft, edit, tab, setTab, onCut, onFastening, 
         )}
         {garment === "dress" && tab === "finitions" && (
           <p className="cutting-note">
-            Encolure et emmanchures au biais. Fermeture invisible au milieu du dos{draft?.style?.zipLength ? " · " + fmt(draft.style.zipLength) + " cm" : ""}.
+            {p.patternId === "strappy-dress" ? "Bretelles prises entre le dessus et la doublure du buste."
+              : p.patternId === "strapless-dress" ? "Corsage doublé, baleines souples et ruban de taille."
+              : "Encolure et emmanchures au biais."} Fermeture invisible au milieu du dos{draft?.style?.zipLength ? " · " + fmt(draft.style.zipLength) + " cm" : ""}.
           </p>
         )}
         {!tailoredTop(garment) && <>

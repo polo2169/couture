@@ -946,6 +946,8 @@ def garment_pattern(project):
     extra = {"shirt": ("shoulderSlope", "hpsToWaistBack", "waistToArmpit", "biceps", "wrist"),
              "dress": ("shoulderSlope", "hpsToWaistBack", "waistToArmpit"),
              "trousers": ("crotchToKnee", "knee", "ankle")}.get(garment, ())
+    if model_id == "strapless-dress":
+        extra += ("upperBust", "underBust", "hpsToBust")
     for key in extra:
         if key in measures:
             low, high, label = OPTIONAL[key]
@@ -970,6 +972,9 @@ def garment_pattern(project):
         else:
             draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
         result = draft(project, m, s, profile, allowance, hem)
+    if garment == "trousers" and s.get("fabricZones"):
+        from .trouser_sides import separate_legs
+        separate_legs(project, result, hem)
     fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
     material_moves = s.get("materialPlacements", {})

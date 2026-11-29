@@ -1,6 +1,7 @@
 """Ranges for optional body measurements, in cm except shoulder slope in degrees."""
 
 OPTIONAL = {
+    "upperBust": (38, 210, "tour de haut de poitrine"), "underBust": (34, 205, "tour de dessous de poitrine"),
     "biceps": (12, 68, "tour de bras"), "hpsToBust": (10, 55, "base du cou à la poitrine"),
     "hpsToWaistBack": (20, 75, "base du cou à la taille dos"), "waistToArmpit": (6, 45, "taille à l’aisselle"),
     "shoulderToElbow": (12, 55, "épaule au coude"), "shoulderSlope": (1, 35, "pente d’épaule"),

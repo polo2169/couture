@@ -7,6 +7,8 @@ import "./measurements.css";
 const tips = {
   height: "Du sol au sommet de la tête, pieds nus.",
   chest: "À l’horizontale, au plus fort de la poitrine.",
+  upperBust: "Faire passer le ruban sous les aisselles et au-dessus du saillant de la poitrine, sans serrer.",
+  underBust: "Mesurer à l’horizontale directement sous la poitrine, en respirant normalement.",
   neck: "À la base du cou, là où repose le pied de col.",
   shoulder: "Dans le dos, d’une pointe d’épaule à l’autre.",
   shoulderSlope: "Angle entre l’horizontale et la ligne qui relie la base du cou à la pointe de l’épaule.",
@@ -38,7 +40,8 @@ export function MeasurementDialog({ p, edit, close }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const extra = garment === "shirt" ? ["shoulderSlope", "hpsToWaistBack", "waistToArmpit", "biceps", "wrist"]
-    : garment === "trousers" ? ["crotchToKnee", "knee", "ankle"] : [];
+    : garment === "trousers" ? ["crotchToKnee", "knee", "ankle"]
+    : p.patternId === "strapless-dress" ? ["upperBust", "underBust", "hpsToBust"] : [];
   const active = new Set([...measureKeys(garment, p.patternId), ...extra]);
   const fields = measurementGroups[group].fields;
   function update(key, value) {

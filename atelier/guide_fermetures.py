@@ -21,6 +21,8 @@ def marked(draft, kind, prefix=""):
 
 def fastening_steps(draft):
     """Return operations on the body, and buttons to finish after the first fitting."""
+    if "fasteningPieces" in draft:
+        draft = {**draft, "pieces": draft["fasteningPieces"]}
     fasteners = draft.get("fasteners") or {}
     opening, finish = [], []
     zip_ = fasteners.get("zip")
@@ -62,9 +64,9 @@ def fastening_steps(draft):
         diameter = number(buttons["diameter"] * 10)
         if buttons["mode"] == "decorative":
             panels = [pid for pid in marked(draft, "button", "Bouton ")
-                      if pid.startswith(("front", "back")) or pid in ("pocket-facing", "coin-pocket")]
+                      if pid.startswith(("front", "back")) or pid.partition(":")[0] in ("pocket-facing", "coin-pocket")]
             pocket = (" Garder le sac de poche libre en cousant le bouton sur la seule épaisseur extérieure."
-                      if any(p in ("back-patch", "pocket-facing", "coin-pocket") for p in panels) else "")
+                      if any(p.partition(":")[0] in ("back-patch", "pocket-facing", "coin-pocket") for p in panels) else "")
             finish.append(step(f"Coudre {buttons_label} de décoration", panels,
                 f"Placer {buttons_label} de {diameter} mm aux points numérotés du {place}. Chaque point "
                 "désigne une seule position sur le vêtement. Respecter la moitié indiquée sur le patron "

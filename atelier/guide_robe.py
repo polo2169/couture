@@ -3,6 +3,8 @@ from .guide_fermetures import number, step
 
 
 def dress_steps(draft):
+    if draft.get("patternId") in ("strappy-dress", "strapless-dress"):
+        return _open_dress_steps(draft)
     style = draft["style"]
     ids = {piece["id"] for piece in draft["pieces"]}
     gathered = "skirt-front" in ids
@@ -67,4 +69,84 @@ def dress_steps(draft):
              f"replier l’ourlet de {number(draft['hem'])} cm sur l’envers. Répartir au fer le léger excédent "
              "du bord évasé, bâtir puis piquer. Retirer les fils de bâti et repasser."),
     ])
+    return steps
+
+
+def _open_dress_steps(draft):
+    style = draft["style"]
+    strappy = draft["patternId"] == "strappy-dress"
+    bodice = ["front", "back"] if strappy else ["front", "side-front", "back", "side-back"]
+    skirt = ["front", "back"] if strappy else ["skirt-front", "skirt-back"]
+    lining = ["lining-front", "lining-back"] if strappy else bodice
+    steps = []
+    if strappy:
+        steps.append(step("Préparer les deux bretelles", ["strap"],
+                          f"Repasser chaque bande en deux dans le sens de la longueur, puis rouvrir. "
+                          "Rabattre chacun des longs bords coupés jusqu’au pli central. Refermer la bande "
+                          f"et surpiquer les deux longs côtés. La largeur finie est de {number(style['strapWidth'])} cm. "
+                          f"Marquer les lignes de pose à 1 cm des bouts, espacées de {number(style['strapLength'])} cm."))
+    else:
+        steps.append(step("Bâtir le bustier et vérifier sa tenue", bodice,
+                          "Sur une toile, reporter les crans de poitrine et de sous-poitrine. Épingler les petits côtés "
+                          "sur les milieux correspondants en faisant coïncider les lignes de piqûre. Bâtir les découpes "
+                          "et les côtés. Fermer provisoirement le dos sur le tracé. Essayer debout puis assis. Le bord "
+                          "supérieur doit suivre le buste et la taille rester confortable. Reporter les corrections sur "
+                          "les pièces extérieures et la doublure avant de couper le tissu définitif."))
+    if any(p["id"] == "pocket" for p in draft["pieces"]):
+        steps.append(step("Poser les poches sur le devant déplié", ["pocket", skirt[0]],
+                          "Surfiler le bord du haut de chaque poche, le rentrer de 2,5 cm et le piquer. Repasser "
+                          "les marges des côtés et du fond vers l’envers. Bâtir la paire sur les repères du devant, "
+                          "puis surpiquer le contour en laissant le haut ouvert. Renforcer ses extrémités."))
+    if strappy:
+        steps.extend([
+            step("Préparer la robe et sa doublure de buste", [*bodice, *lining],
+                 "Piquer les côtés de la robe endroit contre endroit. Assembler de même les côtés de la doublure. "
+                 "Repasser les coutures. Faire au bas de la doublure un double rentré de 0,75 cm et le piquer. "
+                 "Laisser le milieu dos ouvert dans les deux matières."),
+            step("Bâtir et essayer les bretelles", ["strap", "front", "back"],
+                 "Placer les extrémités sur l’endroit des plateaux repérés au devant et au dos. Les bretelles "
+                 "pendent vers l’intérieur de la robe. Aligner les lignes de pose et contrôler que chaque bande "
+                 "reste à plat sur l’épaule. Bâtir. Essayer, ajuster la longueur, puis reporter les mêmes valeurs à droite et à gauche."),
+        ])
+    else:
+        steps.extend([
+            step("Assembler les découpes et les côtés du corsage", bodice,
+                 "Piquer le petit côté devant au milieu devant du même côté, endroit contre endroit, en alignant "
+                 "les crans de poitrine et de sous-poitrine. Faire de même au dos. Piquer les côtés et repasser "
+                 "les coutures ouvertes sur un coussin de repassage. Répéter sur la doublure. Garder les milieux dos ouverts."),
+            step("Monter les six baleines sur la doublure", bodice,
+                 "Centrer une coulisse sur l’envers de chacune des quatre découpes et de chacune des deux coutures "
+                 "de côté de la doublure. Piquer ses bords en laissant les bouts accessibles. "
+                 f"Couper deux baleines souples de {number(style['frontBoneLength'])} cm pour les découpes devant, "
+                 f"deux de {number(style['backBoneLength'])} cm pour les découpes dos et deux "
+                 f"de {number(style['sideBoneLength'])} cm pour les côtés. Arrondir et protéger les extrémités. "
+                 "Glisser les baleines et arrêter les coulisses en gardant un jeu de 1 cm aux lignes de couture du haut et de la taille."),
+            step("Assembler la jupe et la réunir au corsage", [*bodice, *skirt],
+                 "Piquer les côtés de la jupe endroit contre endroit et les repasser. Épingler la jupe à la taille "
+                 "du corsage extérieur, endroit contre endroit. Aligner les milieux, les côtés et les crans de découpe. "
+                 "Piquer puis coucher la marge vers le corsage. Laisser le milieu dos libre."),
+        ])
+    back = ["back"] if strappy else ["back", "skirt-back"]
+    steps.append(step("Poser la fermeture invisible au milieu dos", back,
+                      f"Surfiler les bords. Bâtir puis piquer les rubans de la glissière de {number(style['zipLength'])} cm "
+                      "sur l’endroit du dos, dents le long de la couture et arrêts supérieurs juste sous le bord fini. "
+                      "Si le zip doit être raccourci, créer un nouvel arrêt en bas. "
+                      + ("Aligner les coutures de taille avant de piquer le second ruban. " if not strappy else "")
+                      + "Fermer le zip, vérifier le raccord en haut et piquer le milieu dos depuis l’arrêt jusqu’au bas."))
+    steps.append(step("Retourner le bord supérieur avec la doublure", [*bodice, *lining] if strappy else bodice,
+                      "Ouvrir le zip. Épingler la doublure sur la robe, endroit contre endroit. "
+                      + ("Prendre les bretelles en sandwich à leurs quatre repères. " if strappy else "")
+                      + "Piquer tout le bord supérieur à 1 cm. Dégarnir, cranter les courbes et sous-piquer sur la doublure "
+                      "partout où le pied peut passer. Retourner et presser. Rabattre les bords dos de la doublure sur "
+                      "les rubans du zip et les fixer à la main en laissant les dents libres."))
+    if not strappy:
+        steps.append(step("Fixer le ruban intérieur de taille", bodice,
+                          f"Couper le gros-grain à {style['waistStayLength']} cm, réserve de croisure et replis compris. "
+                          "Essayer le ruban à la taille, assis et debout, marquer une fermeture confortable puis replier "
+                          "les bouts et poser l’agrafe au dos. Rentrer le bas de la doublure sur la couture de taille et "
+                          "le fixer. Maintenir le gros-grain sur l’envers aux coutures côté et aux découpes, à travers "
+                          "les marges, en laissant les extrémités libres pour fermer l’agrafe avant le zip."))
+    steps.append(step("Régler et piquer l’ourlet", skirt,
+                      f"Essayer la robe fermée, marquer le bas à hauteur régulière, puis surfiler et replier l’ourlet "
+                      f"de {number(draft['hem'])} cm sur l’envers. Répartir l’excédent de tissu au fer, bâtir puis piquer."))
     return steps

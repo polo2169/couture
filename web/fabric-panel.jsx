@@ -183,11 +183,13 @@ export function FabricPanel({ p, draft, edit }) {
   const zones = fabricZones(p, draft);
   const zone = zones.find((item) => item.id === chosenZone)?.id || "";
   const override = p.settings.fabricZones?.[zone];
+  const followsLeg = p.garment === "trousers" && zone === "pockets" &&
+    (p.settings.fabricZones?.["left-leg"] || p.settings.fabricZones?.["right-leg"]);
+  const inheritedLegs = followsLeg && !override;
   const current = fabricProject(p, zone);
   const camera = useRef(null),
     picker = useRef(null);
   const f = selectedFabric(current),
-    url = tileUrl(current),
     selected = zone && !override ? "inherit" : f.kind === "photo" ? f.sampleId : f.kind;
   const original = modelById(p.patternId);
   useEffect(() => {
@@ -264,17 +266,15 @@ export function FabricPanel({ p, draft, edit }) {
         </label>
       )}
       <div className="fabric-choice">
-        <span
-          className="cloth-sample fabric-tile"
-          style={
-            url
-              ? {
-                  backgroundImage: 'url("' + url + '")',
-                  backgroundSize: "100% 100%",
-                }
-              : { "--cloth": current.settings.color }
-          }
-        />
+        <span className="fabric-tile">
+          {(inheritedLegs ? ["left-leg", "right-leg"] : [zone]).map(id => {
+            const cloth = fabricProject(p, id);
+            const url = tileUrl(cloth);
+            return <span key={id} className="cloth-sample" style={url ?
+              { backgroundImage: 'url("' + url + '")', backgroundSize: "cover" } :
+              { "--cloth": cloth.settings.color }} />;
+          })}
+        </span>
         <label>
           Étoffe
           <select
@@ -282,7 +282,7 @@ export function FabricPanel({ p, draft, edit }) {
             value={selected}
             onChange={(e) => select(e.target.value)}
           >
-            {zone && <option value="inherit">Utiliser le tissu principal</option>}
+            {zone && <option value="inherit">{followsLeg ? "Suivre le tissu de chaque jambe" : "Utiliser le tissu principal"}</option>}
             <optgroup label="Nuancier de l’atelier">
               {Object.entries(FABRICS).map(([id, name]) => (
                 <option key={id} value={id}>
@@ -302,6 +302,9 @@ export function FabricPanel({ p, draft, edit }) {
           </select>
         </label>
       </div>
+      {(zone === "left-leg" || zone === "right-leg") && (
+        <p className="fabric-fit-note">Gauche et droite se lisent sur le pantalon porté. Ce choix couvre le devant et le dos de la jambe.</p>
+      )}
       {f.kind !== "photo" && (
         <div className="swatches" aria-label="Couleur du tissu">
           {[
@@ -329,7 +332,7 @@ export function FabricPanel({ p, draft, edit }) {
           </label>
         </div>
       )}
-      {motif(f.kind) && (
+      {!inheritedLegs && motif(f.kind) && (
         <div className="fabric-pattern-settings">
           <NumberField
             label="Largeur du motif"
@@ -358,7 +361,7 @@ export function FabricPanel({ p, draft, edit }) {
       </div>
       {zone && override && (
         <button type="button" className="text-btn fabric-reset" onClick={() => apply(null)}>
-          <RotateCcw size={13} /> Rétablir le tissu principal
+          <RotateCcw size={13} /> {followsLeg ? "Suivre le tissu de chaque jambe" : "Rétablir le tissu principal"}
         </button>
       )}
       <input

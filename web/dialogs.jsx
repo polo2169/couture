@@ -110,6 +110,10 @@ export function Guide({ close, garment, patternId }) {
             <dd>Relève en degrés l’angle entre la ligne d’épaule et l’horizontale.</dd>
           </>
         )}
+        {patternId === "strapless-dress" && <>
+          <dt>Haut et dessous de poitrine</dt>
+          <dd>Pour ajuster les découpes du bustier, relève le tour juste au-dessus de la poitrine, puis le tour juste en dessous. Renseigne ces deux valeurs dans Toutes les mensurations.</dd>
+        </>}
         {tailoredTop(garment) && (
           <>
             <dt>Mesures du buste</dt>

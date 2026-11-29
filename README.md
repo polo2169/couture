@@ -1,6 +1,6 @@
 # Lisière — atelier de couture
 
-Lisière permet d’ajuster des jupes, chemises, pantalons, gilets et vestes sur un mannequin femme, homme ou enfant, puis d’imprimer le patron et le plan de coupe à la maison. Le Mac conserve les projets et effectue les calculs. Un PC ou un iPad du foyer accède au même atelier dans son navigateur.
+Lisière permet d’ajuster des robes, jupes, chemises, pantalons, gilets et vestes sur un mannequin femme, homme ou enfant, puis d’imprimer le patron et le plan de coupe à la maison. Le Mac conserve les projets et effectue les calculs. Un PC ou un iPad du foyer accède au même atelier dans son navigateur.
 
 ## Démarrer sur le Mac
 
@@ -46,13 +46,13 @@ Le tunnel Cloudflare nommé `lisiere-couture` rejoint le service `atelier` sur l
 
 ## Essayer les vêtements
 
-Ouvrez **Patrons** pour comparer treize modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)
+Ouvrez **Patrons** pour comparer quinze modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)
 
 Sélectionnez un mannequin de référence ou celui du projet actif dans la fiche, puis **Créer un projet avec ce mannequin** pour reprendre ses mensurations. Vous pouvez aussi choisir le modèle dans **Nouveau vêtement**. Complétez la poitrine, la carrure et le poignet pour une chemise à poignets, ou le montant et l’entrejambe pour un pantalon. Réglez ensuite la longueur et l’aisance.
 
 Le jean cinq poches, le pantalon de costume et le chino sont des tracés Lisière. Sur le jean, comparez les entrées arrondies devant et l’empiècement dos. Sur le pantalon de costume, retrouvez le pli de taille et la ligne de repassage. Le chino présente un devant plat et des poches dos passepoilées. Les tutoriels Mood permettent de voir la construction photographiée du jean Calamint et la ceinture croisée du Basquiat. Mood envoie ses patrons gratuits par e-mail. [Calamint](https://blog.moodfabrics.com/the-calamint-jeans-free-sewing-pattern/) · [Basquiat](https://blog.moodfabrics.com/the-basquiat-trousers-free-menswear-sewing-pattern/)
 
-Dans **Patrons → Robes**, la **Robe trapèze** a un devant d’une seule pièce. La **Robe à taille froncée** réunit un corsage et une jupe séparés. Ajustez la longueur depuis l’épaule, l’aisance et l’évasement du bas. Sur la robe froncée, le coefficient de fronces règle la largeur de tissu à ramener à la taille. Les deux robes sont sans manches, avec une fermeture invisible au milieu dos, une finition au biais et des poches plaquées en option. Le dossier A4 indique le métrage, les repères de pose et l’ordre de montage du modèle choisi.
+Dans **Patrons → Robes**, la **Robe trapèze** a un devant d’une seule pièce. La **Robe à taille froncée** réunit un corsage et une jupe séparés. Ajustez la longueur depuis l’épaule, l’aisance et l’évasement du bas. Sur la robe froncée, le coefficient de fronces règle la largeur de tissu à ramener à la taille. Ces deux modèles sont sans manches, avec une fermeture invisible au milieu dos, une finition au biais et des poches plaquées en option. La **Robe à bretelles** propose deux bretelles en tissu réglables en largeur et en longueur, avec une doublure du haut. La **Robe bustier** comporte un corsage à découpes, une doublure, six baleines souples et une jupe évasée. Faites une toile pour régler la hauteur du décolleté et la tenue du bustier avant de couper le tissu définitif. Le dossier A4 indique les métrages, les repères de pose et l’ordre de montage du modèle choisi.
 
 Les projets de gilet et de veste utilisent les moteurs de tracé Wahid et Jaeger de FreeSewing, sur les mensurations du projet. Réglez l’aisance de poitrine et le nombre de boutons. Pour la veste, choisissez également le nombre de fentes au dos. Dans le plan de coupe, changez de matière pour consulter le placement et le métrage du tissu principal, de la doublure et des renforts.
 
@@ -67,6 +67,8 @@ Dans **Mannequin → Toutes les mensurations**, complétez le buste, les épaule
 Dans **Tissu**, choisissez une étoffe du nuancier ou utilisez **Photographier** sur iPad et **Importer une photo** sur ordinateur. Recadrez un carré et saisissez la largeur réelle de tissu qu’il représente. Le dessin se répète à cette échelle sur le mannequin et les pièces à plat. Les photos ajoutées au nuancier partagé sont accessibles aux visiteurs de l’atelier. Les sauvegardes JSON des projets avec photo incluent leur échantillon. Dans **Exporter le patron**, activez **Imprimer le motif sur les gabarits** pour retrouver l’imprimé à l’échelle sous les traits de coupe du tissu principal.
 
 Pour combiner plusieurs étoffes, choisissez une partie dans **Tissu → Appliquer le tissu à**, puis son étoffe, sa photo ou sa couleur. La robe froncée s’ouvre avec un corsage uni et une jupe en vichy. Les poches activées peuvent recevoir une troisième étoffe. Les gabarits et la notice indiquent les pièces à couper dans chaque tissu. Le plan de coupe regroupe les pièces d’une même étoffe et calcule son métrage avec la laize du projet. La sauvegarde JSON inclut les différents échantillons photographiés.
+
+Sur un pantalon, sélectionnez **Jambe gauche** ou **Jambe droite** dans le panneau Tissu. Les côtés correspondent à ceux de la personne qui porte le vêtement. Chaque choix habille le devant et le dos de la jambe. Les poches suivent leur jambe et peuvent aussi recevoir une étoffe commune dans **Poches**. Le patron identifie chaque côté et son tissu. Pour couper une jambe seule, posez le gabarit texte visible sur l’endroit du tissu.
 
 Dans les réglages du vêtement, **Forme et position des poches** permet de choisir un fond arrondi, carré ou en pointe. Déplacez la paire sur le schéma ou saisissez largeur, hauteur et distances de pose. Le patron et sa notice utilisent ces cotes. Sur le chino et le pantalon de costume, choisir une forme plaquée remplace les deux passepoils du dos. Sur la veste, ces réglages concernent les poches basses et leur doublure.
 
