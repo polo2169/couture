@@ -7,7 +7,7 @@ import sqlite3
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote_from_bytes, urlsplit
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -22,6 +22,7 @@ from .drape import drape_status, request_drape
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LISIERE_DATA", ROOT / ".atelier-data"))
+PUBLIC_HOST = os.environ.get("LISIERE_PUBLIC_HOST", "").lower()
 DEFAULT = {
     "name": "Jupe droite", "profile": "femme",
     "measures": {"height": 168, "waist": 72, "hip": 96, "hipDepth": 20},
@@ -103,9 +104,15 @@ app.include_router(profiles_router)
 
 @app.middleware("http")
 async def local_requests(request: Request, call_next):
+    host = request.headers.get("host", "").partition(":")[0].lower()
+    if PUBLIC_HOST and host == PUBLIC_HOST and request.headers.get("x-forwarded-proto") == "http":
+        raw_path = request.scope.get("raw_path") or request.scope["path"].encode()
+        path = quote_from_bytes(raw_path, safe="/%:@!$&'()*+,;=")
+        query = quote_from_bytes(request.scope["query_string"], safe="/%?:@!$&'()*+,;=")
+        location = f"https://{PUBLIC_HOST}{path}" + (f"?{query}" if query else "")
+        return Response(status_code=308, headers={"Location": location})
     if request.url.path.startswith("/api/"):
         origin = request.headers.get("origin")
-        host = request.headers.get("host", "").split(":")[0]
         if origin and urlsplit(origin).hostname != host:
             return JSONResponse({"detail":"La requête doit venir de l’atelier local."}, 403)
         if int(request.headers.get("content-length") or 0) > 250_000:

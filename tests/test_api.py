@@ -6,19 +6,22 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote
 
 from atelier import server
 
 
-async def request(method, url, data=None, origin=None):
+async def request(method, url, data=None, origin=None, *, host="atelier.test", forwarded_proto=None):
     """Issue an ASGI request in-process, including the normal middleware stack."""
     path, _, query = url.partition("?")
-    headers = [(b"host", b"atelier.test"), (b"content-type", b"application/json")]
+    headers = [(b"host", host.encode()), (b"content-type", b"application/json")]
+    if forwarded_proto:
+        headers.append((b"x-forwarded-proto", forwarded_proto.encode()))
     if origin:
         headers.append((b"origin", origin.encode()))
     scope = {
         "type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
-        "method": method, "scheme": "http", "path": path, "raw_path": path.encode(),
+        "method": method, "scheme": "http", "path": unquote(path), "raw_path": path.encode(),
         "query_string": query.encode(), "headers": headers,
         "client": ("127.0.0.1", 12000), "server": ("atelier.test", 80), "http_version": "1.1",
     }
@@ -52,6 +55,17 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         self.lifespan = server.lifespan(server.app)
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
+
+    async def test_only_public_http_redirects_to_canonical_https(self):
+        public_host = "couture.rudder-aero.com"
+        with patch.object(server, "PUBLIC_HOST", public_host):
+            target = "/patrons/a%2Fb%3Fmode?nom=Jupe%20A&v=2"
+            status, _, headers = await request("POST", target, host=public_host + ":80", forwarded_proto="http")
+            self.assertEqual(status, 308)
+            self.assertEqual(headers[b"location"].decode(), "https://" + public_host + target)
+            for host, proto in [(public_host, "https"), ("atelier.test", "http"), ("atelier.test", None)]:
+                with self.subTest(host=host, proto=proto):
+                    self.assertEqual((await request("GET", "/api/projects", host=host, forwarded_proto=proto))[0], 200)
 
     async def test_new_garments_do_not_queue_a_skirt_simulation(self):
         for garment in ("shirt", "trousers"):

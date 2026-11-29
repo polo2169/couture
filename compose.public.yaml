@@ -1,4 +1,7 @@
 services:
+  atelier:
+    environment:
+      LISIERE_PUBLIC_HOST: couture.rudder-aero.com
   tunnel:
     image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
