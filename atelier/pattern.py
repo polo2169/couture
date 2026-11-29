@@ -15,12 +15,13 @@ PROFILE_MEASURES = {
 FEATURES = ("pocket", "waistband", "pleats", "buttons", "loops", "slit", "fly", "fabricFold")
 
 
-def _number(source, key, default, low, high, label):
+def _number(source, key, default, low, high, label, *, unit="cm"):
     value = source.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError(f"{label} doit être un nombre.")
     if not low <= value <= high:
-        raise ValueError(f"{label} doit être compris entre {low:g} et {high:g} cm.")
+        suffix = f" {unit}" if unit else ""
+        raise ValueError(f"{label} doit être compris entre {low:g} et {high:g}{suffix}.")
     return float(value)
 
 
@@ -288,7 +289,7 @@ def pattern(project: dict) -> dict:
     if not isinstance(project, dict):
         raise ValueError("Le projet doit être un objet.")
     garment = project.get("garment", "skirt")
-    if garment in ("shirt", "trousers"):
+    if garment in ("shirt", "trousers", "waistcoat", "jacket"):
         from .garments import garment_pattern
         return garment_pattern(project)
     from .garments import selected_garment

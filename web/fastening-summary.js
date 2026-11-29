@@ -1,5 +1,13 @@
 import { fmt } from "./project";
 import { garmentOf, POSITIONS } from "./catalog";
+import { styledTrouser } from "./models";
+
+export function zipFinish(p, cfg) {
+  if (cfg.position === "front" && styledTrouser(p.patternId))
+    return cfg.visible ? "Zip apparent" : "Braguette sous patte";
+  return cfg.visible ? "Visible" : "Invisible";
+}
+
 export function classicZip(p) {
   if (
     garmentOf(p) !== "skirt" ||
@@ -42,6 +50,6 @@ export function fasteningSummary(p, button) {
         " cm · " +
         POSITIONS[cfg.position] +
         " · " +
-        (cfg.visible ? "Visible" : "Invisible")
+        zipFinish(p, cfg)
     : "Braguette devant";
 }

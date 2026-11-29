@@ -86,12 +86,27 @@ if ! zsystem flock -e -t 0 -f launch_fd "$lock_file"; then
   exit 0
 fi
 
-if ! command -v npm >/dev/null && [[ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]]; then
+if ! command -v node >/dev/null && [[ -s "${NVM_DIR:-$HOME/.nvm}/nvm.sh" ]]; then
   source "${NVM_DIR:-$HOME/.nvm}/nvm.sh"
 fi
-if ! command -v npm >/dev/null || ! command -v node >/dev/null ||
-   ! node -e 'const n=Number(process.versions.node.split(".")[0]); process.exit(n===18 || n===20 || n>=22 ? 0 : 1)'; then
-  print -u2 "Installez une version LTS récente de Node.js et npm, puis relancez Lisière."
+# Finder does not inherit Terminal's nvm or keg-only Homebrew PATH.
+node_engine=""
+for candidate in "${ATELIER_NODE:-}" "$(command -v node)" \
+    /opt/homebrew/opt/node@{24,22,20}/bin/node /usr/local/opt/node@{24,22,20}/bin/node \
+    "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node(NOn); do
+  if [[ -x "$candidate" ]] && "$candidate" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>=22 || (a===20 && b>=19) ? 0 : 1)'; then
+    node_engine="$candidate"
+    break
+  fi
+done
+if [[ -z "$node_engine" ]]; then
+  print -u2 "Installez Node.js 22 ou plus récent avec npm, puis relancez Lisière."
+  exit 1
+fi
+export ATELIER_NODE="$node_engine"
+export PATH="${node_engine:h}:$PATH"
+if ! command -v npm >/dev/null; then
+  print -u2 "Installez npm avec Node.js, puis relancez Lisière."
   exit 1
 fi
 

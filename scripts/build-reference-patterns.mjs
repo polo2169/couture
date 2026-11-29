@@ -1,6 +1,9 @@
 // Optional maintenance tool. Requires Node 22.12+ and a separate npm installation:
 // npm install --prefix /tmp/lisiere-freesewing @freesewing/{simon,simone,charlie,models,plugin-theme,config,plugin-transform}@4.10.2
 // node scripts/build-reference-patterns.mjs /tmp/lisiere-freesewing
+import { Wahid } from "@freesewing/wahid";
+import { Jaeger } from "@freesewing/jaeger";
+import { tailoringLabels, tailoringShape } from "./tailoring-draft.mjs";
 import { createRequire } from "node:module";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -63,9 +66,32 @@ const refs = [
     description:
       "Chino à ceinture rapportée, braguette, poches avant obliques et poches dos passepoilées. Le patron comprend les fonds et parementures de poche ainsi que les passants.",
   },
+  {
+    id: "wahid",
+    Design: Wahid,
+    name: "Wahid",
+    garment: "waistcoat",
+    model: "cisMaleAdult38",
+    profile: "homme",
+    options: {},
+    description:
+      "Gilet doublé à encolure en V et six boutons. Les devants se prolongent en pointe. Les poches passepoilées, les pinces et les parementures sont tracées séparément.",
+  },
+  {
+    id: "jaeger",
+    Design: Jaeger,
+    name: "Jaeger",
+    garment: "jacket",
+    model: "cisMaleAdult38",
+    profile: "homme",
+    options: {},
+    description:
+      "Veste sport à revers crantés, deux boutons et fente milieu dos. Ses poches basses plaquées, sa poche poitrine, son plastron de toile et ses manches en deux parties figurent sur le patron. Pour coudre la version de l’atelier, suivre la liste de coupe de son dossier A4 : deux devants et deux dos en miroir, une seule poche poitrine à gauche.",
+  },
 ];
 
 const partLabels = {
+  ...tailoringLabels,
   back: "Dos",
   collar: "Col et dessous de col",
   collarAndUndercollar: "Col et dessous de col",
@@ -90,6 +116,13 @@ const partLabels = {
   beltLoops: "Passants de ceinture",
 };
 const annotations = {
+  flbFacingSide: "Côté parementure",
+  flbLiningSide: "Côté doublure",
+  collarstand: "Pied de col",
+  undercollar: "Dessous de col",
+  foldAlongThisLine: "Plier sur cette ligne",
+  canvas: "toile tailleur",
+  specialty: "feutre de dessous de col",
   cut: "Couper",
   cutOnFoldAndGrainline: "Au pli / droit-fil",
   fabric: "tissu principal",
@@ -130,16 +163,20 @@ const vertical = (a, b) => Math.abs(a.y - b.y);
 const visible = (path) =>
   !path.hidden && path.attributes.get("class") !== "hidden";
 function inFrench(svg, ref) {
+  const labels =
+    ref.garment === "jacket" || ref.garment === "waistcoat"
+      ? tailoringLabels
+      : partLabels;
   return svg
     .replace('xml:lang="en"', 'xml:lang="fr"')
     .replace(/(<tspan\b[^>]*>)([^<>]*)(<\/tspan>)/g, (_, open, line, close) => {
       let text = line.replace(
-        /(?:plugin-annotations|simon|charlie):([a-zA-Z]+)/g,
+        /(?:plugin-annotations|simon|charlie|jaeger|wahid):([a-zA-Z]+)/g,
         (original, key) => annotations[key] || original,
       );
       const clean = text.trim();
-      if (partLabels[clean] || annotations[clean])
-        text = text.replace(clean, partLabels[clean] || annotations[clean]);
+      if (labels[clean] || annotations[clean])
+        text = text.replace(clean, labels[clean] || annotations[clean]);
       if (line.includes("plugin-annotations:cut,"))
         text = text.replace(/,/g, " ").trimEnd();
       return open + text + close;
@@ -222,7 +259,10 @@ function makePreview(ref, pieces) {
       y += rowHeight + gap;
       rowHeight = 0;
     }
-    const label = partLabels[id];
+    const label =
+      ref.garment === "jacket" || ref.garment === "waistcoat"
+        ? tailoringLabels[id]
+        : partLabels[id];
     if (!label) throw new Error("Pièce sans nom : " + id);
     const box = [x - 10, y - 10, w + 20, h + 20].map(round).join(" ");
     const path = (p) => xml(p.asPathstring());
@@ -477,9 +517,14 @@ function trousersData(parts) {
   };
 }
 
-const manifest = [];
+const selected = process.argv.slice(3);
+const previous = selected.length
+  ? JSON.parse(await readFile(join(output, "index.json"), "utf8"))
+  : [];
+const manifest = previous.filter((entry) => !selected.includes(entry.id));
 await mkdir(output, { recursive: true });
 for (const ref of refs) {
+  if (selected.length && !selected.includes(ref.id)) continue;
   const { id, Design, name, garment, profile, description } = ref,
     measures = models[ref.model];
   const pattern = new Design({
@@ -489,13 +534,43 @@ for (const ref of refs) {
   })
     .use(theme)
     .draft();
-  const native = inFrench(pattern.render(), ref);
+  const native = inFrench(pattern.render(), ref).replace(/[ \t]+$/gm, "");
   const parts = pattern.parts[0],
     pieces = Object.entries(parts).filter(
       ([, part]) => !part.hidden && part.paths.seam,
     );
-  const { settings, draft } =
-    garment === "shirt" ? shirtData(parts, ref, measures) : trousersData(parts);
+  const tailored = garment === "jacket" || garment === "waistcoat";
+  const converted = bodyMeasures(measures);
+  let settings, draft;
+  if (tailored) {
+    for (const key of [
+      "hpsToBust",
+      "hpsToWaistBack",
+      "waistToArmpit",
+      "shoulderToElbow",
+    ])
+      converted[key] = cm(measures[key]);
+    Object.assign(converted, {
+      highHip: cm(measures.hips),
+      waistToHighHip: cm(measures.waistToHips),
+      shoulderSlope: measures.shoulderSlope,
+    });
+    draft = tailoringShape(pattern, id, measures);
+    settings = {
+      length: draft.length,
+      color: garment === "jacket" ? "#51596a" : "#576367",
+      buttons: true,
+      pocket: true,
+      tailoringButtons: draft.style.buttonDepths.length,
+      chestEasePercent: pattern.settings[0].options.chestEase * 100,
+      backVents: draft.style.backVents,
+    };
+  } else {
+    ({ settings, draft } =
+      garment === "shirt"
+        ? shirtData(parts, ref, measures)
+        : trousersData(parts));
+  }
   const base = "/vendor-patterns/" + id;
   const waist = cm(measures.waist),
     seat = cm(measures.seat);
@@ -507,7 +582,7 @@ for (const ref of refs) {
     profile,
     garment,
     patternId: id,
-    measures: bodyMeasures(measures),
+    measures: converted,
     settings,
     draft: { patternId: id, garment, ...draft },
     provenance: {
@@ -545,5 +620,9 @@ for (const ref of refs) {
 }
 await writeFile(
   join(output, "index.json"),
-  JSON.stringify(manifest, null, 2) + "\n",
+  JSON.stringify(
+    refs.flatMap((ref) => manifest.filter((entry) => entry.id === ref.id)),
+    null,
+    2,
+  ) + "\n",
 );

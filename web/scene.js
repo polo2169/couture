@@ -10,6 +10,7 @@ import {
   smooth,
   cm,
   ellipse,
+  formNeck,
   mesh,
   surfaceMesh,
   tube,
@@ -33,7 +34,9 @@ function dimensions(project = {}) {
     enfant: [128, 59, 69, 14],
   };
   const defaults = presets[profile] || presets.femme;
-  const garment = ["shirt", "trousers"].includes(project.garment)
+  const garment = ["shirt", "trousers", "waistcoat", "jacket"].includes(
+    project.garment,
+  )
     ? project.garment
     : "skirt";
   const [chest, neck, shoulder, armLength, inseam, rise, thigh] = [
@@ -62,17 +65,18 @@ function dimensions(project = {}) {
   );
   const length = clamp(cm(s.length, fallbackLength), 15, 180);
   const top = height * (profile === "enfant" ? 0.255 : 0.273);
-  const floor =
-    garment === "shirt"
-      ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
-      : -Math.max(
-          height * 0.48,
-          length + height * (garment === "trousers" ? 0.045 : 0.12),
-        );
-  const beltHeight = garment === "shirt" || s.waistband === false ? 0 : 3;
+  const upperBody = ["shirt", "waistcoat", "jacket"].includes(garment);
+  const floor = upperBody
+    ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
+    : -Math.max(
+        height * 0.48,
+        length + height * (garment === "trousers" ? 0.045 : 0.12),
+      );
+  const beltHeight = upperBody || s.waistband === false ? 0 : 3;
   return {
     profile,
     garment,
+    upperBody,
     patternId: project.patternId,
     chest,
     neck,
@@ -94,7 +98,7 @@ function dimensions(project = {}) {
 }
 
 // An irregular but periodic weave avoids visible texture seams at the centre back.
-function weave() {
+function weave(kind = "canvas") {
   const tile = document.createElement("canvas");
   tile.width = tile.height = 128;
   const ctx = tile.getContext("2d");
@@ -105,9 +109,25 @@ function weave() {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       const warp = x % 4 === 0 ? -17 : x % 4 === 1 ? 8 : 0;
       const weft = y % 3 === 0 ? -8 : 3;
+      const diagonal =
+        (x + (kind === "wool" && (x >> 3) % 2 ? -y : y) + 128) % 8;
+      const twill =
+        kind === "denim"
+          ? diagonal < 3
+            ? -46
+            : 3
+          : kind === "twill"
+            ? diagonal < 3
+              ? -24
+              : 3
+            : kind === "wool"
+              ? diagonal < 3
+                ? -17
+                : 1
+              : 0;
       const v = clamp(
-        244 + warp + weft + 6 * (seed / 4294967296 - 0.5),
-        185,
+        244 + warp + weft + twill + 6 * (seed / 4294967296 - 0.5),
+        152,
         255,
       );
       const i = (y * 128 + x) * 4;
@@ -176,6 +196,15 @@ function palette(clothTexture, settings) {
       userData: { reversibleCloth: true },
     }),
     button: mat("#734d38", { roughness: 0.42 }),
+    topstitch: mat("#c38f4d"),
+    lining: mat(color, {
+      roughness: 0.45,
+      userData: { reversibleCloth: true },
+    }),
+    lapel: mat(color, {
+      map: clothTexture,
+      userData: { reversibleCloth: true },
+    }),
     indicator: new THREE.MeshBasicMaterial({
       color: "#f7d7aa",
       depthTest: false,
@@ -263,12 +292,19 @@ function makeTailorsForm(parent, d, pal) {
     { top, floor } = d;
   // The skirt encloses the lower form. Omit this hidden part of the display mesh
   // so a compressed preview fold never exposes linen through an opaque garment.
-  const shirt = d.garment === "shirt";
-  const bottom = shirt ? top * 0.89 - d.neck * 0.22 : -0.3;
+  const shirt = d.upperBody;
+  const tailored = d.garment === "jacket" || d.garment === "waistcoat";
+  const bottom = tailored
+    ? top * 0.98
+    : shirt
+      ? top * 0.89 - d.neck * 0.22
+      : -0.3;
   const coords = (a, y, lift = 0) =>
-    shirt && y < top * 0.98
-      ? bodyCoords(a, top * 0.98, lift).setY(y)
-      : bodyCoords(a, y, lift);
+    tailored
+      ? formNeck(d, a, y, lift)
+      : shirt && y < top * 0.98
+        ? bodyCoords(a, top * 0.98, lift).setY(y)
+        : bodyCoords(a, y, lift);
   mesh(
     parent,
     surfaceMesh(
@@ -300,6 +336,7 @@ function makeTailorsForm(parent, d, pal) {
     tube(parent, line, 0.078, pal.linenSeam, 48);
   }
   for (const y of [top - 0.5, top * 0.915]) {
+    if (y < bottom) continue;
     tube(
       parent,
       sample(68, (t) => coords(t * TAU, y, 0.035)),
@@ -351,12 +388,11 @@ function makeTailorsForm(parent, d, pal) {
     ],
     pal.darkWood,
   );
-  const stemTop =
-    d.garment === "shirt"
-      ? Math.min(-1, top * 0.9 - d.length + 2)
-      : d.garment === "trousers"
-        ? floor + 7
-        : Math.min(-d.hipDepth - 4, -d.length + 6);
+  const stemTop = d.upperBody
+    ? Math.min(-1, top * 0.9 - d.length + 2)
+    : d.garment === "trousers"
+      ? floor + 7
+      : Math.min(-d.hipDepth - 4, -d.length + 6);
   lathe(
     parent,
     [
@@ -1130,6 +1166,7 @@ export function createScene(
 
   const cloth = weave(),
     shadowMap = shadowTexture();
+  const fabrics = new Map([["canvas", cloth]]);
   const groundMaterial = new THREE.MeshBasicMaterial({
     map: shadowMap,
     transparent: true,
@@ -1214,8 +1251,9 @@ export function createScene(
           d.hip + cm(d.s.hipEase, 4) + Math.max(0, cm(d.s.flare, 4)),
         )
       : 100;
-    const shirtWidth =
-      d?.garment === "shirt" ? d.shoulder + 0.85 * d.armLength + 12 : 0;
+    const shirtWidth = d?.upperBody
+      ? d.shoulder + (d.garment === "waistcoat" ? 12 : 0.85 * d.armLength + 12)
+      : 0;
     const unit = Math.max(
       frustum,
       Math.max(shirtWidth, maxCirc * 0.45 + 8) / ar,
@@ -1307,11 +1345,11 @@ export function createScene(
   }
   function rebuildGarment(settled = settledMesh) {
     release(garment);
-    if (d.garment === "shirt") fabric = makeShirt(garment, d, pal, pattern);
+    if (d.upperBody) fabric = makeShirt(garment, d, pal, pattern);
     else if (d.garment === "trousers")
       fabric = makeTrousers(garment, d, pal, pattern);
     else fabric = makeSkirt(garment, d, pal, settled, pattern);
-    makeFasteners(garment, d, pal, fabric, pattern);
+    if (!fabric.tailored) makeFasteners(garment, d, pal, fabric, pattern);
     rebuildGuide();
     paint();
   }
@@ -1330,7 +1368,13 @@ export function createScene(
     canvas.setAttribute(
       "aria-label",
       "Mannequin en trois dimensions, " +
-        { skirt: "jupe", shirt: "chemise", trousers: "pantalon" }[d.garment] +
+        {
+          skirt: "jupe",
+          shirt: "chemise",
+          trousers: "pantalon",
+          waistcoat: "gilet",
+          jacket: "veste de costume",
+        }[d.garment] +
         ". Glisser pour tourner. Utiliser les flèches pour changer de vue.",
     );
     if (d.garment !== "skirt" && mode === "cut") setMode("orbit");
@@ -1338,14 +1382,41 @@ export function createScene(
     settledMesh = null;
     if (!pal) pal = palette(cloth, d.s);
     const nextColour = garmentColor(d.s);
-    if (colourKey !== nextColour) {
+    const textile =
+      d.patternId === "five-pocket-jeans"
+        ? "denim"
+        : ["chinos", "charlie"].includes(d.patternId)
+          ? "twill"
+          : d.garment === "jacket" ||
+              d.garment === "waistcoat" ||
+              d.patternId === "dress-trousers"
+            ? "wool"
+            : "canvas";
+    if (colourKey !== nextColour + textile) {
       const c = new THREE.Color(nextColour);
+      if (textile !== "canvas") {
+        // The dark warp absorbs light in the weave map. Compensate the
+        // diffuse dye value so indigo and charcoal retain their chosen hue.
+        const brightness = Math.max(c.r, c.g, c.b);
+        c.multiplyScalar(
+          1 + (textile === "denim" ? 0.7 : 0.46) * (1 - brightness),
+        );
+      }
+      if (!fabrics.has(textile)) fabrics.set(textile, weave(textile));
+      for (const material of [pal.fabric, pal.belt, pal.pocket, pal.lapel]) {
+        material.map = fabrics.get(textile);
+        material.needsUpdate = true;
+      }
       pal.fabric.color.copy(c);
       pal.belt.color.copy(c).multiplyScalar(0.91);
       pal.seam.color.copy(c).multiplyScalar(0.61);
-      pal.pocket.color.copy(c).multiplyScalar(1.035);
+      pal.pocket.color
+        .copy(c)
+        .multiplyScalar(textile === "canvas" ? 1.035 : 1.105);
       pal.thread.color.copy(c).lerp(new THREE.Color("#e6b090"), 0.25);
-      colourKey = nextColour;
+      pal.lining.color.copy(c).multiplyScalar(0.58);
+      pal.lapel.color.copy(c).multiplyScalar(1.12);
+      colourKey = nextColour + textile;
     }
     const nextForm = JSON.stringify([
       d.profile,
@@ -1398,6 +1469,42 @@ export function createScene(
     )
       return;
     pattern = draft;
+    const previousLength = d.length;
+    const previousFloor = d.floor;
+    // Use the sewn panel length and waistband from the pattern. A taller
+    // waistband changes the origin of all trouser pocket and yoke placements.
+    if (
+      draft &&
+      (d.garment === "trousers" ||
+        d.garment === "waistcoat" ||
+        d.garment === "jacket")
+    ) {
+      d.beltHeight = cm(
+        draft.waistbandHeight ?? draft.style?.waistbandHeight,
+        d.beltHeight,
+      );
+      d.length = cm(draft.bodyLength ?? draft.length, d.length);
+    } else if (!draft) d = dimensions(data);
+    // The post must still meet a short waistcoat, and the cuffs of a long
+    // jacket must fit in frame after the actual traced length arrives.
+    if (d.upperBody && Math.abs(previousLength - d.length) > 0.01) {
+      d.floor = Math.min(
+        -d.height * 0.38,
+        d.top * 0.88 - Math.max(d.armLength, d.length) - 12,
+      );
+      release(form);
+      makeTailorsForm(form, d, pal);
+      formKey = "";
+      if (d.floor !== previousFloor) {
+        ground.position.y = d.floor + 0.025;
+        frustum = (d.top + 5 - d.floor) * 1.115;
+        const shift = (d.floor - previousFloor) / 2;
+        controls.target.y += shift;
+        camera.position.y += shift;
+        controls.update();
+        resize();
+      }
+    }
     rebuildGarment();
   }
   function setMode(value, panel) {
@@ -1438,7 +1545,7 @@ export function createScene(
     const object = ray.intersectObjects(garment.children, false)[0];
     if (!object) return null;
     const depth = (fabric.top ?? 0) - object.point.y;
-    if (d.garment === "shirt") {
+    if (d.upperBody) {
       if (depth < d.length * 0.48) return "waist";
       return depth < d.length * 0.79 ? "hip" : "length";
     }
@@ -1653,7 +1760,7 @@ export function createScene(
       Object.values(pal).forEach((m) => m.dispose());
       ground.geometry.dispose();
       groundMaterial.dispose();
-      cloth.dispose();
+      fabrics.forEach((texture) => texture.dispose());
       shadowMap.dispose();
       renderer.dispose();
       canvas.remove();

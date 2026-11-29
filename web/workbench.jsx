@@ -16,7 +16,7 @@ import {
   SquareDashed,
   WandSparkles,
 } from "lucide-react";
-import { controlLimits, garmentOf } from "./catalog";
+import { controlLimits, garmentOf, tailoredTop, upperBody } from "./catalog";
 import { api, fmt } from "./project";
 import { IconButton, NumberField, Toggle } from "./panels";
 import { createScene } from "./scene";
@@ -378,8 +378,8 @@ export function Workbench({
       setPose(v);
       scene.current?.setView(v);
       scene.current?.setMode("cut", trace.panel);
-    } else scene.current?.setMode(mode);
-  }, [mode, trace?.panel, picking]);
+    } else scene.current?.setMode(tailoredTop(garmentOf(p)) ? "orbit" : mode);
+  }, [mode, trace?.panel, picking, p.garment]);
   useEffect(() => {
     scene.current?.setPattern?.(draft);
   }, [draft]);
@@ -503,10 +503,10 @@ export function Workbench({
                 <span ref={tagWaist} className="anno waist">
                   <i />
                   <span>
-                    {garmentOf(p) === "shirt" ? "Poitrine" : "Taille"}{" "}
+                    {upperBody(garmentOf(p)) ? "Poitrine" : "Taille"}{" "}
                     <b>
                       {fmt(
-                        garmentOf(p) === "shirt"
+                        upperBody(garmentOf(p))
                           ? draft?.finishedChest
                           : draft?.finishedWaist,
                       )}{" "}
@@ -517,7 +517,7 @@ export function Workbench({
                 <span ref={tagHem} className="anno hem">
                   <i />
                   <span>
-                    Longueur <b>{fmt(p.settings.length)} cm</b>
+                    Longueur <b>{fmt(draft?.length ?? p.settings.length)} cm</b>
                   </span>
                 </span>
               </div>
@@ -565,19 +565,19 @@ export function Workbench({
               ) : (
                 <div className="mode-switch">
                   <button
-                    aria-pressed={mode === "orbit"}
+                    aria-pressed={mode === "orbit" || tailoredTop(garmentOf(p))}
                     onClick={() => setMode("orbit")}
                   >
                     <Orbit size={16} />
                     Tourner
                   </button>
-                  <button
+                  {!tailoredTop(garmentOf(p)) && <button
                     aria-pressed={mode === "edit"}
                     onClick={() => setMode("edit")}
                   >
                     <MousePointer2 size={15} />
                     Retoucher
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>

@@ -19,9 +19,12 @@ import {
   fillMeasures,
   garmentOf,
   measureKeys,
+  tailoredTop,
+  upperBody,
   switchFit,
 } from "./catalog";
 import { fasteningSummary } from "./fastening-summary";
+import { modelById, styledTrouser } from "./models";
 
 export function IconButton({ icon: Icon, label, ...props }) {
   return (
@@ -191,11 +194,12 @@ export function MannequinPanel({ p, edit, guide, profiles }) {
         </div>
         <div className="measure-stack">
           {measureKeys(garmentOf(p), p.patternId).map((k) => {
-            const [label, min, max] = MEASURES[k];
+            const [label, min, max, unit] = MEASURES[k];
             return (
               <NumberField
                 key={k}
                 id={"mes-" + k}
+                unit={unit}
                 label={label}
                 value={p.measures[k] ?? PROFILES[p.profile][k]}
                 onChange={(v) => set(k, v)}
@@ -221,12 +225,16 @@ export function MannequinPanel({ p, edit, guide, profiles }) {
             style={{ "--cloth": p.settings.color }}
           />
           <div>
-            <strong>Toile de coton</strong>
+            <strong>{({
+              "five-pocket-jeans": "Denim", chinos: "Sergé de coton", "dress-trousers": "Drap de laine",
+              "suit-jacket": "Drap de laine", "tailored-waistcoat": "Tissu de costume",
+            })[p.patternId] || "Toile de coton"}</strong>
             <small>Peu extensible</small>
           </div>
         </div>
         <div className="swatches" aria-label="Couleur du tissu">
           {[
+            ...(modelById(p.patternId)?.reference?.free ? [[modelById(p.patternId).color, "Teinte du modèle"]] : []),
             ["#A65F48", "Terracotta"],
             ["#84856A", "Sauge"],
             ["#BFAE8C", "Lin naturel"],
@@ -278,13 +286,13 @@ export function Toggle({ value, onChange, label }) {
     </button>
   );
 }
-export function Slider({ label, value, onChange, min, max, step = 1, id }) {
+export function Slider({ label, value, onChange, min, max, step = 1, id, unit = "cm" }) {
   return (
     <div className="slider-field">
       <div>
         <label htmlFor={id}>{label}</label>
         <span>
-          {fmt(value)} <small>cm</small>
+          {fmt(value)} <small>{unit}</small>
         </span>
       </div>
       <input
@@ -333,7 +341,27 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
             Finitions
           </button>
         </div>
-        {tab === "coupe" ? (
+        {tailoredTop(garment) ? (
+          <>
+            <div className="section-heading"><h3>{tab === "coupe" ? "Coupe tailleur" : "Finitions tailleur"}</h3></div>
+            {tab === "coupe" ? (
+              <Slider id="reg-ease-tailleur" label="Aisance à la poitrine" unit="%"
+                min={garment === "jacket" ? 2 : 1} max={garment === "jacket" ? 20 : 10}
+                value={p.settings.chestEasePercent ?? (garment === "jacket" ? 8 : 2)} onChange={(v) => set("chestEasePercent", v)} />
+            ) : (
+              <NumberField label="Marge de couture" value={p.settings.allowance} min={0.5} max={3} onChange={(v) => set("allowance", v)} />
+            )}
+            <Slider id="reg-tailoring-buttons" label="Boutons devant" unit="" min={garment === "jacket" ? 1 : 4} max={garment === "jacket" ? 3 : 12}
+              value={p.settings.tailoringButtons ?? (garment === "jacket" ? 2 : 6)} onChange={(v) => set("tailoringButtons", v)} />
+            {garment === "jacket" && (
+              <label className="tailoring-vents">Fentes au dos
+                <select value={p.settings.backVents ?? 1} onChange={(e) => set("backVents", Number(e.target.value))}>
+                  <option value={0}>Sans fente</option><option value={1}>Une fente centrale</option><option value={2}>Deux fentes latérales</option>
+                </select>
+              </label>
+            )}
+          </>
+        ) : tab === "coupe" ? (
           <>
             <div className="section-heading">
               <h3>Dimensions</h3>
@@ -350,7 +378,7 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
             <Slider
               id="reg-waist"
               label={
-                garment === "shirt"
+                upperBody(garment)
                   ? "Aisance à la poitrine"
                   : "Aisance à la taille"
               }
@@ -403,6 +431,7 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
             />
           </>
         )}
+        {!tailoredTop(garment) && <>
         <div className="section-heading ruled">
           <h3>Détails de confection</h3>
           <Scissors size={15} />
@@ -411,7 +440,7 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
           {options.map(([k, l]) => (
             <Toggle
               key={k}
-              label={l}
+              label={k === "pocket" && styledTrouser(p.patternId) ? "Poches du modèle" : l}
               value={p.settings[k]}
               onChange={(v) => set(k, v)}
             />
@@ -437,6 +466,7 @@ export function GarmentPanel({ p, edit, tab, setTab, onCut, onFastening }) {
             <ChevronRight size={16} />
           </button>
         ))}
+        </>}
         {tab === "coupe" ? (
           <button className="text-btn more" onClick={() => setTab("finitions")}>
             Toutes les finitions <ChevronRight size={14} />

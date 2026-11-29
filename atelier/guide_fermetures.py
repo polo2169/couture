@@ -28,7 +28,14 @@ def fastening_steps(draft):
         place = PLACES[zip_["position"]]
         panels = marked(draft, "zip", "Pose zip")
         length = number(zip_["length"])
-        if zip_["visible"]:
+        if zip_.get("construction") == "fly":
+            opening.append(step("Monter la braguette sous patte au milieu devant", panels + ["zip-facing"],
+                f"Bâtir le milieu devant jusqu’au cran et piquer la fourche juste sous cet arrêt. "
+                f"Assembler le parement au bord gauche porté, le tourner sur l’envers et sous-piquer. "
+                f"Bâtir un ruban du zip de {length} cm sous le bord droit légèrement décalé du milieu. "
+                "Fermer le zip et aligner les milieux. Fixer l’autre ruban au parement seul, puis piquer "
+                "le J tracé sur le devant gauche en maintenant la sous-patte à l’écart."))
+        elif zip_["visible"]:
             opening.append(step(f"Poser la glissière apparente au {place}", panels + ["zip-facing"],
                 "Bâtir les deux bords ensemble sur la ligne de couture. Entoiler le parement et le poser "
                 f"endroit contre endroit, son axe sur le bâti. Piquer de part et d’autre sur {length} cm, "
@@ -55,11 +62,13 @@ def fastening_steps(draft):
         diameter = number(buttons["diameter"] * 10)
         if buttons["mode"] == "decorative":
             panels = [pid for pid in marked(draft, "button", "Bouton ")
-                      if pid.startswith(("front", "back"))]
+                      if pid.startswith(("front", "back")) or pid in ("pocket-facing", "coin-pocket")]
+            pocket = (" Garder le sac de poche libre en cousant le bouton sur la seule épaisseur extérieure."
+                      if any(p in ("back-patch", "pocket-facing", "coin-pocket") for p in panels) else "")
             finish.append(step(f"Coudre {buttons_label} de décoration", panels,
                 f"Placer {buttons_label} de {diameter} mm aux points numérotés du {place}. Chaque point "
                 "désigne une seule position sur le vêtement. Respecter la moitié indiquée sur le patron "
-                "et arrêter les fils sur l’envers."))
+                "et arrêter les fils sur l’envers." + pocket))
         else:
             panels = marked(draft, "placket")
             parts = panels + ["button-stand", "buttonholes"]

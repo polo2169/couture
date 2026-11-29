@@ -1,6 +1,6 @@
 # Lisière — atelier de couture
 
-Lisière permet d’ajuster une jupe, une chemise ou un pantalon en toile de coton sur un mannequin femme, homme ou enfant, puis d’imprimer le patron et le plan de coupe à la maison. Le Mac conserve les projets et effectue les calculs. Un PC ou un iPad du foyer accède au même atelier dans son navigateur.
+Lisière permet d’ajuster des jupes, chemises, pantalons, gilets et vestes sur un mannequin femme, homme ou enfant, puis d’imprimer le patron et le plan de coupe à la maison. Le Mac conserve les projets et effectue les calculs. Un PC ou un iPad du foyer accède au même atelier dans son navigateur.
 
 ## Démarrer sur le Mac
 
@@ -46,11 +46,15 @@ Le tunnel Cloudflare nommé `lisiere-couture` rejoint le service `atelier` sur l
 
 ## Essayer les vêtements
 
-Ouvrez **Patrons** pour comparer six modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)
+Ouvrez **Patrons** pour comparer onze modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)
 
-**Créer un projet à mes mesures** reprend le mannequin actif. Vous pouvez aussi choisir le modèle dans **Nouveau vêtement**. Complétez la poitrine, la carrure et le poignet pour une chemise à poignets, ou le montant et l’entrejambe pour un pantalon. Réglez ensuite la longueur et l’aisance.
+Sélectionnez un mannequin de référence ou celui du projet actif dans la fiche, puis **Créer un projet avec ce mannequin** pour reprendre ses mensurations. Vous pouvez aussi choisir le modèle dans **Nouveau vêtement**. Complétez la poitrine, la carrure et le poignet pour une chemise à poignets, ou le montant et l’entrejambe pour un pantalon. Réglez ensuite la longueur et l’aisance.
 
-La collection **Patrons publiés** comprend les chemises Simon et Simone et le chino Charlie de Joost De Cock. Chaque fiche présente les mesures du spécimen, ses pièces, son aperçu 3D paramétrique et son tracé FreeSewing téléchargeable à l’échelle en SVG. Ces planches sont fournies à des mensurations fixes. Le lien vers FreeSewing permet de configurer le patron d’origine. [Simon](https://freesewing.eu/designs/simon/) · [Simone](https://freesewing.eu/designs/simone/) · [Charlie](https://freesewing.eu/designs/charlie/)
+Le jean cinq poches, le pantalon de costume et le chino sont des tracés Lisière. Sur le jean, comparez les entrées arrondies devant et l’empiècement dos. Sur le pantalon de costume, retrouvez le pli de taille et la ligne de repassage. Le chino présente un devant plat et des poches dos passepoilées. Les tutoriels Mood permettent de voir la construction photographiée du jean Calamint et la ceinture croisée du Basquiat. Mood envoie ses patrons gratuits par e-mail. [Calamint](https://blog.moodfabrics.com/the-calamint-jeans-free-sewing-pattern/) · [Basquiat](https://blog.moodfabrics.com/the-basquiat-trousers-free-menswear-sewing-pattern/)
+
+Les projets de gilet et de veste utilisent les moteurs de tracé Wahid et Jaeger de FreeSewing, sur les mensurations du projet. Réglez l’aisance de poitrine et le nombre de boutons. Pour la veste, choisissez également le nombre de fentes au dos. Dans le plan de coupe, changez de matière pour consulter le placement et le métrage du tissu principal, de la doublure et des renforts.
+
+La collection **Patrons publiés** comprend les chemises Simon et Simone, le chino Charlie, le gilet Wahid et la veste Jaeger de Joost De Cock. Chaque fiche présente un spécimen à mensurations fixes, ses pièces et son tracé FreeSewing à l’échelle en SVG. [Simon](https://freesewing.eu/designs/simon/) · [Simone](https://freesewing.eu/designs/simone/) · [Charlie](https://freesewing.eu/designs/charlie/) · [Wahid](https://freesewing.eu/designs/wahid/) · [Jaeger](https://freesewing.eu/designs/jaeger/)
 
 Dans **Fermetures → Boutons**, choisissez le devant, le dos ou un côté. **Placer sur le mannequin** permet de pointer le premier bouton. Vous pouvez aussi saisir sa hauteur et son décalage en centimètres. Réglez la direction, le sens, le nombre, l’espacement et le diamètre. Les boutons décoratifs génèrent des points de pose. Le boutonnage ouvrant ajoute les pattes, la ligne d’ouverture et les boutonnières. Dans **Braguette / zip**, choisissez la couture, la longueur et la pose visible ou invisible. Ces choix se retrouvent dans la liste de fournitures et le patron A4.
 
@@ -58,11 +62,11 @@ Pour la jupe, choisissez un mannequin et réglez la longueur. Activez la poche p
 
 Dans **Mes profils**, conservez des prises de mesures datées et appliquez-les à d’autres projets. La bibliothèque **Mes projets** permet aussi de sauvegarder et d’importer les réglages d’un projet en JSON. La copie du dossier de données inclut aussi les PDF validés et les fiches familiales.
 
-Ouvrez **Notice de couture** dans le projet pour retrouver les numéros des pièces, les fournitures puis les étapes de montage de la variante choisie. **Télécharger la notice A4** permet de l’imprimer seule. La notice est aussi consultable sur la fiche d’un modèle de la bibliothèque avant de créer un projet. Les trois références FreeSewing renvoient à la notice de leur auteur. [Exemple de notice pour une jupe à deux plis et poches plaquées](public/exemples/notice-jupe-a-plis.pdf)
+Ouvrez **Notice de couture** dans le projet pour retrouver les numéros des pièces, les fournitures puis les étapes de montage de la variante choisie. **Télécharger la notice A4** permet de l’imprimer seule. La notice est aussi consultable sur la fiche d’un modèle de la bibliothèque avant de créer un projet. Les références FreeSewing renvoient à la notice de leur auteur. [Exemple de notice pour une jupe à deux plis et poches plaquées](public/exemples/notice-jupe-a-plis.pdf)
 
 Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, sa notice et les gabarits à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages. Pour un ancien projet, validez de nouveau le patron pour obtenir l’édition avec la notice détaillée. La version précédemment archivée reste téléchargeable.
 
-Les trois vêtements ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
+Les modèles ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
 
 ## Données et réglages de lancement
 

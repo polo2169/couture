@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Check, MousePointer2 } from "lucide-react";
 import { Dialog } from "./dialogs";
-import { classicZip } from "./fastening-summary";
+import { classicZip, zipFinish } from "./fastening-summary";
 import { GarmentArt } from "./garment-art";
 import { api } from "./project";
 import { defaultButtons, defaultZip, garmentOf, POSITIONS } from "./catalog";
@@ -281,7 +281,7 @@ export function FasteningDialog({ p, kind, edit, close, initial, onPick }) {
                 <Choice
                   label="Pose de la fermeture"
                   value={cfg.visible ? "visible" : "invisible"}
-                  options={{ visible: "Visible", invisible: "Invisible" }}
+                  options={{ visible: zipFinish(p, { ...cfg, visible: true }), invisible: zipFinish(p, { ...cfg, visible: false }) }}
                   change={(v) => set("visible", v === "visible")}
                 />
                 <Measurement

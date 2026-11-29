@@ -59,9 +59,12 @@ def _waist(draft, body):
             "piquer ses petits côtés. Dégarnir les angles, retourner, rentrer le bord intérieur et le fixer "
             "sur la première couture."))
         if any(p["id"] in bands and any(m["type"] == "buttonhole" for m in p["marks"]) for p in parts):
+            size = draft.get("style", {}).get("waistButton", {}).get("diameter")
+            button = number(10 * size) if size else "12"
+            hole = number(10 * (size + .2)) if size else "15"
             result.append(step("Fermer la ceinture par un bouton", bands,
-                "Broder la boutonnière de 15 mm aux repères et l’ouvrir entre ses arrêts. Superposer les "
-                "extrémités à l’essayage et coudre le bouton de 12 mm sur le repère en vis-à-vis."))
+                f"Broder la boutonnière de {hole} mm aux repères et l’ouvrir entre ses arrêts. Superposer les "
+                f"extrémités à l’essayage et fixer le bouton de {button} mm sur le repère en vis-à-vis."))
         else:
             result.append(step("Poser les agrafes de ceinture", bands,
                 "Fermer provisoirement chaque croisure et vérifier à l’essayage que la taille est confortable. "

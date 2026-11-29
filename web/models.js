@@ -1,6 +1,84 @@
 // The three original blocks omit patternId in saved projects, including earlier files.
 export const MODELS = [
   {
+    id: "five-pocket-jeans",
+    patternId: "five-pocket-jeans",
+    garment: "trousers",
+    name: "Jean cinq poches",
+    subtitle: "Empiècement dos · poche ticket",
+    color: "#40556E",
+    description: "Un jean en denim à poches avant arrondies. La petite poche ticket prend place à droite. Au dos, un empiècement en pointe surmonte deux poches plaquées.",
+    reference: {
+      name: "Calamint Jeans · Mood Sewciety",
+      url: "https://blog.moodfabrics.com/the-calamint-jeans-free-sewing-pattern/",
+      detail: "Le tutoriel photographié montre les poches et l’empiècement. Mood envoie gratuitement le PDF après validation de l’adresse e-mail.",
+      free: true,
+    },
+  },
+  {
+    id: "dress-trousers",
+    patternId: "dress-trousers",
+    garment: "trousers",
+    name: "Pantalon de costume",
+    subtitle: "Plis devant · pli de repassage",
+    color: "#696975",
+    description: "Un pantalon habillé à ceinture montée. Les plis de taille donnent de l’aisance au devant et le pli marqué au fer souligne la ligne de jambe.",
+    reference: {
+      name: "Basquiat Trousers · Mood Sewciety",
+      url: "https://blog.moodfabrics.com/the-basquiat-trousers-free-menswear-sewing-pattern/",
+      detail: "Le Basquiat associe plis devant et ceinture croisée de type Gurkha. Le modèle Lisière utilise une ceinture classique. Le PDF Mood est gratuit sur inscription par e-mail.",
+      free: true,
+    },
+  },
+  {
+    id: "chinos",
+    patternId: "chinos",
+    garment: "trousers",
+    name: "Chino",
+    subtitle: "Poches obliques · passepoils dos",
+    color: "#BAA584",
+    description: "Un chino en sergé à devant plat. Les mains entrent par les poches obliques du devant. Les poches dos se reconnaissent à leurs ouvertures passepoilées.",
+    reference: {
+      name: "Charlie · FreeSewing",
+      url: "https://freesewing.eu/designs/charlie/",
+      detail: "La planche libre de Charlie permet de comparer les fonds de poche, les passepoils et les pièces de braguette.",
+      free: true,
+      specimen: "charlie",
+    },
+  },
+  {
+    id: "tailored-waistcoat",
+    patternId: "tailored-waistcoat",
+    garment: "waistcoat",
+    name: "Gilet de costume",
+    subtitle: "Encolure en V · pointes devant",
+    color: "#737B70",
+    description: "Un gilet ajusté sans manches. L’encolure en V descend jusqu’au boutonnage et les deux devants se terminent en pointe.",
+    reference: {
+      name: "Wahid · FreeSewing",
+      url: "https://freesewing.eu/designs/wahid/",
+      detail: "Lisière utilise le tracé Wahid de Joost De Cock pour recalculer les devants, les parementures et la doublure à vos mesures.",
+      free: true,
+      specimen: "wahid",
+    },
+  },
+  {
+    id: "suit-jacket",
+    patternId: "suit-jacket",
+    garment: "jacket",
+    name: "Veste de costume",
+    subtitle: "Revers crantés · manches tailleur",
+    color: "#53677F",
+    description: "Une veste structurée à revers crantés. Le col, les revers et les manches en deux pièces dessinent l’épaule et le devant de la veste.",
+    reference: {
+      name: "Jaeger · FreeSewing",
+      url: "https://freesewing.eu/designs/jaeger/",
+      detail: "Lisière utilise le tracé Jaeger de Joost De Cock pour recalculer le col, les manches tailleur et les poches à vos mesures.",
+      free: true,
+      specimen: "jaeger",
+    },
+  },
+  {
     id: "overshirt",
     garment: "shirt",
     patternId: "overshirt",
@@ -71,16 +149,24 @@ export const MODELS = [
   },
 ];
 export const modelById = (id) => MODELS.find((model) => model.id === id);
+export const styledTrouser = (id) => ["five-pocket-jeans", "dress-trousers", "chinos"].includes(id);
 export function modelOf(project) {
-  return MODELS.find(
+  const garment = project?.garment || "skirt";
+  const exact = MODELS.find(
     (model) =>
-      model.garment === (project?.garment || "skirt") &&
+      model.garment === garment &&
       model.patternId === (project?.patternId || undefined),
   );
+  return exact || (!project?.patternId && MODELS.find((model) => model.garment === garment));
 }
 
 export function modelFit(patternId, garment, profile) {
   const child = profile === "enfant";
+  if (garment === "waistcoat") return { chestEasePercent: 2, tailoringButtons: 6 };
+  if (garment === "jacket") return { chestEasePercent: 8, tailoringButtons: 2, backVents: 1 };
+  if (patternId === "five-pocket-jeans") return { ease: 2, hipEase: 4, hem: 2 };
+  if (patternId === "dress-trousers") return { ease: 3, hipEase: 9, hem: 4 };
+  if (patternId === "chinos") return { ease: 3, hipEase: 7, hem: 3 };
   if (patternId === "overshirt")
     return { ease: child ? 18 : 24, hipEase: child ? 12 : 16, hem: 1 };
   if (patternId === "band-blouse")

@@ -50,6 +50,7 @@ export function waistbandOpenings(d, draft) {
 
 export function makeShirt(parent, d, pal, draft) {
   const fabric = shirtSurface(parent, d, pal, draft);
+  if (fabric.tailored) return fabric;
   const chest = draft?.finishedChest ?? d.chest + cm(d.s.ease, 12);
   if (d.s.pocket) {
     const width = Math.min(13, chest * 0.105);
@@ -139,6 +140,9 @@ function addSewnDart(parent, d, pal, fabric, place, points) {
 
 export function makeTrousers(parent, d, pal, draft) {
   const { s, length } = d;
+  const style = draft?.style || {};
+  const denim = d.patternId === "five-pocket-jeans";
+  const pressed = !!style.frontCrease && !!style.backCrease;
   const finishedHip = draft?.finishedHip ?? d.hip + cm(s.hipEase, 4);
   const [wx, wz] = ellipse(
     draft?.finishedWaist ?? d.waist + cm(s.ease, 4),
@@ -215,14 +219,27 @@ export function makeTrousers(parent, d, pal, draft) {
       0.26 *
       Math.cos(3 * b + depth * 0.35) *
       Math.exp(-(((depth - kneeY) / 6) ** 2));
-    const legRad = cloth + kneeBreak + lift;
+    // A pressed centre line forms a ridge in the fabric. Below the fork
+    // the draft's front and back crease marks bisect the knee and the hem.
+    const crease = pressed
+      ? Math.exp(-((sb / 0.17) ** 2)) *
+        Math.min(1.05, rz * 0.13) *
+        smooth((depth - fork + 5) / 10)
+      : 0;
+    const legRad = cloth * (pressed ? 0.31 : 1) + kneeBreak + crease + lift;
     const x = centerX + sb * (rx + legRad);
     // At the top of each thigh the two quarters meet the centre seam with a
     // horizontal tangent. Lower down they form a free elliptical leg.
     const innerBlend =
       Math.max(0, -sb) ** 2 *
       (1 - smooth((depth - fork) / Math.max(6, fork * 0.65)));
-    const profileZ = lerp(cb, Math.sign(cb) * smooth(Math.abs(cb)), innerBlend);
+    let profileZ = lerp(cb, Math.sign(cb) * smooth(Math.abs(cb)), innerBlend);
+    if (pressed) {
+      // Ironing flattens each quarter toward the crease. Its two planes
+      // catch light on opposite sides of the central ridge, front and back.
+      const ironed = Math.sign(cb) * (1 - Math.abs(sb) ** 1.14) ** 0.59;
+      profileZ = lerp(profileZ, ironed, 0.88 * smooth((depth - fork + 5) / 12));
+    }
     const z =
       -0.62 +
       1.25 * Math.sin(Math.PI * progress) -
@@ -308,6 +325,15 @@ export function makeTrousers(parent, d, pal, draft) {
         0.075,
         pal.seam,
       );
+      if (denim && b < Math.PI) {
+        tube(
+          parent,
+          sample(48, (u) => leg(side, b + 0.045, lerp(start, 1, u), 0.095)),
+          0.072,
+          pal.topstitch,
+          52,
+        );
+      }
     }
     for (const depth of [length - 0.12, length - cm(s.hem, 3)]) {
       circle(
@@ -332,23 +358,8 @@ export function makeTrousers(parent, d, pal, draft) {
       if (m.type === "dart")
         addSewnDart(parent, d, pal, body, panel.id, m.points);
   }
-  for (const [place, points] of [
-    ["front", draft?.style?.frontPocketOpening],
-    ["back", draft?.style?.rearWelt],
-  ]) {
-    if (points?.length > 1)
-      for (const side of [-1, 1]) {
-        const path = seamPoints(body, d, place, points, side, 0.16);
-        tube(
-          parent,
-          path,
-          place === "back" ? 0.21 : 0.1,
-          pal.seam,
-          path.length + 1,
-        );
-      }
-  }
-  if (s.pocket && !draft?.style?.rearWelt) {
+  addTrouserDetails(parent, d, pal, body, style, denim);
+  if (s.pocket && !style.rearWelt && !style.rearPatchPocket) {
     const width = Math.min(14, finishedHip * 0.122);
     addPatchPockets(
       parent,
@@ -372,7 +383,12 @@ export function makeTrousers(parent, d, pal, draft) {
       pal.belt,
     ).userData.zone = "waist";
     for (const v of [0.05, 0.95])
-      circle(parent, (a) => band(a, v, 0.04), 0.073, pal.thread);
+      circle(
+        parent,
+        (a) => band(a, v, 0.04),
+        0.073,
+        denim ? pal.topstitch : pal.thread,
+      );
     const openings = waistbandOpenings(d, draft);
     for (const a of openings)
       tube(
@@ -410,6 +426,195 @@ export function makeTrousers(parent, d, pal, draft) {
     hipLevel: hipDepth / length,
     hems: [-1, 1].map((side) => (a, t, lift) => leg(side, a, t, lift)),
   };
+}
+
+function addTrouserDetails(parent, d, pal, body, style, denim) {
+  const spot = (place, side, x, y, lift) =>
+    surfaceSpot(body, d, place, y, side * x, lift);
+  const trace = (place, side, path, lift, material, radius) => {
+    const points = seamPoints(body, d, place, path, side, lift);
+    tube(parent, points, radius, material, Math.max(8, points.length * 2));
+  };
+  // Use the five-sided pocket and the smaller ticket pocket directly from
+  // their placement outlines. The sewn piece curls around the seat and hip.
+  function patch(place, side, outline) {
+    const center = outline.reduce(
+      ([x, y], [a, b]) => [x + a / outline.length, y + b / outline.length],
+      [0, 0],
+    );
+    for (let i = 0; i < outline.length; i++) {
+      const a = outline[i],
+        b = outline[(i + 1) % outline.length];
+      const surface = (u, v) =>
+        spot(
+          place,
+          side,
+          lerp(center[0], lerp(a[0], b[0], u), v),
+          lerp(center[1], lerp(a[1], b[1], u), v),
+          0.17 + 0.19 * (1 - v * v),
+        );
+      mesh(parent, surfaceMesh(surface, 10, 5), pal.pocket);
+    }
+    for (const inset of [0.06, 0.135]) {
+      const line = outline.map(([x, y]) => [
+        lerp(x, center[0], inset),
+        lerp(y, center[1], inset),
+      ]);
+      trace(place, side, [...line, line[0]], 0.29, pal.topstitch, 0.063);
+    }
+  }
+  if (style.flyTopstitch?.length > 1) {
+    trace(
+      "front",
+      -1,
+      style.flyTopstitch,
+      0.12,
+      denim ? pal.topstitch : pal.thread,
+      0.09,
+    );
+  }
+  if (style.waistButton) {
+    const { offset, depth, diameter } = style.waistButton;
+    const atButton = (lift) => spot("front", 1, offset, depth, lift);
+    const group = new THREE.Group();
+    group.position.copy(atButton(0.36));
+    group.quaternion.setFromUnitVectors(
+      Y,
+      atButton(1).sub(atButton(0)).normalize(),
+    );
+    parent.add(group);
+    const radius = diameter / 2;
+    mesh(
+      group,
+      new THREE.CylinderGeometry(radius, radius, 0.24, 20),
+      denim ? pal.brass : pal.button,
+    );
+    if (denim) {
+      const boss = mesh(
+        group,
+        new THREE.CylinderGeometry(radius * 0.66, radius * 0.72, 0.08, 20),
+        pal.brass,
+      );
+      boss.position.y = 0.135;
+    } else {
+      for (const x of [-1, 1]) {
+        const hole = mesh(
+          group,
+          new THREE.CylinderGeometry(radius * 0.13, radius * 0.13, 0.025, 8),
+          pal.darkMetal,
+        );
+        hole.position.set(x * radius * 0.32, 0.125, 0);
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    const opening = style.frontPocketOpening;
+    if (opening?.length > 1) {
+      trace("front", side, opening, 0.17, pal.seam, denim ? 0.15 : 0.18);
+      trace(
+        "front",
+        side,
+        opening.map(([x, y]) => [x - 0.36, y + 0.26]),
+        0.16,
+        denim ? pal.topstitch : pal.thread,
+        0.064,
+      );
+      if (denim) {
+        trace(
+          "front",
+          side,
+          opening.map(([x, y]) => [x - 0.7, y + 0.53]),
+          0.16,
+          pal.topstitch,
+          0.06,
+        );
+        for (const [x, y] of style.frontRivets ?? []) {
+          const rivet = mesh(
+            parent,
+            new THREE.SphereGeometry(0.32, 12, 8),
+            pal.brass,
+          );
+          rivet.position.copy(spot("front", side, x, y, 0.19));
+        }
+      }
+    }
+    if (style.coinPocket?.length && side === 1)
+      patch("front", side, style.coinPocket);
+    if (style.rearPatchPocket?.length)
+      patch("back", side, style.rearPatchPocket);
+    if (style.backYokeSeam?.length) {
+      trace("back", side, style.backYokeSeam, 0.1, pal.seam, 0.115);
+      for (const shift of [-0.18, -0.6]) {
+        trace(
+          "back",
+          side,
+          style.backYokeSeam.map(([x, y]) => [x, y + shift]),
+          0.14,
+          pal.topstitch,
+          0.068,
+        );
+      }
+    }
+    if (style.frontPleat?.length) {
+      const [a, b] = style.frontPleat;
+      const fold = (u, v) => {
+        const width = (1 - v * v) * 2.05;
+        return spot(
+          "front",
+          side,
+          lerp(a[0], b[0], v) + width * u,
+          lerp(a[1], b[1], v),
+          (0.97 * (1 - u) ** 2 + 0.09) * (1 - v * v),
+        );
+      };
+      mesh(
+        parent,
+        surfaceMesh(
+          (u, v) => {
+            const depth = lerp(a[1], b[1], v);
+            return spot(
+              "front",
+              side,
+              lerp(a[0], b[0], v) - (1 - u) * 0.31 * (1 - v * v),
+              depth,
+              (0.07 + 0.85 * u) * (1 - v * v),
+            );
+          },
+          3,
+          18,
+        ),
+        pal.lining,
+      );
+      mesh(parent, surfaceMesh(fold, 8, 18), pal.fabric);
+    }
+    if (style.rearWelt?.length > 1) {
+      const [a, b] = style.rearWelt;
+      const welt = (u, v) =>
+        spot(
+          "back",
+          side,
+          lerp(a[0], b[0], u),
+          lerp(a[1], b[1], u) + (v - 0.5) * (style.weltHeight ?? 1.3),
+          0.2 + 0.4 * Math.sin(Math.PI * v),
+        );
+      mesh(parent, surfaceMesh(welt, 20, 7), pal.pocket);
+      tube(
+        parent,
+        sample(24, (u) => welt(u, 0)),
+        0.16,
+        pal.lining,
+        26,
+      );
+      for (const u of [0, 1])
+        tube(
+          parent,
+          sample(5, (v) => welt(u, v)),
+          0.073,
+          pal.thread,
+          7,
+        );
+    }
+  }
 }
 
 // The same horizontal cross-section is used to display a drafted mark and to

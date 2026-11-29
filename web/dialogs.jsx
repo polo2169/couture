@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { NumberField, Toggle, IconButton } from "./panels";
 import { api, fmt } from "./project";
-import { GARMENTS } from "./catalog";
+import { GARMENTS, tailoredTop, upperBody } from "./catalog";
 import { MODELS, modelOf } from "./models";
 import { GarmentArt } from "./garment-art";
 
@@ -72,7 +72,7 @@ export function Guide({ close, garment, patternId }) {
           Sur le côté du corps, mesure verticalement entre la ligne de taille et
           la ligne où tu as pris le tour de bassin.
         </dd>
-        {garment === "shirt" && (
+        {upperBody(garment) && (
           <>
             <dt>Tour de poitrine</dt>
             <dd>
@@ -83,7 +83,7 @@ export function Guide({ close, garment, patternId }) {
             <dd>Suis la base du cou avec le ruban.</dd>
             <dt>Carrure</dt>
             <dd>Mesure dans le dos, de la pointe d’une épaule à l’autre.</dd>
-            {patternId && (
+            {garment === "shirt" && patternId && (
               <>
                 <dt>Tour de poignet</dt>
                 <dd>
@@ -92,11 +92,24 @@ export function Guide({ close, garment, patternId }) {
                 </dd>
               </>
             )}
+            {garment !== "waistcoat" && <>
             <dt>Longueur de bras</dt>
             <dd>
               Coude légèrement plié, mesure de la pointe de l’épaule au poignet
               en passant par le coude.
             </dd>
+            </>}
+          </>
+        )}
+        {tailoredTop(garment) && (
+          <>
+            <dt>Mesures du buste</dt>
+            <dd>Pars de la jonction du cou et de l’épaule. Mesure jusqu’à la pointe de poitrine devant, puis jusqu’à la taille en passant par le dos. Mesure aussi la hauteur entre la taille et l’aisselle.</dd>
+            <dt>Petites hanches</dt>
+            <dd>Place le ruban horizontalement au niveau des os saillants des hanches et relève le tour, puis la distance verticale depuis la taille jusqu’au ruban.</dd>
+            <dt>Pente d’épaule</dt>
+            <dd>Relève en degrés l’angle formé par la ligne d’épaule et l’horizontale, de la base du cou à la pointe de l’épaule.</dd>
+            {garment === "jacket" && <><dt>Manche tailleur</dt><dd>Relève le tour du bras au plus fort, le tour du poignet et la distance de l’épaule à la pointe du coude, bras légèrement fléchi.</dd></>}
           </>
         )}
         {garment === "trousers" && (
@@ -324,10 +337,10 @@ export function ExportDialog({
           Pièces de patron <b>{draft?.pieces.length ?? "—"}</b>
         </span>
         <span>
-          Métrage net{" "}
+          {draft?.materialLayouts?.length ? "Tissu principal à prévoir" : "Métrage net"}{" "}
           <b>
             {draft
-              ? (draft.layout.lengthCm / 100).toLocaleString("fr-FR", {
+              ? ((draft.materialLayouts?.length ? draft.layout.purchaseCm : draft.layout.lengthCm) / 100).toLocaleString("fr-FR", {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })
@@ -336,6 +349,10 @@ export function ExportDialog({
           </b>
         </span>
       </div>
+      {draft?.materialLayouts?.length > 0 && (
+        <ul className="export-materials">{draft.materialLayouts.map(({ material, name, layout }) =>
+          <li key={material}>{name} <b>{fmt(layout.purchaseCm)} cm</b></li>)}</ul>
+      )}
       {draft?.pleats && (
         <p className="print-note">
           Devant à deux plis couchés · repères A, B et C sur les gabarits.

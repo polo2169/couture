@@ -31,7 +31,7 @@ import { ProfilesDialog } from "./profiles";
 import { CutDialog, Dialog, ExportDialog, Guide, NameDialog } from "./dialogs";
 import { FasteningDialog } from "./fastening-dialog";
 import { SewingGuideDialog } from "./sewing-guide";
-import { GARMENTS, garmentOf } from "./catalog";
+import { GARMENTS, garmentOf, upperBody } from "./catalog";
 import "./style.css";
 
 function Brand() {
@@ -62,9 +62,9 @@ function Stats({ draft, p }) {
       {[
         [
           Ruler,
-          garmentOf(p) === "shirt" ? "Poitrine finie" : "Taille finie",
+          upperBody(garmentOf(p)) ? "Poitrine finie" : "Taille finie",
           fmt(
-            garmentOf(p) === "shirt"
+            upperBody(garmentOf(p))
               ? draft?.finishedChest
               : draft?.finishedWaist,
           ),
@@ -73,7 +73,7 @@ function Stats({ draft, p }) {
         [Layers, "Pièces du patron", draft?.pieces?.length ?? "—", ""],
         [
           Scissors,
-          "Métrage net",
+          draft?.materialLayouts?.length ? "Tissu principal" : "Métrage net",
           draft
             ? (draft.layout.lengthCm / 100).toLocaleString("fr-FR", {
                 minimumFractionDigits: 2,
@@ -108,6 +108,7 @@ function App() {
   }, []);
   const [route, setRoute] = useState(() => location.hash.slice(1));
   const [newModel, setNewModel] = useState(null);
+  const [newMannequin, setNewMannequin] = useState(null);
   const [section, activeModel] = route.split("/");
   const page =
     section === "patrons"
@@ -132,7 +133,8 @@ function App() {
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  function newProject(model) {
+  function newProject(model, mannequin) {
+    setNewMannequin(mannequin || null);
     setNewModel(model || null);
     setModal("new");
   }
@@ -569,7 +571,7 @@ function App() {
               ws.edit((o) => ({ ...o, name }));
               await ws.flush();
             } else {
-              await ws.create(name, modal === "copy", garment, patternId);
+              await ws.create(name, modal === "copy", garment, patternId, newMannequin);
               setDraft(null);
               setCalcError("");
               setTrace(null);

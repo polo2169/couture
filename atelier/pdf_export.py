@@ -110,7 +110,7 @@ def _overview(c, r, project):
         ("Longueur finie", f"{r['length']:g} cm"),
         *([("Tour de poitrine fini", f"{r['finishedChest']:g} cm")] if "finishedChest" in r else []),
         ("Tour de taille fini", f"{r['finishedWaist']:g} cm"),
-        ("Tour de bassin fini", f"{r['finishedHip']:g} cm"),
+        ("Tour de petites hanches fini" if r.get("sourceDesign") else "Tour de bassin fini", f"{r['finishedHip']:g} cm"),
         *([("Entrejambe finie", f"{r['finishedInseam']:g} cm")] if "finishedInseam" in r else []),
         ("Métrage net du placement", f"{layout['lengthCm']:.2f} cm"),
         ("Réserve ajoutée", f"{layout['reserveCm']:g} cm"),
@@ -125,11 +125,17 @@ def _overview(c, r, project):
         _label(c, 236, y, right, 11, True)
         y -= 18
     y -= 14
-    _label(c, 40, y, "Plan de coupe", 16, True)
-    y -= 18
+    _label(c, 40, y, "Plan de coupe · Tissu principal" if r.get("materialLayouts") else "Plan de coupe", 16, True)
+    _layout_page(c, r, layout, y - 18)
+
+
+def _layout_page(c, r, layout, y, material="fabric"):
+    pleats = r.get("pleats")
     mode = "Tissu plié en deux, pli à gauche" if layout["fabricFold"] else "Tissu ouvert à plat"
     legend = " Les bandes teintées indiquent la réserve des plis." if pleats else ""
-    y = _wrapped(c, 40, y, f"{mode}. Laize utile de {layout['widthCm']:g} cm. Le droit-fil suit la longueur du rouleau.{legend}", PAGE_W - 80)
+    direction = ("Poser la flèche DF des gabarits à 45° de la lisière. Couper la toile sur la ligne de piqûre, sans marge."
+                 if material == "canvas" else "Le droit-fil suit la longueur du rouleau.")
+    y = _wrapped(c, 40, y, f"{mode}. Laize utile de {layout['widthCm']:g} cm. {direction}{legend}", PAGE_W - 80)
     y -= 9
     work_w, used_h = layout["workingWidthCm"], layout["lengthCm"]
     scale = min((PAGE_W - 80) / work_w, (y - 116) / used_h)
@@ -171,7 +177,9 @@ def _calibration(c, r):
         "Le rectangle fin délimite la zone imprimée. Pour joindre deux feuilles, recouper une marge blanche sur le trait du cadre. Superposer de 1 cm les zones hachurées jusqu’à faire coïncider les croix et les tracés.",
         "Le contour continu définit la coupe. Les tirets du contour intérieur indiquent la couture ou le bord de finition. La flèche DF indique le droit-fil.",
         *(["Sur le devant, reporter les trois lignes du pli sur les deux moitiés du tissu. A marque l’arête, B le fond et C la ligne de placement. La flèche transversale indique le sens du pli."] if r.get("pleats") else []),
-        f"Marge de couture courante {r['allowance']:g} cm et ourlet {r['hem']:g} cm. Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe.",
+        (f"Marge de couture courante {r['allowance']:g} cm. Suivre les lignes de finition propres à chaque pièce. " if r.get("sourceDesign") else
+         f"Marge de couture courante {r['allowance']:g} cm et ourlet {r['hem']:g} cm. ")
+        + "Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe.",
     ]:
         y = _wrapped(c, 40, y, txt, PAGE_W - 80) - 10
     _foot(c, r["revision"])
@@ -230,13 +238,22 @@ def _guide_pages(c, project, r, tiles):
         _label(c, margin, y - 15, title, 15, True)
         return y - 25
 
-    y = section(header(), "Préparer le tissu")
+    y = header()
+    if guide.get("credit"):
+        y = _put(c, _paragraph(guide["credit"], width, 9.5, color=MUTED), margin, y) - 6
+    y = section(y, "Préparer le tissu")
     y = _put(c, _paragraph(guide["preparation"], width), margin, y) - 11
     layout = r["layout"]
     supplies = "  ·  ".join(guide["supplies"])
     y = section(y, "Tissu et fournitures")
     fabric = f"Laize utile {layout['widthCm']:g} cm · longueur à prévoir {layout['purchaseCm']:g} cm"
+    if r.get("materialLayouts"):
+        fabric = f"Tissu principal · {fabric}"
     y = _put(c, _paragraph(fabric.replace(".", ","), width, 10, True), margin, y) - 5
+    for item in r.get("materialLayouts", []):
+        other = item["layout"]
+        line = f"{item['name']} · {other['purchaseCm']:g} cm sur {other['widthCm']:g} cm de laize"
+        y = _put(c, _paragraph(line.replace(".", ","), width, 10), margin, y) - 3
     if supplies:
         y = _put(c, _paragraph(supplies, width, 10), margin, y) - 10
 
@@ -452,6 +469,11 @@ def _export(project: dict, with_pattern: bool) -> bytes:
     if with_pattern:
         _overview(c, r, project)
         _calibration(c, r)
+        for item in r.get("materialLayouts", []):
+            other = item["layout"]
+            y = _head(c, "Plan de coupe", item["name"])
+            _label(c, 40, y, f"Longueur à prévoir · {other['purchaseCm']:g} cm", 12, True)
+            _layout_page(c, r, other, y - 22, item["material"])
     tiles = [_tiling(p) for p in r["pieces"]]
     _guide_pages(c, project, r, tiles)
     if with_pattern:

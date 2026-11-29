@@ -19,6 +19,10 @@ LABELS = {"height": "stature", "waist": "tour de taille", "hip": "tour de bassin
 
 
 OPTIONAL = {
+    "biceps": (12, 68, "tour de bras"), "hpsToBust": (10, 55, "base du cou à la poitrine"),
+    "hpsToWaistBack": (20, 75, "base du cou à la taille dos"), "waistToArmpit": (6, 45, "taille à l’aisselle"),
+    "shoulderToElbow": (12, 55, "épaule au coude"), "shoulderSlope": (1, 35, "pente d’épaule"),
+    "highHip": (35, 210, "petites hanches"), "waistToHighHip": (5, 28, "taille aux petites hanches"),
     "wrist": (8, 38, "tour de poignet"),
     "chest": (42, 210, "tour de poitrine"), "neck": (22, 65, "tour de cou"),
     "shoulder": (20, 75, "carrure"), "armLength": (18, 95, "longueur du bras"),
@@ -74,7 +78,8 @@ def _measure(data):
     for key, (lo, hi, label) in ranges.items():
         n = measures.get(key)
         if isinstance(n, bool) or not isinstance(n, (int, float)) or not math.isfinite(n) or not lo <= n <= hi:
-            raise HTTPException(422, f"Vérifiez la mesure « {label} » ({lo} à {hi} cm).")
+            unit = "°" if key == "shoulderSlope" else " cm"
+            raise HTTPException(422, f"Vérifiez la mesure « {label} » ({lo}{unit} à {hi}{unit}).")
         out[key] = n
     return kind, on, json.dumps(out, allow_nan=False)
 

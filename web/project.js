@@ -1,4 +1,4 @@
-import { modelById, modelFit } from "./models";
+import { modelById, modelFit, modelOf, styledTrouser } from "./models";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -15,7 +15,9 @@ export function makeProject(
   source,
   patternId,
 ) {
-  const model = modelById(patternId);
+  const model = modelById(patternId) || modelOf({ garment });
+  patternId = model?.patternId;
+  const tailoredPants = styledTrouser(patternId);
   const profile = source?.profile || "femme";
   const measures = fillMeasures(garment, profile, source?.measures, patternId);
   return {
@@ -37,18 +39,18 @@ export function makeProject(
       allowance: 1,
       fabricWidth: 140,
       fabricFold: true,
-      waistband: garment !== "shirt",
+      waistband: garment === "trousers" || garment === "skirt",
       color:
         model?.color ||
         { skirt: "#A65F48", shirt: "#84856A", trousers: "#536676" }[garment],
-      pocket: false,
+      pocket: tailoredPants || garment === "waistcoat" || garment === "jacket",
       pleats: false,
-      loops: false,
+      loops: tailoredPants && patternId !== "dress-trousers",
       slit: false,
       buttons: garment === "shirt",
       fly: garment === "trousers",
       buttonConfig: defaultButtons(garment, profile),
-      zipConfig: defaultZip(profile),
+      zipConfig: { ...defaultZip(profile), ...(tailoredPants && { visible: false }) },
     },
   };
 }
@@ -239,7 +241,7 @@ export function useWorkspace() {
     if (found) restore(found);
     else throw new Error("Ce projet a été supprimé.");
   }
-  async function create(name, duplicate = false, garment = "skirt", patternId) {
+  async function create(name, duplicate = false, garment = "skirt", patternId, mannequin) {
     if (!duplicate) await flush();
     else {
       clearTimeout(timer.current);
@@ -247,7 +249,7 @@ export function useWorkspace() {
     }
     const next = duplicate
       ? { ...current.current, name }
-      : makeProject(name, garment, current.current, patternId);
+      : makeProject(name, garment, mannequin ?? current.current, patternId);
     const row = await api("projects", "POST", next);
     recordList(row);
     load(row);

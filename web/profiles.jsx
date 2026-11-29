@@ -52,10 +52,10 @@ function Measures({ profile, measures }) {
       </span>
       {Object.entries(MEASURES)
         .filter(([k]) => measures[k] !== undefined)
-        .map(([k, [label]]) => (
+        .map(([k, [label, , , unit = "cm"]]) => (
           <span key={k}>
             {label}
-            <b>{fmt(measures[k])} cm</b>
+            <b>{fmt(measures[k])} {unit}</b>
           </span>
         ))}
     </div>
@@ -179,10 +179,11 @@ export function ProfilesDialog({ p, edit, close }) {
         [old.profile]: old.settings.length,
       };
       const garment = garmentOf(old);
+      const samePerson = old.measurementReference?.id === card.id && old.profile === type;
       const measures = fillMeasures(
         garment,
         type,
-        snapshot.measures,
+        samePerson ? { ...old.measures, ...snapshot.measures } : snapshot.measures,
         old.patternId,
       );
       const followsInseam =

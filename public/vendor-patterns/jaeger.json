@@ -1,0 +1,120 @@
+{
+  "profile": "homme",
+  "garment": "jacket",
+  "patternId": "jaeger",
+  "measures": {
+    "chest": 100,
+    "waist": 81,
+    "hip": 102,
+    "hipDepth": 27,
+    "neck": 38,
+    "shoulder": 45,
+    "armLength": 63,
+    "inseam": 78,
+    "rise": 34,
+    "thigh": 62.5,
+    "wrist": 17.5,
+    "biceps": 35,
+    "hpsToBust": 28,
+    "hpsToWaistBack": 47,
+    "waistToArmpit": 21,
+    "shoulderToElbow": 36,
+    "highHip": 84,
+    "waistToHighHip": 13,
+    "shoulderSlope": 13
+  },
+  "settings": {
+    "length": 72.828,
+    "color": "#51596a",
+    "buttons": true,
+    "pocket": true,
+    "tailoringButtons": 2,
+    "chestEasePercent": 8,
+    "backVents": 1
+  },
+  "draft": {
+    "patternId": "jaeger",
+    "garment": "jacket",
+    "finishedChest": 108,
+    "finishedWaist": 92.34,
+    "finishedHip": 94.08,
+    "length": 72.828,
+    "armholeDepth": 29.15,
+    "waistY": 47,
+    "hipY": 60,
+    "style": {
+      "frontNeckDepth": 38.61,
+      "shoulderDrop": 3.241,
+      "shoulderTip": [
+        23.161,
+        3.241
+      ],
+      "sideLength": 71.707,
+      "backLength": 71.4,
+      "shoulderWidth": 46.322,
+      "frontTipDrop": 1.121,
+      "frontOverlap": 1.5,
+      "buttonDepths": [
+        38.61,
+        48.875
+      ],
+      "backVents": 1,
+      "ventLength": 14.433,
+      "waistPocket": [
+        [
+          8.839,
+          49.889
+        ],
+        [
+          23.498,
+          49.889
+        ]
+      ],
+      "pocketType": "patch",
+      "lapelWidth": 6.779,
+      "lapelTip": [
+        -1.5,
+        5.314
+      ],
+      "gorgeNotch": [
+        1.316,
+        5.388
+      ],
+      "collarTip": [
+        -0.211,
+        3.778
+      ],
+      "shoulderRoll": [
+        5.387,
+        5.494
+      ],
+      "lapelBreakPoint": [
+        -1.5,
+        38.61
+      ],
+      "lapelBreakDepth": 38.61,
+      "notchDepth": 5.388,
+      "chestPocket": [
+        [
+          8.438,
+          21.152
+        ],
+        [
+          17.744,
+          20.746
+        ]
+      ],
+      "waistPocketDepth": 16.125,
+      "sleeveButtons": 4,
+      "sleeveLength": 63,
+      "sleeveVentLength": 9.596
+    }
+  },
+  "provenance": {
+    "designPackage": "@freesewing/jaeger@4.10.2",
+    "bodyModel": "cisMaleAdult38",
+    "options": {},
+    "units": "cm",
+    "measurements": "Repères de couture du tracé à plat, hors marges. La stature du mannequin et le tombé ne sont pas fournis par FreeSewing."
+  }
+}

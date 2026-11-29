@@ -18,8 +18,22 @@ export const GARMENTS = {
     panel: "Réglages du pantalon",
     features: ["pocket", "loops"],
   },
+  waistcoat: {
+    label: "Gilet",
+    title: "Gilet de costume",
+    panel: "Réglages du gilet",
+    features: [],
+  },
+  jacket: {
+    label: "Veste",
+    title: "Veste de costume",
+    panel: "Réglages de la veste",
+    features: [],
+  },
 };
 export const garmentOf = (p) => p?.garment ?? "skirt";
+export const tailoredTop = (garment) => garment === "waistcoat" || garment === "jacket";
+export const upperBody = (garment) => garment === "shirt" || tailoredTop(garment);
 export const PROFILES = {
   femme: {
     height: 168,
@@ -34,6 +48,8 @@ export const PROFILES = {
     inseam: 77,
     rise: 26,
     thigh: 56,
+    biceps: 27, hpsToBust: 27.5, hpsToWaistBack: 39.5, waistToArmpit: 17,
+    shoulderToElbow: 34, shoulderSlope: 13, highHip: 90, waistToHighHip: 12.5,
   },
   homme: {
     height: 178,
@@ -48,6 +64,8 @@ export const PROFILES = {
     inseam: 81,
     rise: 28,
     thigh: 60,
+    biceps: 35, hpsToBust: 28, hpsToWaistBack: 47, waistToArmpit: 21,
+    shoulderToElbow: 36, shoulderSlope: 13, highHip: 87, waistToHighHip: 13,
   },
   enfant: {
     height: 128,
@@ -62,6 +80,8 @@ export const PROFILES = {
     inseam: 58,
     rise: 21,
     thigh: 39,
+    biceps: 21, hpsToBust: 20, hpsToWaistBack: 32, waistToArmpit: 14,
+    shoulderToElbow: 25, shoulderSlope: 13, highHip: 65, waistToHighHip: 10,
   },
 };
 export const MEASURES = {
@@ -77,6 +97,14 @@ export const MEASURES = {
   inseam: ["Entrejambe", 15, 120],
   rise: ["Hauteur de montant", 12, 48],
   thigh: ["Tour de cuisse", 20, 125],
+  biceps: ["Tour de bras", 12, 68],
+  hpsToBust: ["Base du cou à la poitrine", 10, 55],
+  hpsToWaistBack: ["Base du cou à la taille dos", 20, 75],
+  waistToArmpit: ["Taille à l’aisselle", 6, 45],
+  shoulderToElbow: ["Épaule au coude", 12, 55],
+  shoulderSlope: ["Pente d’épaule", 1, 35, "°"],
+  highHip: ["Tour de petites hanches", 35, 210],
+  waistToHighHip: ["Taille aux petites hanches", 5, 28],
 };
 export function measureKeys(garment, patternId) {
   return [
@@ -84,12 +112,14 @@ export function measureKeys(garment, patternId) {
     "waist",
     "hip",
     "hipDepth",
-    ...(garment === "shirt"
+    ...(upperBody(garment)
       ? [
           "chest",
           "neck",
           "shoulder",
-          "armLength",
+          ...(garment === "waistcoat" ? [] : ["armLength"]),
+          ...(tailoredTop(garment) ? ["hpsToBust", "hpsToWaistBack", "waistToArmpit", "shoulderSlope", "highHip", "waistToHighHip"] : []),
+          ...(garment === "jacket" ? ["biceps", "shoulderToElbow", "wrist"] : []),
           ...(["band-blouse", "overshirt"].includes(patternId)
             ? ["wrist"]
             : []),
@@ -115,10 +145,14 @@ export function defaultLength(garment, profile, measures, patternId) {
   if (patternId === "band-blouse")
     return { femme: 60, homme: 65, enfant: 47 }[profile];
   if (garment === "shirt") return { femme: 65, homme: 72, enfant: 51 }[profile];
+  if (garment === "waistcoat") return { femme: 54, homme: 59, enfant: 43 }[profile];
+  if (garment === "jacket") return { femme: 67, homme: 73, enfant: 51 }[profile];
   return profile === "enfant" ? 40 : 60;
 }
 export function controlLimits(p) {
   switch (garmentOf(p)) {
+    case "waistcoat":
+    case "jacket":
     case "shirt":
       return {
         length: [25, 120],
@@ -128,7 +162,7 @@ export function controlLimits(p) {
       };
     case "trousers":
       return {
-        length: [Math.max(30, Math.ceil((p.measures.rise || 26) + 4)), 155],
+        length: [Math.max(30, Math.floor((p.measures.rise ?? 26) + (p.settings.hem ?? 3) + 7) + 1), 155],
         ease: [0, 30],
         hipEase: [2, 45],
         flare: [-16, 30],

@@ -14,12 +14,15 @@ import { api, fmt, makeProject } from "./project";
 import { createScene } from "./scene";
 import { PatternBoard } from "./workbench";
 import { SewingGuideDialog } from "./sewing-guide";
+import { upperBody } from "./catalog";
 import "./pattern-gallery.css";
 
 const categories = {
   all: "Tous",
   shirt: "Chemises et blouses",
   trousers: "Pantalons",
+  waistcoat: "Gilets",
+  jacket: "Vestes",
   skirt: "Jupes",
 };
 const poses = {
@@ -222,7 +225,7 @@ function PatternCard({ model, external, select }) {
 
 function PatternDetail({ model, external, source, back, start }) {
   const [openGuide, setOpenGuide] = useState(false);
-  const [own, setOwn] = useState(false),
+  const [previewProfile, setPreviewProfile] = useState(model.reference?.free ? "homme" : "femme"),
     [view, setView] = useState(external ? "flat" : "model"),
     [result, setResult] = useState(null),
     [error, setError] = useState("");
@@ -233,10 +236,10 @@ function PatternDetail({ model, external, source, back, start }) {
         : makeProject(
             model.name,
             model.garment,
-            own ? source : null,
+            previewProfile === "own" ? source : { profile: previewProfile },
             model.patternId,
           ),
-    [model, source, own, external],
+    [model, source, previewProfile, external],
   );
   useEffect(() => {
     const controller = new AbortController();
@@ -262,7 +265,7 @@ function PatternDetail({ model, external, source, back, start }) {
     return () => controller.abort();
   }, [model, external, local]);
   const draft = result?.draft;
-  const base = external ? model.designer : "Lisière";
+  const base = external ? model.designer : draft?.sourceDesign ? "Lisière × FreeSewing" : "Lisière";
   return (
     <main className="pattern-gallery detail-page">
       <button type="button" className="back-to-patterns" onClick={back}>
@@ -374,12 +377,11 @@ function PatternDetail({ model, external, source, back, start }) {
                 <label>
                   Mensurations de l’aperçu
                   <select
-                    value={own ? "own" : "standard"}
-                    onChange={(e) => setOwn(e.target.value === "own")}
+                    value={previewProfile}
+                    onChange={(e) => setPreviewProfile(e.target.value)}
                   >
-                    <option value="standard">
-                      Mannequin de référence · femme
-                    </option>
+                    {["femme", "homme", "enfant"].map((profile) =>
+                      <option value={profile} key={profile}>Mannequin de référence · {profile}</option>)}
                     {source && (
                       <option value="own">
                         Mannequin du projet · {source.profile}
@@ -392,7 +394,7 @@ function PatternDetail({ model, external, source, back, start }) {
                 <dl>
                   <div>
                     <dt>
-                      {model.garment === "shirt"
+                      {upperBody(model.garment)
                         ? "Poitrine finie"
                         : "Taille finie"}
                     </dt>
@@ -424,17 +426,17 @@ function PatternDetail({ model, external, source, back, start }) {
               <button
                 className="primary catalog-primary"
                 type="button"
-                onClick={() => start(model)}
+                onClick={() => start(model, local)}
               >
                 <Plus size={16} />
-                Créer un projet à mes mesures
+                Créer un projet avec ce mannequin
               </button>
               <button type="button" className="outline catalog-guide" disabled={!draft} onClick={() => setOpenGuide(true)}>
                 Lire la notice de couture
               </button>
               {model.reference && (
                 <div className="reference-link">
-                  <h3>Patron publié de coupe proche</h3>
+                  <h3>{model.reference.free ? "Patron gratuit de référence" : "Patron publié de coupe proche"}</h3>
                   <a
                     href={model.reference.url}
                     target="_blank"
@@ -444,6 +446,11 @@ function PatternDetail({ model, external, source, back, start }) {
                     <ArrowUpRight size={15} />
                   </a>
                   <p>{model.reference.detail}</p>
+                  {model.reference.specimen && (
+                    <a className="specimen-link" href={"#patrons/" + model.reference.specimen}>
+                      Examiner les pièces du patron {model.reference.name.split(" · ")[0]}
+                    </a>
+                  )}
                 </div>
               )}
             </>
@@ -511,7 +518,8 @@ export function PatternGallery({ source, activeId, select, start }) {
       </main>
     );
   const local = visible(MODELS),
-    published = visible(external || []);
+    published = visible(external || []),
+    publisherLinks = local.filter((model) => model.reference?.free && !model.reference.specimen);
   return (
     <main className="pattern-gallery">
       <header className="catalog-heading">
@@ -557,6 +565,21 @@ export function PatternGallery({ source, activeId, select, start }) {
               <PatternCard key={m.id} model={m} external select={select} />
             ))}
           </div>
+        </section>
+      )}
+      {publisherLinks.length > 0 && (
+        <section className="publisher-links">
+          <div className="collection-heading"><h2>Patrons gratuits chez Mood</h2></div>
+          <p>Les fiches présentent les photos de montage. Le PDF est envoyé après validation de ton adresse e-mail.</p>
+          <ul>
+            {publisherLinks.map((model) => (
+              <li key={model.id}>
+                <a href={model.reference.url} target="_blank" rel="noreferrer">
+                  {model.name} · {model.reference.name.split(" · ")[0]} <ArrowUpRight size={15} />
+                </a>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </main>

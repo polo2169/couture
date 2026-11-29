@@ -1,0 +1,531 @@
+import { CylinderGeometry, Group, MathUtils } from "three";
+import {
+  clamp,
+  formNeck,
+  mesh,
+  point,
+  sample,
+  smooth,
+  surfaceMesh,
+  tube,
+} from "./garment-scene-geometry.js";
+
+const { lerp } = MathUtils;
+const halfPi = Math.PI / 2;
+
+// Convert the width on a front elevation into a point on the bust. Rims,
+// pocket flaps and lapels follow the cloth through every intermediate point.
+function onBody(atDepth, x, depth, side, back = false, lift = 0) {
+  const angle = (a) => side * (back ? Math.PI - a : a);
+  let lo = 0,
+    hi = halfPi;
+  for (let i = 0; i < 13; i++) {
+    const mid = (lo + hi) * 0.5;
+    if (Math.abs(atDepth(angle(mid), depth).x) < Math.abs(x)) lo = mid;
+    else hi = mid;
+  }
+  return atDepth(angle((lo + hi) / 2), depth, lift);
+}
+
+// Pattern measurements are taken on the flat front. Walk that distance on
+// the sewn torso so an opening which reaches the side also does so in 3D.
+function frontArc(atDepth, width, depth, side, lift) {
+  let previous = atDepth(0, depth),
+    distance = Math.abs(width);
+  const delta = Math.PI / 60;
+  for (let i = 1; i <= 38; i++) {
+    const next = atDepth(side * i * delta, depth);
+    const segment = next.distanceTo(previous);
+    if (distance <= segment && segment > 0)
+      return atDepth(side * (i - 1 + distance / segment) * delta, depth, lift);
+    distance -= segment;
+    previous = next;
+  }
+  return atDepth(side * 38 * delta, depth, lift);
+}
+
+function stitched(parent, fn, material, radius = 0.075, count = 32) {
+  return tube(parent, sample(count, fn), radius, material, count + 2);
+}
+
+export function tailoredCut(d, draft, neckWidth, armhole, waistY) {
+  const style = draft?.style || {};
+  const vest = d.garment === "waistcoat";
+  const length = d.length;
+  const first = clamp(
+    style.buttonDepths?.[0] ?? waistY * (vest ? 0.63 : 0.96),
+    armhole * 0.72,
+    length - 2,
+  );
+  const opening = clamp(
+    style.lapelBreakDepth ?? style.frontNeckDepth ?? first - (vest ? 3 : 0.6),
+    7,
+    length - 3,
+  );
+  const frontDrop =
+    style.frontTipDrop ?? (vest ? Math.min(length * 0.11, 6.6) : 0);
+  const vent = style.ventLength ?? (vest ? 0 : length * 0.25);
+  const ventCenters =
+    vent <= 0 || vest
+      ? []
+      : (style.backVents ?? 1) === 2
+        ? [Math.PI * 0.75, Math.PI * 1.25]
+        : (style.backVents ?? 1) === 1
+          ? [Math.PI]
+          : [];
+  function openVent(a, depth, panelMiddle) {
+    const spread =
+      Math.max(0, (depth - length + vent) / Math.max(vent, 1)) ** 1.25;
+    for (const center of ventCenters) {
+      const delta = a - center;
+      if (Math.abs(delta) > 0.36) continue;
+      const sign =
+        Math.abs(delta) < 0.00001
+          ? Math.sign(panelMiddle - center)
+          : Math.sign(delta);
+      return a + sign * spread * 0.077 * (1 - smooth(Math.abs(delta) / 0.36));
+    }
+    return a;
+  }
+  const lapel = clamp(style.lapelWidth ?? d.chest * 0.083, 3, 15);
+  const neckX = neckWidth * 1.02;
+  const edgeX = (depth) => neckX * Math.max(0, 1 - depth / opening);
+  function hem(a) {
+    const angle = Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+    const sideLength = style.sideLength ?? length - frontDrop;
+    const backLength = style.backLength ?? sideLength;
+    if (angle >= halfPi)
+      return lerp(sideLength, backLength, smooth((angle - halfPi) / halfPi));
+    if (!vest)
+      return (
+        lerp(length, sideLength, smooth(angle / halfPi)) -
+        Math.min(4, length * 0.055) * Math.exp(-((angle / 0.21) ** 2))
+      );
+    const tipAngle =
+      ((style.hemTipWidth ?? d.waist * 0.072) * (2 * Math.PI)) /
+      (draft?.finishedHip ?? d.hip);
+    if (angle < tipAngle) return length - frontDrop * (1 - angle / tipAngle);
+    return lerp(
+      length,
+      sideLength,
+      smooth((angle - tipAngle) / (halfPi - tipAngle)),
+    );
+  }
+  function frontLimit(depth, limit, atDepth) {
+    if (depth >= opening) return 0;
+    let lo = 0,
+      hi = limit;
+    for (let i = 0; i < 10; i++) {
+      const mid = (lo + hi) / 2;
+      if (atDepth(mid, depth).x < edgeX(depth)) lo = mid;
+      else hi = mid;
+    }
+    return (lo + hi) * 0.5;
+  }
+  return {
+    vest,
+    style,
+    first,
+    opening,
+    lapel,
+    vent,
+    neckX,
+    edgeX,
+    frontLimit,
+    hem,
+    ventCenters,
+    openVent,
+  };
+}
+
+function button(parent, pal, center, radius, normal) {
+  const group = new Group();
+  parent.add(group);
+  group.position.copy(center);
+  group.quaternion.setFromUnitVectors(point(0, 1, 0), normal);
+  mesh(
+    group,
+    new CylinderGeometry(radius * 0.95, radius, 0.24, 20),
+    pal.button,
+  );
+  for (const sign of [-1, 1]) {
+    const hole = mesh(
+      group,
+      new CylinderGeometry(0.14 * radius, 0.14 * radius, 0.03, 8),
+      pal.darkMetal,
+    );
+    hole.position.set(sign * 0.31 * radius, 0.126, 0);
+  }
+  tube(
+    group,
+    [point(-0.31 * radius, 0.14, 0), point(0.31 * radius, 0.14, 0)],
+    0.04,
+    pal.thread,
+    4,
+  );
+}
+
+export function jacketSleeve(parent, pal, arm, sleeveLength, style) {
+  const vent = Math.min(
+    style.sleeveVentLength ?? sleeveLength * 0.15,
+    sleeveLength * 0.25,
+  );
+  const angle = 2.6;
+  stitched(
+    parent,
+    (v) => arm(angle, 1 - (vent * (1 - v)) / sleeveLength, 0.16),
+    pal.seam,
+    0.095,
+  );
+  // The two-piece tailor's sleeve curves towards the elbow.
+  stitched(
+    parent,
+    (v) => arm(2.28 + 0.21 * Math.sin(v * Math.PI), 0.03 + 0.96 * v, 0.08),
+    pal.seam,
+    0.074,
+  );
+  // Jaeger's instructions call for four sleeve buttons. The lower sleeve
+  // carries a vent mark; space the finishing buttons along that actual vent.
+  const count = style.sleeveButtons ?? 4;
+  const run = Math.min(vent * 0.74, 1.45 * count);
+  for (let i = 0; i < count; i++) {
+    const t =
+      1 - (Math.min(1.9, vent * 0.18) + (run * i) / count) / sleeveLength;
+    const center = arm(angle - 0.16, t, 0.26);
+    const normal = arm(angle - 0.16, t, 1.26)
+      .sub(center)
+      .normalize();
+    button(parent, pal, center, 0.6, normal);
+  }
+}
+
+export function finishTailoring(
+  parent,
+  d,
+  pal,
+  cut,
+  atDepth,
+  neckDepth,
+  armhole,
+  waistY,
+) {
+  const { vest, style, first, opening, lapel, neckX, edgeX, vent, hem } = cut;
+  const length = d.length;
+  const front = (x, y, side, lift = 0) =>
+    onBody(atDepth, x, y, side, false, lift);
+  const back = (x, y, side, lift = 0) =>
+    onBody(atDepth, x, y, side, true, lift);
+  // A canvas bust inside the cut V and the open armholes stays below the
+  // surface of the tailored pieces. The stand and finial are the shared form.
+  const inset = clamp((d.s.ease ?? 8) / (2 * Math.PI), 0.8, 2.2);
+  const top = d.top * 0.9;
+  const neckJoin = top - d.top * 0.98;
+  function linen(a, depth, lift = 0) {
+    const transition = neckDepth(a);
+    if (depth >= transition) {
+      const pad = vest
+        ? 1.36 *
+          Math.abs(Math.sin(a)) ** 8 *
+          Math.exp(-(((depth - armhole * 0.32) / (armhole * 0.26)) ** 2))
+        : 0;
+      return atDepth(a, depth, -inset + lift + pad);
+    }
+    const base = atDepth(a, transition, -inset + lift);
+    const neck = formNeck(d, a, top - depth, lift);
+    return neck
+      .lerp(base, smooth((depth - neckJoin) / (transition - neckJoin)))
+      .setY(top - depth);
+  }
+  const bottom = Math.min(length - 2, Math.max(opening, armhole) + 4);
+  mesh(
+    parent,
+    surfaceMesh(
+      (u, v) => linen(u * Math.PI * 2, lerp(bottom, neckJoin, v)),
+      72,
+      50,
+    ),
+    pal.body,
+  );
+  stitched(
+    parent,
+    (v) => linen(0, lerp(neckJoin, opening, v), 0.05),
+    pal.linenSeam,
+    0.06,
+  );
+  for (const side of [-1, 1]) {
+    if (vest) {
+      // The inside of a front point is shaded by the back. The outside
+      // back hem remains the separate, higher hem of the actual back piece.
+      mesh(
+        parent,
+        surfaceMesh(
+          (u, v) => {
+            const a = side * u * halfPi;
+            return atDepth(a, hem(a) - 4 * v, -0.16);
+          },
+          40,
+          5,
+        ),
+        pal.lining,
+      );
+      stitched(
+        parent,
+        (u) => {
+          const a = side * lerp(halfPi, Math.PI, u);
+          return atDepth(a, hem(a) - 0.18, 0.13);
+        },
+        pal.seam,
+        0.11,
+      );
+    }
+    stitched(
+      parent,
+      (u) => front(edgeX(opening * u), opening * u, side, 0.13),
+      vest ? pal.thread : pal.seam,
+    );
+    const [inner, outer] = style.waistPocket ?? [
+      [d.chest * 0.062, waistY + (vest ? 0.2 : 3.7)],
+      [d.chest * 0.2, waistY + (vest ? -1.5 : 3.2)],
+    ];
+    const pocketY = inner[1];
+    const pocketHeight =
+      style.waistPocketDepth ?? (vest ? 1 : Math.min(16, length - pocketY - 2));
+    const pocket = (u, v, extra = 0) => {
+      const corner = Math.max(0, (v - 0.76) / 0.24);
+      const taper = vest ? 0 : 0.105 * (1 - Math.sqrt(1 - corner * corner));
+      const x = lerp(inner[0], outer[0], lerp(taper, 1 - taper, u));
+      const y = lerp(inner[1], outer[1], u) + v * pocketHeight;
+      return frontArc(
+        atDepth,
+        x,
+        y,
+        side,
+        0.18 + Math.sin(v * Math.PI) * (vest ? 0.22 : 0.35) + extra,
+      );
+    };
+    if (style.waistPocket || d.s.pocket !== false) {
+      mesh(
+        parent,
+        surfaceMesh((u, v) => pocket(u, v), 18, 8),
+        pal.pocket,
+      );
+      stitched(parent, (u) => pocket(u, 0, 0.12), pal.seam, 0.11);
+      stitched(parent, (u) => pocket(u, 1, 0.09), pal.seam, 0.075);
+      for (const u of [0, 1])
+        stitched(parent, (v) => pocket(u, v, 0.09), pal.seam, 0.066, 7);
+    }
+    const dartX = d.chest * (vest ? 0.077 : 0.068);
+    stitched(
+      parent,
+      (v) => {
+        const y = lerp(armhole * 0.86, vest ? hem(0.4) - 1 : pocketY - 0.15, v);
+        return front(dartX + Math.sin(v * Math.PI) * 0.65, y, side, 0.08);
+      },
+      pal.seam,
+      0.07,
+    );
+    if (vest) {
+      stitched(
+        parent,
+        (v) =>
+          back(
+            d.chest * 0.079,
+            lerp(armhole + 1, length * 0.85, v),
+            side,
+            0.08,
+          ),
+        pal.seam,
+        0.07,
+      );
+    } else {
+      const sideOffset = cut.ventCenters.length === 2 ? Math.PI / 4 : 0.95;
+      const seamAngle = Math.PI + side * sideOffset;
+      // The narrow side body joins the back at a curved seam that starts
+      // just behind the armhole, shapes the waist, then falls to the hem.
+      const seamEnd =
+        cut.ventCenters.length === 2 ? length - vent : hem(seamAngle);
+      stitched(
+        parent,
+        (v) => {
+          const a = Math.PI + side * lerp(1.27, sideOffset, smooth(v / 0.55));
+          return atDepth(a, lerp(armhole * 0.85, seamEnd, v), 0.105);
+        },
+        pal.seam,
+        0.095,
+        45,
+      );
+      // FreeSewing draws the front lying flat. Reflect the notch and tip
+      // across the break line to reconstruct the lapel after folding.
+      const gorgeY = clamp(style.notchDepth ?? armhole * 0.43, 4, opening - 4);
+      const roll = style.shoulderRoll ?? [edgeX(gorgeY), gorgeY];
+      const breakpoint = style.lapelBreakPoint ?? [0, opening];
+      const dx = breakpoint[0] - roll[0],
+        dy = breakpoint[1] - roll[1];
+      function fold([x, y]) {
+        const t =
+          ((x - roll[0]) * dx + (y - roll[1]) * dy) / (dx * dx + dy * dy || 1);
+        return [2 * (roll[0] + dx * t) - x, 2 * (roll[1] + dy * t) - y];
+      }
+      const gorge = style.gorgeNotch
+        ? fold(style.gorgeNotch)
+        : [neckX + lapel * 0.31, gorgeY + lapel * 0.2];
+      const collarEnd = style.collarTip
+        ? fold(style.collarTip)
+        : [gorge[0] + lapel * 0.23, gorge[1] - lapel * 0.2];
+      const topEdge = [
+        roll,
+        gorge,
+        style.lapelTip
+          ? fold(style.lapelTip)
+          : [neckX + lapel * 0.76, gorgeY + lapel * 0.44],
+      ];
+      function lapelAt(u, v) {
+        const seg = u < 0.5 ? 0 : 1,
+          ratio = u * 2 - seg;
+        const x0 = lerp(topEdge[seg][0], topEdge[seg + 1][0], ratio);
+        const y0 = lerp(topEdge[seg][1], topEdge[seg + 1][1], ratio);
+        const y = lerp(y0, opening - 0.1, v);
+        const x = lerp(x0, edgeX(opening) + 0.24, v);
+        const roll =
+          (0.26 + 0.93 * Math.sin(Math.PI * u) + 0.47 * (1 - u)) * (1 - v);
+        return frontArc(atDepth, x, y, side, 0.14 + roll);
+      }
+      mesh(
+        parent,
+        surfaceMesh((u, v) => lapelAt(u, v), 18, 30),
+        pal.lapel,
+      );
+      stitched(parent, (u) => lapelAt(u, 0), pal.seam, 0.096);
+      stitched(parent, (v) => lapelAt(1, v), pal.thread, 0.065);
+      // Each end of the turned-down collar meets its lapel at the gorge.
+      const collar = (u, v) => {
+        const a = lerp(side * halfPi, side * Math.PI, u);
+        const inner = atDepth(a, neckDepth(a), 0.17);
+        inner.y += 1.0 + u * 0.85;
+        // A turned collar follows the neckline. Measuring its fall along a
+        // vertical torso slice would spread the collar over the shoulders.
+        const collarFall = style.collarHeight ?? 3.4;
+        let lo = 0,
+          hi = collarFall * 2.2;
+        const base = atDepth(a, neckDepth(a), 0.22);
+        for (let i = 0; i < 12; i++) {
+          const mid = (lo + hi) / 2;
+          if (
+            atDepth(a, neckDepth(a) + mid, 0.22).distanceTo(base) < collarFall
+          )
+            lo = mid;
+          else hi = mid;
+        }
+        const outer = atDepth(a, neckDepth(a) + (lo + hi) / 2, 0.24);
+        return inner
+          .lerp(outer, v)
+          .add(point(0, Math.sin(v * Math.PI) * 0.35, 0));
+      };
+      mesh(parent, surfaceMesh(collar, 32, 6), pal.lapel);
+      stitched(parent, (u) => collar(u, 1), pal.seam, 0.095);
+      const collarTip = (u, v) => {
+        const x = lerp(roll[0], collarEnd[0], v);
+        const y = lerp(roll[1], collarEnd[1], v);
+        const atGorge = frontArc(atDepth, x, y, side, 0.64 + (1 - v) * 0.45);
+        const a = lerp(side * halfPi, side * 0.8, u);
+        const atNeck = atDepth(a, neckDepth(a) + 2.15 * v, 0.2);
+        atNeck.y += 0.8 * (1 - v);
+        return collar(0, v)
+          .lerp(atNeck, u * (1 - u))
+          .lerp(atGorge, u);
+      };
+      mesh(parent, surfaceMesh(collarTip, 24, 9), pal.lapel);
+      stitched(parent, (v) => collarTip(1, v), pal.seam, 0.09, 18);
+      stitched(parent, (u) => collarTip(u, 1), pal.seam, 0.09, 24);
+      if (side === 1 && (style.chestPocket || d.s.pocket !== false)) {
+        const [a, b] = style.chestPocket ?? [
+          [d.chest * 0.071, armhole * 0.99],
+          [d.chest * 0.176, armhole * 0.99 - 1.8],
+        ];
+        const welt = (u, v) =>
+          frontArc(
+            atDepth,
+            lerp(a[0], b[0], u),
+            lerp(a[1], b[1], u) - v * 1.45,
+            side,
+            0.18 + Math.sin(v * Math.PI) * 0.12,
+          );
+        mesh(parent, surfaceMesh(welt, 16, 5), pal.pocket);
+        stitched(parent, (u) => welt(u, 1), pal.seam, 0.115);
+      }
+    }
+  }
+  const count = clamp(style.buttonCount ?? (vest ? 6 : 2), 1, 12);
+  const spacing =
+    style.buttonSpacing ??
+    (vest ? Math.min(6.5, (length - first - 3) / Math.max(1, count - 1)) : 8.7);
+  const buttonRadius = style.buttonDiameter
+    ? style.buttonDiameter / 2
+    : vest
+      ? 0.76
+      : 1.0;
+  const frontBottom = hem(0);
+  stitched(
+    parent,
+    (v) =>
+      front(
+        style.frontOverlap ?? 0.95,
+        lerp(first - 0.3, frontBottom, v),
+        1,
+        0.15,
+      ),
+    pal.seam,
+    0.09,
+  );
+  for (const y of style.buttonDepths ??
+    Array.from({ length: count }, (_, i) => first + spacing * i)) {
+    if (y > frontBottom - 0.9) break;
+    stitched(
+      parent,
+      (u) => front(lerp(0.1, 1.55 * buttonRadius, u), y, 1, 0.2),
+      pal.darkMetal,
+      0.075,
+      5,
+    );
+    const center = front(0, y, 1, 0.38);
+    const normal = front(0, y, 1, 1.38).sub(center).normalize();
+    button(parent, pal, center, buttonRadius, normal);
+  }
+  stitched(
+    parent,
+    (v) =>
+      back(
+        0,
+        lerp(
+          neckDepth(Math.PI),
+          hem(Math.PI) - (cut.ventCenters.length === 1 ? vent : 0),
+          v,
+        ),
+        1,
+        0.082,
+      ),
+    pal.seam,
+    0.08,
+    64,
+  );
+  for (const center of cut.ventCenters) {
+    const ventTop = hem(center) - vent;
+    const underlap = (u, v) =>
+      atDepth(center + (u - 0.5) * 0.22, ventTop + v * (vent - 0.3), -0.65);
+    mesh(parent, surfaceMesh(underlap, 8, 22), pal.lining);
+    for (const hand of [-1, 1]) {
+      stitched(
+        parent,
+        (v) =>
+          atDepth(
+            cut.openVent(center, length - vent + vent * v, center + hand),
+            ventTop + vent * v,
+            0.12,
+          ),
+        hand < 0 ? pal.seam : pal.thread,
+        0.082,
+        27,
+      );
+    }
+  }
+}

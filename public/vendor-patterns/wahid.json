@@ -1,0 +1,88 @@
+{
+  "profile": "homme",
+  "garment": "waistcoat",
+  "patternId": "wahid",
+  "measures": {
+    "chest": 100,
+    "waist": 81,
+    "hip": 102,
+    "hipDepth": 27,
+    "neck": 38,
+    "shoulder": 45,
+    "armLength": 63,
+    "inseam": 78,
+    "rise": 34,
+    "thigh": 62.5,
+    "wrist": 17.5,
+    "biceps": 35,
+    "hpsToBust": 28,
+    "hpsToWaistBack": 47,
+    "waistToArmpit": 21,
+    "shoulderToElbow": 36,
+    "highHip": 84,
+    "waistToHighHip": 13,
+    "shoulderSlope": 13
+  },
+  "settings": {
+    "length": 63.748,
+    "color": "#576367",
+    "buttons": true,
+    "pocket": true,
+    "tailoringButtons": 6,
+    "chestEasePercent": 2,
+    "backVents": 0
+  },
+  "draft": {
+    "patternId": "wahid",
+    "garment": "waistcoat",
+    "finishedChest": 102,
+    "finishedWaist": 87.48,
+    "finishedHip": 90.72,
+    "length": 63.748,
+    "armholeDepth": 26.66,
+    "waistY": 45.755,
+    "hipY": 58.644,
+    "style": {
+      "frontNeckDepth": 23.5,
+      "shoulderDrop": 2.948,
+      "shoulderTip": [
+        21.081,
+        2.948
+      ],
+      "sideLength": 59.241,
+      "backLength": 60.6,
+      "hemTipWidth": 5.296,
+      "shoulderWidth": 42.163,
+      "frontTipDrop": 4.507,
+      "frontOverlap": 1,
+      "buttonDepths": [
+        24.5,
+        31.09,
+        37.681,
+        44.271,
+        50.862,
+        57.452
+      ],
+      "backVents": 0,
+      "ventLength": 0,
+      "waistPocket": [
+        [
+          7.672,
+          52.006
+        ],
+        [
+          19.976,
+          50.629
+        ]
+      ],
+      "pocketType": "welt"
+    }
+  },
+  "provenance": {
+    "designPackage": "@freesewing/wahid@4.10.2",
+    "bodyModel": "cisMaleAdult38",
+    "options": {},
+    "units": "cm",
+    "measurements": "Repères de couture du tracé à plat, hors marges. La stature du mannequin et le tombé ne sont pas fournis par FreeSewing."
+  }
+}

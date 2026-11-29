@@ -11,7 +11,7 @@ const number = (value) =>
 const points = (coordinates) =>
   coordinates.map((pair) => pair.join(",")).join(" ");
 
-function WorkingPlan({ p, draft, layout, edit }) {
+function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
   const [selected, select] = useState(layout.placements[0].id);
   const item =
     layout.placements.find((piece) => piece.id === selected) ||
@@ -27,14 +27,18 @@ function WorkingPlan({ p, draft, layout, edit }) {
     setEntry({ x: item.x, y: item.y });
     setMessage("");
   }, [item.id, item.x, item.y]);
-  const latest = p.settings.placement;
+  const latest = material === "fabric" ? p.settings.placement : p.settings.materialPlacements?.[material];
   const moves = latest?.base === layout.signature ? latest.moves : {};
   function reset() {
     setMessage("");
     setEntry({ x: item.x, y: item.y });
     edit((old) => {
       const settings = { ...old.settings };
-      delete settings.placement;
+      if (material === "fabric") delete settings.placement;
+      else {
+        settings.materialPlacements = { ...settings.materialPlacements };
+        delete settings.materialPlacements[material];
+      }
       return { ...old, settings };
     });
   }
@@ -56,14 +60,17 @@ function WorkingPlan({ p, draft, layout, edit }) {
       moves: { ...moves, [piece.id]: { x, y } },
     };
     const source = p;
-    const candidate = { ...p, settings: { ...p.settings, placement } };
+    const settings = material === "fabric" ? { ...p.settings, placement }
+      : { ...p.settings, materialPlacements: { ...p.settings.materialPlacements, [material]: placement } };
+    const candidate = { ...p, settings };
     setBusy(true);
     try {
       const checked = await api("pattern", "POST", candidate);
+      const updated = material === "fabric" ? checked.layout : checked.materialLayouts?.find((m) => m.material === material)?.layout;
       if (
         live.current !== source ||
-        !checked.layout.manual ||
-        checked.layout.signature !== layout.signature
+        !updated?.manual ||
+        updated.signature !== layout.signature
       ) {
         setMessage("Le patron a changé. Sélectionnez à nouveau la pièce.");
         return;
@@ -127,6 +134,7 @@ function WorkingPlan({ p, draft, layout, edit }) {
   const width = layout.workingWidthCm,
     length = Math.max(1, layout.lengthCm);
   const room = Math.min(25, length * 0.3);
+  const pieceNumbers = new Map(draft.pieces.map((p, index) => [p.id, index + 1]));
   const choices = layout.placements.map((piece) => {
     const siblings = layout.placements.filter(
       (other) => piece.pieceId === other.pieceId,
@@ -135,13 +143,22 @@ function WorkingPlan({ p, draft, layout, edit }) {
       siblings.length > 1
         ? " · " + (siblings.indexOf(piece) + 1) + "/" + siblings.length
         : "";
-    return { id: piece.id, label: piece.name + suffix };
+    return { id: piece.id, number: pieceNumbers.get(piece.pieceId), label: piece.name + suffix };
   });
   return (
     <div className="drawing-view placement-editor">
+      {draft.materialLayouts?.length > 0 && (
+        <label className="material-choice">Matière à placer
+          <select aria-label="Matière à placer" value={material} onChange={(e) => chooseMaterial(e.target.value)}>
+            <option value="fabric">Tissu principal</option>
+            {draft.materialLayouts.map((m) => <option key={m.material} value={m.material}>{m.name}</option>)}
+          </select>
+        </label>
+      )}
+      {material === "canvas" && <p className="placement-weave">Poser la flèche de droit-fil du gabarit à 45° de la lisière. Couper sur la ligne de piqûre, sans marge.</p>}
       <div className="placement-fabric">
         <NumberField
-          label="Laize utile"
+          label={draft.materialLayouts?.length ? "Laize commune" : "Laize utile"}
           value={p.settings.fabricWidth}
           min={50}
           max={300}
@@ -152,13 +169,13 @@ function WorkingPlan({ p, draft, layout, edit }) {
           value={!!p.settings.fabricFold}
           onChange={(v) => set("fabricFold", v)}
         />
-        <NumberField
+        {material === "fabric" && <NumberField
           label="Réserve d’achat"
           value={p.settings.reserve ?? 0}
           min={0}
           max={100}
           onChange={(v) => set("reserve", v)}
-        />
+        />}
       </div>
       <svg
         ref={drawing}
@@ -187,7 +204,7 @@ function WorkingPlan({ p, draft, layout, edit }) {
           strokeDasharray="1 1"
           strokeWidth=".27"
         />
-        {layout.placements.map((piece, index) => {
+        {layout.placements.map((piece) => {
           const active = piece.id === item.id;
           return (
             <g
@@ -217,7 +234,7 @@ function WorkingPlan({ p, draft, layout, edit }) {
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
-                {index + 1}
+                {pieceNumbers.get(piece.pieceId)}
               </text>
             </g>
           );
@@ -231,9 +248,9 @@ function WorkingPlan({ p, draft, layout, edit }) {
             disabled={busy}
             onChange={(e) => select(e.target.value)}
           >
-            {choices.map((choice, i) => (
+            {choices.map((choice) => (
               <option key={choice.id} value={choice.id}>
-                {i + 1}. {choice.label}
+                {choice.number}. {choice.label}
               </option>
             ))}
           </select>
@@ -305,13 +322,17 @@ function WorkingPlan({ p, draft, layout, edit }) {
 }
 
 export function PlacementEditor({ p, draft, edit }) {
+  const [material, setMaterial] = useState("fabric");
   if (!draft?.layout?.placements?.length) return null;
+  const other = draft.materialLayouts?.find((item) => item.material === material);
   return (
     <WorkingPlan
-      key={draft.layout.signature}
+      key={(other?.material || "fabric") + (other?.layout ?? draft.layout).signature}
       p={p}
       draft={draft}
-      layout={draft.layout}
+      layout={other?.layout ?? draft.layout}
+      material={other?.material ?? "fabric"}
+      chooseMaterial={setMaterial}
       edit={edit}
     />
   );

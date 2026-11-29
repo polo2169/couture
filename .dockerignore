@@ -13,3 +13,5 @@
 !web/**
 **/.DS_Store
 **/__pycache__/
+!scripts/
+!scripts/tailoring-draft.mjs

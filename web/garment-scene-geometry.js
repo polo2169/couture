@@ -11,6 +11,15 @@ export const smooth = (t) => {
 export const cm = (v, fallback) =>
   Number.isFinite(Number(v)) && v !== "" ? Number(v) : fallback;
 
+export function formNeck(d, angle, y, lift = 0) {
+  const radius = d.neck / TAU;
+  return point(
+    (radius + lift) * Math.sin(angle),
+    y,
+    (radius * 0.9 + lift) * Math.cos(angle) - 0.48,
+  );
+}
+
 export function ellipse(circumference, ratio) {
   const h = ((ratio - 1) / (ratio + 1)) ** 2;
   const rz =

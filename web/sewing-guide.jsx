@@ -65,6 +65,7 @@ export function SewingGuideDialog({ project, close }) {
             </div>
             <details>
               <summary>Avant de couper · pièces et fournitures</summary>
+              {guide.credit && <p>{guide.credit}</p>}
               <p>{guide.preparation}</p>
               <h3>Pièces à couper</h3>
               <ul className="guide-cut-list">

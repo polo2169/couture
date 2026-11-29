@@ -10,6 +10,10 @@
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/instrument-serif": "^5.3.0",
+    "@freesewing/config": "4.10.2",
+    "@freesewing/jaeger": "4.10.2",
+    "@freesewing/plugin-transform": "4.10.2",
+    "@freesewing/wahid": "4.10.2",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

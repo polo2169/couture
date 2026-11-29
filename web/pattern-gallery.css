@@ -217,6 +217,10 @@
   color: #645e53;
   margin-top: 10px;
 }
+.reference-link .specimen-link { display: inline-flex; margin-top: 9px; text-decoration: underline; }
+.publisher-links p { color: var(--muted); font-size: 14px; }
+.publisher-links ul { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 12px 0; }
+.publisher-links a { display: inline-flex; align-items: center; gap: 4px; color: var(--rust); }
 .pattern-info dl {
   margin: 14px 0 19px;
   font-size: 14px;

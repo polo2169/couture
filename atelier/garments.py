@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 
+from .tailoring import FABRICS, draft_tailoring
 from .fastenings import PLACES, apply_fastenings, has_waist_opening, requires_center_seam
 from .pattern import PROFILE_MEASURES, _adjust_placement, _mark, _number, _piece, _place
 
@@ -128,14 +129,17 @@ SHIRT_MODELS = {
 def selected_garment(project):
     """Check the stored model identity without changing historical project data."""
     garment = project.get("garment", "skirt")
-    if garment not in ("skirt", "shirt", "trousers"):
-        raise ValueError("Choisissez une jupe, une chemise ou un pantalon.")
+    from .trouser_styles import TROUSER_STYLES
+
+    if garment not in ("skirt", "shirt", "trousers", "waistcoat", "jacket"):
+        raise ValueError("Le vêtement choisi est inconnu.")
     # The original skirt, shirt and trousers deliberately omit patternId.
     if "patternId" in project:
         model_id = project["patternId"]
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("Le modèle de patron doit être un identifiant.")
-        models = {"skirt": (), "shirt": SHIRT_MODELS, "trousers": ("wide-trousers",)}
+        models = {"skirt": (), "shirt": SHIRT_MODELS, "trousers": ("wide-trousers", *TROUSER_STYLES),
+                  "waistcoat": ("tailored-waistcoat",), "jacket": ("suit-jacket",)}
         if model_id not in models[garment]:
             raise ValueError("Ce modèle de patron ne correspond pas au vêtement choisi.")
     return garment
@@ -643,8 +647,8 @@ def _waistbands(pieces, project, cloth_waist, front_quarter, band, allowance, el
     return len(openings)
 
 
-def _trousers(project, m, s, profile, allowance, hem):
-    band = 3.0 if _enabled(s, "waistband", True) else 0.0
+def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
+    band = (style_fit["band"] if style_fit else 3.0) if _enabled(s, "waistband", True) else 0.0
     rise, inseam = m["rise"], m["inseam"]
     length = _number(s, "length", rise + inseam, 30, 155, "La longueur extérieure du pantalon")
     waist = m["waist"] + _number(s, "ease", 4, 0, 30, "L’aisance à la taille")
@@ -668,6 +672,10 @@ def _trousers(project, m, s, profile, allowance, hem):
     if wide:
         finished_thigh = max(m["thigh"] + (9 if profile == "enfant" else 13), hip * 0.61)
         hem_circ = finished_thigh * 0.88 + flare
+    if style_fit:
+        thigh_ease = style_fit["thighEase"] * (0.72 if profile == "enfant" else 1)
+        finished_thigh = max(m["thigh"] + thigh_ease, hip * style_fit["minThigh"])
+        hem_circ = finished_thigh * style_fit["hemRatio"] + flare
     if hem_circ < max(16, m["thigh"] * 0.36) or hem_circ > finished_thigh * 1.55:
         raise ValueError("L’ampleur du bas de jambe est incompatible avec le tour de cuisse.")
     # Use the same taper on each panel, so the front and back inseams and
@@ -691,6 +699,13 @@ def _trousers(project, m, s, profile, allowance, hem):
     dart = 0 if elastic else min(2.8, max(0, (hip - waist) * 0.085))
     if dart < 0.6:
         dart = 0
+    front_intake = dart
+    if style_fit:
+        front_intake = min(4, hip * 0.032) if style_fit["pleated"] else 0
+    # Keep the same side-seam contour on both legs, even with a flat front
+    # and a dart in the back or with a pleated front. Transfer the balance
+    # to the front/back waistband arcs after closing the intakes.
+    raw_intake = (front_intake + dart) / 2
     half_extension = (finished_thigh - hip / 2) / 2
     seat_split = max(0, min(1.8, half_extension * 0.35, half_extension - 2.5))
     panels, pieces = [], []
@@ -707,7 +722,7 @@ def _trousers(project, m, s, profile, allowance, hem):
         # Raising the back at the seat adds coverage, while retaining the exact waist seam length.
         seat_lift = min(3, rise * 0.085) if pid == "back" else 0.0
         delta = sign * min(1, hip * 0.008)
-        raw_waist = cloth_waist / 4 + delta + dart
+        raw_waist = cloth_waist / 4 + delta + raw_intake
         wx = raw_waist
         center = wx - math.sqrt(raw_waist**2 - seat_lift**2)
         side = hip / 4 + delta
@@ -744,14 +759,15 @@ def _trousers(project, m, s, profile, allowance, hem):
             _mark("notch", "Genou côté", (outer_knee - 0.6, knee_y), (outer_knee, knee_y)),
             _mark("notch", "Genou intérieur", (inner_knee, knee_y), (inner_knee + 0.6, knee_y)),
         ]
-        if dart:
+        intake = front_intake if pid == "front" else dart
+        if intake:
             # Measure dart intake on the sloped waist, not its horizontal projection.
             axis = 0.48 if pid == "front" else 0.52
 
             def waist_point(f):
                 return (center + (wx - center) * f, -seat_lift * (1 - f))
 
-            spread = dart / (2 * raw_waist)
+            spread = intake / (2 * raw_waist)
             tip = waist_point(axis)
             marks.append(
                 _mark(
@@ -787,7 +803,7 @@ def _trousers(project, m, s, profile, allowance, hem):
     )
     opening_count = 0
     if band:
-        front_quarter = cloth_waist / 4 - min(1, hip * 0.008)
+        front_quarter = cloth_waist / 4 - min(1, hip * 0.008) + (raw_intake - front_intake)
         opening_count = _waistbands(
             pieces, project, cloth_waist, front_quarter, band, allowance, elastic, loops
         )
@@ -854,8 +870,10 @@ def _trousers(project, m, s, profile, allowance, hem):
 
 def garment_pattern(project):
     garment = selected_garment(project)
-    if garment not in ("shirt", "trousers"):
-        raise ValueError("Choisissez une chemise ou un pantalon.")
+    from .trouser_styles import TROUSER_STYLES, draft_styled_trousers
+
+    if garment == "skirt":
+        raise ValueError("Utiliser le moteur de patron pour jupe.")
     profile = project.get("profile", "femme")
     if not isinstance(profile, str) or profile not in EXTRA_MEASURES:
         raise ValueError("Choisissez un mannequin femme, homme ou enfant.")
@@ -870,14 +888,48 @@ def garment_pattern(project):
         wrist = {"femme": 16, "homme": 18, "enfant": 13}[profile]
         m["wrist"] = _number(measures, "wrist", wrist, 8, 38, "Le tour de poignet")
     default_hem = 1 if model_id in SHIRT_MODELS else (2 if garment == "shirt" else 3)
-    hem = _number(s, "hem", default_hem, 0.5, 10, "La valeur d’ourlet")
+    default_hem = {"five-pocket-jeans": 2, "dress-trousers": 4}.get(model_id, default_hem)
     fabric = _number(s, "fabricWidth", 140, 25, 350, "La laize")
-    draft = _shirt if garment == "shirt" else _trousers
-    result = draft(project, m, s, profile, allowance, hem)
-    layout = _place(result["pieces"], fabric, _enabled(s, "fabricFold", True))
-    _adjust_placement(layout, s.get("placement"))
+    if garment in ("waistcoat", "jacket"):
+        model_id = model_id or ("suit-jacket" if garment == "jacket" else "tailored-waistcoat")
+        result = draft_tailoring({**project, "patternId": model_id}, m, s, profile, allowance)
+        hem = result["hem"]
+    else:
+        hem = _number(s, "hem", default_hem, 0.5, 10, "La valeur d’ourlet")
+        draft = draft_styled_trousers if model_id in TROUSER_STYLES else (_shirt if garment == "shirt" else _trousers)
+        result = draft(project, m, s, profile, allowance, hem)
+    fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
+    material_moves = s.get("materialPlacements", {})
+    if not isinstance(material_moves, dict) or any(
+        key not in FABRICS or not isinstance(v, dict) or not isinstance(v.get("moves"), dict)
+        for key, v in material_moves.items()
+    ):
+        raise ValueError("Le placement par matière est illisible.")
+    groups = {}
+    for piece in result["pieces"]:
+        if "materialCuts" in piece:
+            for cut in piece["materialCuts"]:
+                placed = {**piece, "quantity": cut["quantity"], "pair": cut["pair"]}
+                if cut.get("net"):
+                    placed["points"] = piece["seam"]
+                if cut.get("bias"):
+                    angle = math.radians(cut["bias"])
+                    c, t = math.cos(angle), math.sin(angle)
+                    placed["points"] = [[x * c - y * t, x * t + y * c] for x, y in placed["points"]]
+                groups.setdefault(cut["material"], []).append(placed)
+        else:
+            groups.setdefault(piece.get("material", "fabric"), []).append(piece)
+    layout = _place(groups.pop("fabric"), fabric, fold)
+    _adjust_placement(layout, s.get("placement"))
     layout.update(reserveCm=reserve, purchaseCm=math.ceil(layout["lengthCm"] + reserve - 1e-8))
+    if groups:
+        result["materialLayouts"] = []
+        for material, pieces in groups.items():
+            other = _place(pieces, fabric, fold)
+            _adjust_placement(other, material_moves.get(material))
+            other.update(reserveCm=0, purchaseCm=math.ceil(other["lengthCm"] - 1e-8))
+            result["materialLayouts"].append(dict(material=material, name=FABRICS[material], layout=other))
     signature = [garment, profile, m, s]
     if model_id:
         signature.append(model_id)

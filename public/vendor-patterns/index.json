@@ -43,5 +43,35 @@
     "sceneUrl": "/vendor-patterns/charlie.json",
     "sizeLabel": "Taille 81 · bassin 102 · entrejambe 78 cm",
     "pieceCount": 12
+  },
+  {
+    "id": "wahid",
+    "name": "Wahid",
+    "garment": "waistcoat",
+    "designer": "Joost De Cock",
+    "description": "Gilet doublé à encolure en V et six boutons. Les devants se prolongent en pointe. Les poches passepoilées, les pinces et les parementures sont tracées séparément.",
+    "sourceUrl": "https://freesewing.eu/designs/wahid/",
+    "license": "MIT",
+    "licenseUrl": "https://codeberg.org/freesewing/freesewing/src/branch/develop/LICENSE",
+    "previewUrl": "/vendor-patterns/wahid-pieces.svg",
+    "fileUrl": "/vendor-patterns/wahid.svg",
+    "sceneUrl": "/vendor-patterns/wahid.json",
+    "sizeLabel": "Poitrine 100 · taille 81 · bassin 102 cm",
+    "pieceCount": 8
+  },
+  {
+    "id": "jaeger",
+    "name": "Jaeger",
+    "garment": "jacket",
+    "designer": "Joost De Cock",
+    "description": "Veste sport à revers crantés, deux boutons et fente milieu dos. Ses poches basses plaquées, sa poche poitrine, son plastron de toile et ses manches en deux parties figurent sur le patron. Pour coudre la version de l’atelier, suivre la liste de coupe de son dossier A4 : deux devants et deux dos en miroir, une seule poche poitrine à gauche.",
+    "sourceUrl": "https://freesewing.eu/designs/jaeger/",
+    "license": "MIT",
+    "licenseUrl": "https://codeberg.org/freesewing/freesewing/src/branch/develop/LICENSE",
+    "previewUrl": "/vendor-patterns/jaeger-pieces.svg",
+    "fileUrl": "/vendor-patterns/jaeger.svg",
+    "sceneUrl": "/vendor-patterns/jaeger.json",
+    "sizeLabel": "Poitrine 100 · taille 81 · bassin 102 cm",
+    "pieceCount": 17
   }
 ]

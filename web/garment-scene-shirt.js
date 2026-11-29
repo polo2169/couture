@@ -1,5 +1,10 @@
 import { MathUtils, SphereGeometry } from "three";
 import {
+  tailoredCut,
+  finishTailoring,
+  jacketSleeve,
+} from "./garment-scene-tailoring.js";
+import {
   TAU,
   clamp,
   cm,
@@ -34,6 +39,7 @@ export function shirtSurface(parent, d, pal, draft) {
   const overshirt = d.patternId === "overshirt";
   const blouse = d.patternId === "band-blouse";
   const styled = overshirt || blouse;
+  const tailored = d.garment === "waistcoat" || d.garment === "jacket";
   const style = draft?.style ?? {};
   const chest =
     draft?.finishedChest ??
@@ -47,7 +53,9 @@ export function shirtSurface(parent, d, pal, draft) {
     [ex, ez] = ellipse(draft?.hemCircumference ?? hip + cm(s.flare, 0), 1.45);
   const [nx, nz] = ellipse(style.neckCircumference ?? d.neck + 1.5, 1.12);
   const shoulder =
-    d.shoulder * 0.5 + (style.shoulderExtension ?? (overshirt ? 3.5 : 0));
+    (style.shoulderWidth ?? d.shoulder) *
+      (d.garment === "waistcoat" ? 0.465 : 0.5) +
+    (style.shoulderExtension ?? (overshirt ? 3.5 : 0));
   const drop =
     style.shoulderDrop ??
     Math.max(2.3, d.shoulder * 0.079) + (overshirt ? 1.3 : 0);
@@ -61,12 +69,13 @@ export function shirtSurface(parent, d, pal, draft) {
     draft?.waistY ??
     Math.min(length - 5, Math.max(armhole + 4, d.height * 0.25));
   const hipY = draft?.hipY ?? Math.min(length, waistY + d.hipDepth);
-  const frontNeck =
-    style.frontNeckDepth ??
-    draft?.panels?.find((p) => p.id === "front")?.seam?.[0]?.[1] ??
-    (d.neck + 1.5) * 0.18;
+  const frontNeck = tailored
+    ? d.neck * 0.19
+    : (style.frontNeckDepth ??
+      draft?.panels?.find((p) => p.id === "front")?.seam?.[0]?.[1] ??
+      (d.neck + 1.5) * 0.18);
   const backNeck =
-    style.backNeckDepth ??
+    (tailored ? d.neck * 0.056 : style.backNeckDepth) ??
     draft?.panels?.find((p) => p.id === "back")?.seam?.[0]?.[1] ??
     frontNeck * 0.31;
   const standHeight = style.standHeight ?? clamp(d.neck * 0.07, 2, 3.2);
@@ -79,10 +88,13 @@ export function shirtSurface(parent, d, pal, draft) {
     0.18 +
     (Math.cos(a) >= 0 ? frontNeck - 0.18 : backNeck - 0.18) *
       Math.abs(Math.cos(a)) ** 1.45;
-  const hemDepth = (a) =>
-    length +
-    tail * Math.max(0, -Math.cos(a)) ** 1.8 -
-    sideLift * Math.abs(Math.sin(a)) ** 2.3;
+  const cut = tailored ? tailoredCut(d, draft, nx, armhole, waistY) : null;
+  const hemDepth = cut
+    ? cut.hem
+    : (a) =>
+        length +
+        tail * Math.max(0, -Math.cos(a)) ** 1.8 -
+        sideLift * Math.abs(Math.sin(a)) ** 2.3;
   const rowDepth = (a, t) =>
     length * t + (hemDepth(a) - length) * fromSpan(0.68, 1, t);
 
@@ -147,6 +159,7 @@ export function shirtSurface(parent, d, pal, draft) {
         fromSpan(yoke, yoke + 2.2, y) *
         (1 - 0.4 * t);
     }
+    if (cut) drape *= cut.vest ? 0.13 : 0.24;
     const shaping =
       d.profile === "femme"
         ? Math.exp(-(((y - armhole) / Math.max(4, armhole * 0.43)) ** 2)) *
@@ -165,11 +178,18 @@ export function shirtSurface(parent, d, pal, draft) {
     const q = clamp((depth - drop) / (armhole - drop), 0, 1);
     // The forward and rearward portions leave room for the arm rather than
     // burying a separate cylindrical sleeve inside the sides of the bodice.
-    return halfPi - 0.68 * Math.sin(Math.PI * q) ** 0.81;
+    return halfPi - (cut?.vest ? 0.86 : 0.68) * Math.sin(Math.PI * q) ** 0.81;
   };
   const angleOnPanel = (quadrant, u, depth) => {
     const trimmed = halfPi - rootAngle(depth);
     const onArc = (f) => f * halfPi - trimmed * f * f;
+    if (cut && (quadrant === 0 || quadrant === 3)) {
+      const end = halfPi - trimmed;
+      const start = cut.frontLimit(depth, end, atDepth);
+      const f = quadrant === 0 ? u : 1 - u;
+      const a = lerp(start, end, onArc(f) / end);
+      return quadrant === 0 ? a : TAU - a;
+    }
     return [
       onArc(u),
       Math.PI - onArc(1 - u),
@@ -178,7 +198,13 @@ export function shirtSurface(parent, d, pal, draft) {
     ][quadrant];
   };
   const panels = [];
+  const sections = [];
   for (let quad = 0; quad < 4; quad++) {
+    if (cut?.ventCenters.length === 2 && (quad === 1 || quad === 2))
+      sections.push([quad, 0, 0.5], [quad, 0.5, 1]);
+    else sections.push([quad, 0, 1]);
+  }
+  for (const [quad, from, to] of sections) {
     const rear = quad === 1 || quad === 2;
     const seams = [
       0,
@@ -197,8 +223,10 @@ export function shirtSurface(parent, d, pal, draft) {
       const columns = 38,
         rows = Math.max(3, Math.ceil((b - a) / 1.18));
       const vertex = (u, v) => {
-        const depth = lerp(b, a, v),
-          angle = angleOnPanel(quad, u, depth);
+        const depth = lerp(b, a, v);
+        let angle = angleOnPanel(quad, lerp(from, to, u), depth);
+        if (cut && rear)
+          angle = cut.openVent(angle, depth, (quad + (from + to) / 2) * halfPi);
         return [angle, rowDepth(angle, depth / length)];
       };
       const g = surfaceMesh((u, v) => atDepth(...vertex(u, v)), columns, rows);
@@ -226,7 +254,29 @@ export function shirtSurface(parent, d, pal, draft) {
       panels.push(mesh(parent, g, sewnYoke ? pal.belt : pal.fabric));
     }
   }
-  for (const h of [0.08, cm(s.hem, styled ? 1.3 : 2)]) {
+  for (const h of cut ? [0.08] : [0.08, cm(s.hem, styled ? 1.3 : 2)]) {
+    if (cut?.ventCenters?.length) {
+      const boundaries = [0, ...cut.ventCenters, TAU];
+      for (let i = 1; i < boundaries.length; i++) {
+        const start = boundaries[i - 1],
+          end = boundaries[i];
+        tube(
+          parent,
+          sample(48, (u) => {
+            const a = cut.openVent(
+              lerp(start, end, u),
+              length,
+              (start + end) / 2,
+            );
+            return atDepth(a, hemDepth(a) - h, 0.075);
+          }),
+          0.08,
+          pal.seam,
+          52,
+        );
+      }
+      continue;
+    }
     ring(
       parent,
       (a) => atDepth(a, hemDepth(a) - h, 0.055),
@@ -280,6 +330,17 @@ export function shirtSurface(parent, d, pal, draft) {
       const angle = rootAngle(y);
       return atDepth(side * (Math.cos(b) >= 0 ? angle : Math.PI - angle), y);
     };
+    // The shoulder join stops at the common bodice and sleeve-cap boundary.
+    tube(
+      parent,
+      sample(26, (u) => atDepth(sideA, lerp(neckDepth(sideA), drop, u), 0.065)),
+      0.061,
+      pal.seam,
+    );
+    if (cut?.vest) {
+      ring(parent, capRoot, pal.seam, 0.102);
+      continue;
+    }
     const capRadius = sleeveWidth / TAU,
       hemRadius = cuffCirc / TAU;
     const bicepDepth = Math.min(armhole - drop + 4, sleeveLength * 0.85);
@@ -398,13 +459,22 @@ export function shirtSurface(parent, d, pal, draft) {
         pal.thread,
       );
     }
-    // Top-stitched shoulder joins end exactly where sleeve meets armhole.
-    tube(
-      parent,
-      sample(26, (u) => atDepth(sideA, lerp(neckDepth(sideA), drop, u), 0.065)),
-      0.061,
-      pal.seam,
-    );
+    if (cut) jacketSleeve(parent, pal, arm, sleeveLength, style);
+  }
+  const fabric = {
+    at,
+    atDepth,
+    panels,
+    top,
+    frontNeck,
+    backNeck,
+    hemDepth,
+    chestLevel: armhole / length,
+    hipLevel: clamp(hipY / length, 0.5, 0.965),
+  };
+  if (cut) {
+    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY);
+    return { ...fabric, tailored: true };
   }
   const collarType = style.collar ?? (blouse ? "band" : "point");
   const gap = 0.06;
@@ -486,15 +556,5 @@ export function shirtSurface(parent, d, pal, draft) {
         9,
       );
   }
-  return {
-    at,
-    atDepth,
-    panels,
-    top,
-    frontNeck,
-    backNeck,
-    hemDepth,
-    chestLevel: armhole / length,
-    hipLevel: clamp(hipY / length, 0.5, 0.965),
-  };
+  return fabric;
 }

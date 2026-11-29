@@ -1550,6 +1550,12 @@ form .primary {
   font-weight: 600;
   margin-bottom: 7px;
 }
+.tailoring-vents { display:grid; gap:6px; margin-top:14px; font-size:13px; }
+.tailoring-vents select, .material-choice select {
+  color:var(--ink); font:inherit; background:#fffdf8; border:1px solid var(--line); border-radius:5px; padding:6px 8px;
+}
+.export-materials { margin:0 0 16px; padding:0; list-style:none; color:var(--muted); font-size:13px; }
+.export-materials li { display:flex; justify-content:space-between; padding:3px 0; }
 .garment-chooser > div {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
