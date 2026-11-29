@@ -354,7 +354,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
         >
           <p>
             Supprimer « {pendingDelete.project.name} » et ses PDF validés de la
-            bibliothèque de ce Mac&nbsp;?
+            bibliothèque de l’atelier&nbsp;?
           </p>
           {error && (
             <p className="inline-error" role="alert">

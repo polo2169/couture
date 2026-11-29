@@ -11,6 +11,33 @@ Lisière permet d’ajuster une jupe, une chemise ou un pantalon en toile de cot
 
 [Ouvrir Lisière sur le Mac](http://127.0.0.1:8765)
 
+## Héberger l’atelier sur Linux
+
+Le serveur héberge les projets et calcule les patrons. Les ordinateurs et iPad du foyer s’y connectent avec leur navigateur. Installez Docker Engine et le plugin Docker Compose, puis récupérez le dépôt avec un compte GitHub qui y a accès.
+
+```sh
+git clone https://github.com/polo2169/couture.git
+cd couture
+```
+
+Pour permettre l’accès par le réseau du foyer, créez un fichier `.env` à côté de `compose.yaml`. Attribuez à `LISIERE_BIND` l’adresse privée de l’interface réseau du serveur. Voici un exemple à adapter.
+
+```dotenv
+LISIERE_BIND=192.168.1.20
+LISIERE_PORT=8765
+```
+
+Lancez ensuite le service et vérifiez son état.
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Avec les valeurs de l’exemple, ouvrez `http://192.168.1.20:8765/#patrons`. L’écoute par défaut se limite à `127.0.0.1`. Les appareils ayant accès à l’atelier partagent les projets et les profils. Le volume Docker `lisiere_donnees` conserve la base SQLite et les PDF à travers les mises à jour. L’image comprend Blender pour le drapé de la jupe. Pour une installation plus légère, ajoutez `LISIERE_BLENDER=0` dans `.env` avant la construction.
+
+Pour appliquer une nouvelle version depuis la branche `main`, lancez `git pull --ff-only` puis `docker compose up -d --build --wait`.
+
 ## Essayer les vêtements
 
 Ouvrez **Patrons** pour comparer six modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)

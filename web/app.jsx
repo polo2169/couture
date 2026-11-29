@@ -505,8 +505,8 @@ function App() {
             L’export A4 rassemble le dossier prêt à imprimer.
           </p>
           <p>
-            Les projets sont enregistrés sur le Mac. Depuis un iPad, ouvre
-            l’adresse indiquée par le lanceur sur le même réseau Wi-Fi.
+            Le serveur de l’atelier conserve tes projets. Depuis un iPad
+            connecté au même réseau Wi-Fi, ouvre l’adresse réseau de Lisière.
           </p>
           <button className="outline" onClick={() => setModal("guide")}>
             <BookOpen size={15} />

@@ -65,7 +65,7 @@ export async function api(path, method = "GET", body, options = {}) {
     ...options,
   });
   if (!response.ok) {
-    let message = "Le Mac ne peut pas traiter cette demande.";
+    let message = "Le serveur de l’atelier ne peut pas traiter cette demande.";
     try {
       const e = await response.json();
       if (typeof e.detail === "string") message = e.detail;

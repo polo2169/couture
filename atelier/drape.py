@@ -1,4 +1,4 @@
-"""Local, bounded Blender cloth jobs. Request bodies and temporary geometry stay on the Mac."""
+"""Local, bounded Blender cloth jobs. Temporary geometry stays on the application server."""
 from __future__ import annotations
 
 import hashlib
@@ -58,7 +58,7 @@ def drape_status(project):
         if job:
             return job.copy()
     return (_response(key, "idle") if _executable() else
-            _response(key, "unavailable", message="Installez Blender sur le Mac pour calculer le drapé."))
+            _response(key, "unavailable", message="Installez Blender sur le serveur de l’atelier pour calculer le drapé."))
 
 
 def request_drape(project):
@@ -66,7 +66,7 @@ def request_drape(project):
     key = _key(payload)
     executable = _executable()
     if not executable:
-        return _response(key, "unavailable", message="Installez Blender sur le Mac pour calculer le drapé.")
+        return _response(key, "unavailable", message="Installez Blender sur le serveur de l’atelier pour calculer le drapé.")
     with _lock:
         previous = _jobs.get(key)
         if previous and previous["state"] in ("ready", "pending"):
@@ -80,7 +80,7 @@ def request_drape(project):
                 _owners.pop(old_key, None)
                 _jobs[old_key] = _response(old_key, "error", message="Une révision plus récente est en attente.")
         if len(_futures) >= 4:
-            return _response(key, "error", message="Le Mac calcule déjà plusieurs essayages. Réessayez dans un instant.")
+            return _response(key, "error", message="Le serveur de l’atelier calcule déjà plusieurs essayages. Réessayez dans un instant.")
         _jobs[key] = _response(key, "pending")
         _owners[key] = owner
         _futures[key] = _pool.submit(_run, key, payload, executable)

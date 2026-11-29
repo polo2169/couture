@@ -1,0 +1,22 @@
+name: lisiere
+services:
+  atelier:
+    build:
+      context: .
+      args:
+        WITH_BLENDER: "${LISIERE_BLENDER:-1}"
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${LISIERE_BIND:-127.0.0.1}:${LISIERE_PORT:-8765}:8765"
+    volumes:
+      - donnees:/var/lib/lisiere
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8765/', timeout=3).close()"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  donnees:

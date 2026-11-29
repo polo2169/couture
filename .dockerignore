@@ -1,0 +1,15 @@
+*
+!Dockerfile
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!requirements.txt
+!atelier/
+!atelier/*.py
+!public/
+!public/**
+!web/
+!web/**
+**/.DS_Store
+**/__pycache__/

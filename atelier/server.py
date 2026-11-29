@@ -1,4 +1,4 @@
-"""Service local de Lisière. Les projets et leur géométrie restent sur le Mac."""
+"""Service de Lisière. Les projets et leur géométrie sont conservés sur le serveur."""
 from __future__ import annotations
 
 import json
