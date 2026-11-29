@@ -38,6 +38,12 @@ Avec les valeurs de l’exemple, ouvrez `http://192.168.1.20:8765/#patrons`. L�
 
 Pour appliquer une nouvelle version depuis la branche `main`, lancez `git pull --ff-only` puis `docker compose up -d --build --wait`.
 
+### Adresse publique de l’atelier partagé
+
+Le déploiement sur le serveur du foyer publie le même atelier à [couture.rudder-aero.com](https://couture.rudder-aero.com). Les visiteurs peuvent y consulter, modifier et supprimer les projets et les fiches de mensurations. Utilisez des mesures que vous souhaitez partager.
+
+Le tunnel Cloudflare nommé `lisiere-couture` rejoint le service `atelier` sur le réseau Docker. Le fichier `deploy/cloudflared.yml` associe le sous-domaine à ce service. Sur le serveur, `.env` définit `COMPOSE_FILE=compose.yaml:compose.public.yaml`, `LISIERE_TUNNEL_ID` et `LISIERE_TUNNEL_CREDENTIALS` (chemin absolu du fichier privé du tunnel). `LISIERE_TUNNEL_UID` et `LISIERE_TUNNEL_GID` correspondent au propriétaire de ce fichier. Docker Compose redémarre le connecteur avec le serveur. Pour suspendre l’accès Internet en gardant l’atelier sur le Wi-Fi, lancez `docker compose stop tunnel`. Pour le rétablir, lancez `docker compose up -d tunnel`.
+
 ## Essayer les vêtements
 
 Ouvrez **Patrons** pour comparer six modèles sur mesure. Sélectionnez une fiche, tournez le mannequin puis ouvrez **Pièces à plat** pour examiner un col, une manche ou une jambe. La chemise à pans arrondis et la blouse à col officier ont chacune leur propre construction. Le pantalon large et le pantalon droit ont des largeurs de jambe différentes. [Bibliothèque sur le Mac](http://127.0.0.1:8765/#patrons)

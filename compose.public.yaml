@@ -1,0 +1,30 @@
+services:
+  tunnel:
+    image: cloudflare/cloudflared:2026.11.2
+    restart: unless-stopped
+    user: "${LISIERE_TUNNEL_UID:-1000}:${LISIERE_TUNNEL_GID:-1000}"
+    read_only: true
+    cap_drop: [ALL]
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --config
+      - /etc/cloudflared/config.yml
+      - run
+      - "${LISIERE_TUNNEL_ID:?Renseignez l’identifiant du tunnel de couture}"
+    volumes:
+      - type: bind
+        source: ./deploy/cloudflared.yml
+        target: /etc/cloudflared/config.yml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${LISIERE_TUNNEL_CREDENTIALS:?Renseignez le chemin des identifiants du tunnel}"
+        target: /etc/cloudflared/credentials.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      atelier:
+        condition: service_healthy
