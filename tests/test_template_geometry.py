@@ -76,13 +76,14 @@ class TemplateGeometryTests(unittest.TestCase):
 
 class InvalidPaperImportTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_references_return_422_at_normal_http_entry(self):
-        for case in ("all_equal","crossed_source","flat_cut","grain","short_pleat","guides_elsewhere",
+        for case in ("all_equal","near_zero_edge","crossed_source","flat_cut","grain","short_pleat","guides_elsewhere",
                      "guide_type","net","materials","fold","not_pair","missing","open","lineage"):
             with self.subTest(case=case):
                 p=drawing()
                 raw=p["settings"]["customPieces"][0]
                 paper=raw["paper"]
                 if case=="all_equal":paper["vertices"]=[[1,1]]*4
+                elif case=="near_zero_edge":paper["vertices"][1]=[1e-250,0]
                 elif case=="crossed_source":paper["vertices"][1],paper["vertices"][2]=paper["vertices"][2],paper["vertices"][1]
                 elif case=="flat_cut":paper["points"]=[[0,0],[2,0],[6,0]]
                 elif case=="grain":paper["grain"]=[[1,1],[1,1]]
