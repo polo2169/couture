@@ -62,6 +62,8 @@ def validate_paper(source):
     base = points(source.get("vertices"), 3, 512)
     cut = points(source.get("points"), 3, 2048)
     grain = points(source.get("grain"), 2, 2)
+    if any(math.dist(a, b) < 1e-6 for a, b in zip(base, base[1:]+base[:1])):
+        raise ValueError("Deux sommets de la référence de couture sont confondus.")
     _validate_outline(base, "référence de couture")
     # Tailoring cutlines can contain intentional intersections at vents and
     # mitres. Their overall orientation must still follow the stitching line.
