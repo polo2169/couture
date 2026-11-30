@@ -21,6 +21,9 @@ from .garments import selected_garment
 from .pattern import _number, pattern
 from .pdf_export import export_pdf, export_guide_pdf
 from .guide import sewing_guide
+from .cloth_physics import cloth_physics
+from .piece_library import initialize_library, library_router
+from .fitting import fitting_router, validate_fittings
 from .drape import drape_status, request_drape
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -65,7 +68,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 3
+PDF_EDITION = 4
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -98,6 +101,7 @@ async def lifespan(_app):
         db.execute("CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY, data TEXT NOT NULL, revision INTEGER NOT NULL, updated TEXT NOT NULL)")
         initialize_exports(db)
         initialize_fabrics(db)
+        initialize_library(db)
         db.execute("CREATE TABLE IF NOT EXISTS initialisation(version INTEGER PRIMARY KEY)")
         if db.execute("INSERT OR IGNORE INTO initialisation VALUES (1)").rowcount:
             insert(db, DEFAULT)
@@ -130,11 +134,24 @@ def project_data(data):
         raise HTTPException(422, "Le projet doit contenir des mensurations et des réglages.")
     if data.get("profile") not in ("femme","homme","enfant"):
         raise HTTPException(422, "Choisis une base de mannequin.")
-    selected_garment(data)
+    if selected_garment(data) == "custom":
+        mounts = data["settings"].get("customMounts", {})
+        if not isinstance(mounts, dict) or len(mounts) > 24:
+            raise ValueError("Le positionnement 3D doit être indiqué par pièce.")
+        for mount in mounts.values():
+            if (not isinstance(mount, dict) or mount.get("face", "front") not in ("front", "back", "left", "right")
+                    or mount.get("level", "shoulder") not in ("shoulder", "chest", "waist", "hip")):
+                raise ValueError("Choisissez une face et une hauteur de départ pour la pièce.")
+            for key, lo, hi in (("x", -150, 150), ("y", -150, 150), ("ease", 0, 30)):
+                value = mount.get(key, 0)
+                if type(value) not in (float, int) or not lo <= value <= hi:
+                    raise ValueError("Les cotes de positionnement de la pièce sont hors limites.")
     for key, (low, high, label) in OPTIONAL.items():
         if key in data["measures"]:
             _number(data["measures"], key, None, low, high, label.capitalize(),
                     unit="°" if key == "shoulderSlope" else "cm")
+    if "clothPhysics" in data["settings"]:
+        cloth_physics(data["settings"])
     validate_fabric(data["settings"], database)
     name = data.get("name")
     if not isinstance(name, str) or not name.strip() or len(name) > 100:
@@ -152,7 +169,9 @@ def list_projects():
 
 def project_to_save(data):
     project = project_data(data)
-    if project["settings"].get("shapeEdits", {}) != {}:
+    validate_fittings(project.get("fittings", []))
+    if (project.get("garment") == "custom" or project["settings"].get("shapeEdits") or
+            {"seamMatches", "sleeveCapEase", "motifMatches"}.intersection(project["settings"])):
         pattern(project)
     return project
 
@@ -185,20 +204,20 @@ def remove(identity: str, revision: int):
 def draft(data: dict):
     return pattern(project_data(data))
 
-def render_pattern_pdf(project, db=None):
+def render_pattern_pdf(project, db=None, *, piece_ids=None):
     settings = project["settings"]
     if settings.get("printFabric") is not True:
-        return export_pdf(project)
+        return export_pdf(project, piece_ids=piece_ids)
     ids = sorted({f["sampleId"] for f in fabric_specs(settings) if f.get("kind") == "photo"})
     if not ids:
-        return export_pdf(project)
+        return export_pdf(project, piece_ids=piece_ids)
     query = f"SELECT id, jpeg FROM fabric_samples WHERE id IN ({','.join('?' for _ in ids)})"
     if db is None:
         with database() as connection:
             rows = connection.execute(query, ids).fetchall()
     else:
         rows = db.execute(query, ids).fetchall()
-    return export_pdf(project, jpeg={row["id"]: row["jpeg"] for row in rows})
+    return export_pdf(project, piece_ids=piece_ids, jpeg={row["id"]: row["jpeg"] for row in rows})
 
 
 @app.post("/api/export")
@@ -298,6 +317,9 @@ def simulate(data: dict):
 @app.post("/api/drape/status")
 def simulation_status(data: dict):
     return drape_status(project_data(data))
+
+app.include_router(library_router(database, project_data))
+app.include_router(fitting_router(project_data, render_pattern_pdf))
 
 if (ROOT / "dist").is_dir():
     app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="atelier")

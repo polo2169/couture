@@ -149,6 +149,7 @@ def _divide_panel(panel, cut, allowance, center_allowance, hem):
         piece = _piece(panel["id"] + "-" + suffix, panel["name"] + " · " + name, shape,
                        amounts, panel["quantity"], marks + [notch], panel["cutInstruction"],
                        panel["fold"], panel["pair"])
+        piece["stitchRanges"] = {"side": [1, len(shape) - 2]}
         divided.append(piece)
     panel["marks"].append(_mark("cut-seam", "Couture de découpe", (0, cy), border))
     return divided
@@ -290,7 +291,7 @@ def pattern(project: dict) -> dict:
     if not isinstance(project, dict):
         raise ValueError("Le projet doit être un objet.")
     garment = project.get("garment", "skirt")
-    if garment in ("shirt", "trousers", "waistcoat", "jacket", "dress"):
+    if garment in ("shirt", "trousers", "waistcoat", "jacket", "dress", "custom"):
         from .garments import garment_pattern
         return garment_pattern(project)
     from .garments import selected_garment
@@ -405,6 +406,7 @@ def pattern(project: dict) -> dict:
         marks.append(_mark("notch", "Bassin", (hip_x - .5, hip_y), (hip_x, hip_y)))
         how = "1 au pli, ou déplier par symétrie à plat" if fold else "2 pièces en miroir"
         panel = _piece(pid, name, shape, amounts, 1 if fold else 2, marks, how, fold, not fold)
+        panel["stitchRanges"] = {"side": [1, len(shape) - 2]}
         panels.append(panel)
         pieces.append(panel)
 
@@ -464,8 +466,8 @@ def pattern(project: dict) -> dict:
             pieces.append(rectangle(fid, label, width, zip_depth + 2, marks=marks))
 
     from .fabric_zones import cloth_layouts
-    from .shape_edits import apply_shape_edits
-    pieces = apply_shape_edits(pieces, raw)
+    from .seam_checks import check_assembly
+    pieces, seam_checks = check_assembly(pieces, raw, "skirt")
     reserve = _number(raw, "reserve", 0, 0, 100, "La réserve d’achat")
     layout, other_cloths = cloth_layouts(project, {"fabric": pieces}, fabric, options["fabricFold"], reserve)
     supplies = ["Toile de coton peu extensible", *fastening_supplies]
@@ -527,7 +529,8 @@ def pattern(project: dict) -> dict:
     return {**({"patchPocket": patch} if patch else {}),
             **({"materialLayouts": other_cloths} if other_cloths else {}),
             **({"fasteners": fasteners} if configured else {}), "garment": "skirt",
-            "pieces": pieces, "panels": panels, "layout": layout, "unit": "cm", "revision": revision,
+            "pieces": pieces, "panels": panels, "seamChecks": seam_checks,
+            "layout": layout, "unit": "cm", "revision": revision,
             "finishedWaist": waist, "finishedHip": hip, "hemCircumference": hem_circ,
             "pleats": ({"count": 2, "intakePerPleatCm": round(pleat, 5),
                         "depthCm": round(pleat / 2, 5), "totalIntakeCm": round(2 * pleat, 5)} if pleat else None),

@@ -40,6 +40,8 @@ def fabric_specs(settings):
 
 
 def validate_fabric(settings, database):
+    from .motif_matches import validate_matches
+    validate_matches(settings)
     from .fabric_zones import ZONES
     from .tailoring import FABRICS
 

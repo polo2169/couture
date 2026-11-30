@@ -212,20 +212,23 @@ def simulate(data):
         v.co = coord
     group = obj.vertex_groups.new(name="Taille maintenue")
     group.add(waist, 1.0, "REPLACE")
-    cloth = obj.modifiers.new("Toile de coton", "CLOTH")
+    cloth = obj.modifiers.new("Tissu du patron", "CLOTH")
     props = cloth.settings
     props.rest_shape_key = paper
     props.vertex_group_mass = group.name
     props.use_sewing_springs = True
     props.sewing_force_max = 12
     props.quality = 7
-    # Cloth mass in Blender is per vertex. Use an areal weight of 165 g/m².
+    # Blender assigns a mass to each vertex. Stiffness is an indicative
+    # mapping for woven fabrics, relative to the original cotton calibration.
+    physical = data.get("physics", {"weight": 165, "stretch": 3, "suppleness": 3})
     area = sum(poly.area for poly in mesh.polygons)
-    props.mass = max(0.00005, 0.165 * area / len(verts))
-    props.tension_stiffness = 26
-    props.compression_stiffness = 26
-    props.shear_stiffness = 14
-    props.bending_stiffness = 0.025
+    props.mass = max(0.00001, physical["weight"] / 1000 * area / len(verts))
+    resistance = 104 / (1 + physical["stretch"])
+    props.tension_stiffness = resistance
+    props.compression_stiffness = resistance
+    props.shear_stiffness = resistance * (14 / 26)
+    props.bending_stiffness = 0.025 * 3 ** (3 - physical["suppleness"])
     cloth.collision_settings.distance_min = 0.002
     cloth.collision_settings.collision_quality = 3
     cloth.collision_settings.use_self_collision = True

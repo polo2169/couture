@@ -32,7 +32,9 @@ export function makeProject(
     ...(source?.profileMeasures && {
       profileMeasures: { ...source.profileMeasures },
     }),
-    settings: {
+    settings: garment === "custom" ? {
+      customPieces: [], allowance: 1, fabricWidth: 140, fabricFold: false, color: model.color,
+    } : {
       length: defaultLength(garment, profile, measures, patternId),
       flare: garment === "skirt" ? 4 : 0,
       ...modelFit(patternId, garment, profile),

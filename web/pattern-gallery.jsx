@@ -9,7 +9,7 @@ import {
   Plus,
   RotateCcw,
 } from "lucide-react";
-import { MODELS, modelById, modelPreviewUrl } from "./models";
+import { CUSTOM_MODEL, MODELS, modelById, modelPreviewUrl } from "./models";
 import { api, fmt, makeProject } from "./project";
 import { createScene } from "./scene";
 import { PatternBoard } from "./workbench";
@@ -37,7 +37,7 @@ async function readLocal(path, signal, format = "json") {
   if (!res.ok) throw new Error("Le fichier du patron est indisponible.");
   return res[format]();
 }
-function PatternScene({ project, draft }) {
+export function PatternScene({ project, draft }) {
   const host = useRef(null),
     scene = useRef(null);
   const [error, setError] = useState("");
@@ -47,9 +47,6 @@ function PatternScene({ project, draft }) {
     try {
       instance = createScene(host.current);
       scene.current = instance;
-      instance.update(project);
-      instance.setPattern(draft);
-      instance.setView("iso");
       instance.setGuides(false);
       setError("");
       setPose("iso");
@@ -62,6 +59,10 @@ function PatternScene({ project, draft }) {
       instance?.dispose();
       scene.current = null;
     };
+  }, [project.garment, project.patternId]);
+  useEffect(() => {
+    scene.current?.update(project);
+    scene.current?.setPattern(draft);
   }, [project, draft]);
   return (
     <div className="model-viewport graph">
@@ -529,6 +530,7 @@ export function PatternGallery({ source, activeId, select, start }) {
           Examine les pièces à plat et la coupe sur le mannequin avant de
           choisir ton modèle.
         </p>
+        <button className="outline" onClick={() => start(CUSTOM_MODEL)}><Plus size={16}/>Dessiner à partir de zéro</button>
       </header>
       <div className="catalog-filter" aria-label="Type de vêtement">
         {Object.entries(categories).map(([id, name]) => (

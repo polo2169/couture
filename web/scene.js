@@ -1,4 +1,5 @@
 import { shapeSurfaces, paperDrag } from "./shape-retouch.js";
+import { makeCustomGarment } from "./custom-surface.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { makeDress } from "./garment-scene-dress.js";
 import * as THREE from "three";
@@ -43,7 +44,7 @@ function dimensions(project = {}) {
     enfant: [128, 59, 69, 14],
   };
   const defaults = presets[profile] || presets.femme;
-  const garment = ["shirt", "trousers", "waistcoat", "jacket", "dress"].includes(
+  const garment = ["shirt", "trousers", "waistcoat", "jacket", "dress", "custom"].includes(
     project.garment,
   )
     ? project.garment
@@ -76,7 +77,7 @@ function dimensions(project = {}) {
   const torso = { enfant: 32, femme: 39.5, homme: 47 }[profile];
   const top = m.hpsToWaistBack != null ? m.hpsToWaistBack / 0.9 : garment === "dress"
     ? torso * height / defaults[0] / .9 : height * (profile === "enfant" ? 0.255 : 0.273);
-  const upperBody = ["shirt", "waistcoat", "jacket", "dress"].includes(garment);
+  const upperBody = ["shirt", "waistcoat", "jacket", "dress", "custom"].includes(garment);
   const floor = upperBody
     ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
     : -Math.max(
@@ -325,13 +326,14 @@ function makeTailorsForm(parent, d, pal, bodiceOnly = false) {
   const tailored = d.garment === "jacket" || d.garment === "waistcoat";
   const dress = d.garment === "dress";
   const underarm = d.waistToArmpit ?? top * .45;
-  const bottom = bodiceOnly ? hipEnd : dress ? Math.max(1, underarm - 3) : tailored
+  const bottom = bodiceOnly || d.garment === "custom" ? hipEnd : dress ? Math.max(1, underarm - 3) : tailored
     ? top * 0.98
     : shirt
       ? top * 0.89 - d.neck * 0.22
       : -0.3;
   const coords = (a, y, lift = 0) =>
-    dress ? bodyCoords(a, y, lift - 2.2 * smooth((underarm + 6 - y) / 8)) : tailored
+    d.garment === "custom" ? bodyCoords(a, y, lift)
+    : dress ? bodyCoords(a, y, lift - 2.2 * smooth((underarm + 6 - y) / 8)) : tailored
       ? formNeck(d, a, y, lift)
       : shirt && y < top * 0.98
         ? bodyCoords(a, top * 0.98, lift).setY(y)
@@ -419,7 +421,7 @@ function makeTailorsForm(parent, d, pal, bodiceOnly = false) {
     ],
     pal.darkWood,
   );
-  const stemTop = bodiceOnly ? hipEnd + 1 : d.upperBody
+  const stemTop = bodiceOnly || d.garment === "custom" ? hipEnd + 1 : d.upperBody
     ? Math.min(-1, top * 0.9 - d.length + 2)
     : d.garment === "trousers"
       ? floor + 7
@@ -1370,7 +1372,7 @@ export function createScene(
     return liningView && ["strapless-dress", "strappy-dress"].includes(d?.patternId);
   }
   function framingCenter() {
-    return bodiceOnly() ? d.top * .43 : (d.top + d.floor + 3) * .5;
+    return bodiceOnly() ? d.top * .43 : ((d.frameTop ?? d.top) + d.floor + 3) * .5;
   }
   function resize() {
     w = container.clientWidth;
@@ -1495,12 +1497,13 @@ export function createScene(
       else zones[key] = palette;
     }
     const swatches = { ...pal, zones, pieces, layers, liningView };
-    if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, modelBody(d));
+    if (d.garment === "custom") fabric = makeCustomGarment(garment, d, swatches, pattern, modelBody(d));
+    else if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, modelBody(d));
     else if (d.upperBody) fabric = makeShirt(garment, d, swatches, pattern);
     else if (d.garment === "trousers")
       fabric = makeTrousers(garment, d, swatches, pattern);
     else fabric = makeSkirt(garment, d, swatches, settled, pattern);
-    if (!fabric.tailored && d.garment !== "dress") makeFasteners(garment, d, swatches, fabric, pattern);
+    if (!fabric.tailored && !["dress","custom"].includes(d.garment)) makeFasteners(garment, d, swatches, fabric, pattern);
     if (prints.size) garment.traverse(obj => {
       if (obj.isMesh && obj.material.map?.channel === 1)
         metricFabricUV(obj.geometry, pattern?.finishedHip ?? d.hip, d.length);
@@ -1620,6 +1623,7 @@ export function createScene(
         {
           skirt: "jupe",
           dress: "robe",
+          custom: "patron libre",
           shirt: "chemise",
           trousers: "pantalon",
           waistcoat: "gilet",
@@ -1679,12 +1683,28 @@ export function createScene(
     if (
       !d ||
       (draft && (draft.garment ?? "skirt") !== d.garment) ||
-      (draft && (draft.patternId ?? null) !== (d.patternId ?? null)) ||
+      (draft && d.garment !== "custom" && (draft.patternId ?? null) !== (d.patternId ?? null)) ||
       draft === pattern ||
       (draft?.revision && draft.revision === pattern?.revision)
     )
       return;
     pattern = draft;
+    if (draft && d.garment === "custom") {
+      rebuildGarment();
+      const box = new THREE.Box3().setFromObject(garment);
+      d.frameTop = Math.max(d.top,box.max.y);
+      d.floor = Math.min(-d.hipDepth-28,box.min.y-4);
+      release(form);
+      makeTailorsForm(form,d,pal);
+      ground.position.y=d.floor+.025;
+      frustum=(d.frameTop+5-d.floor)*1.115;
+      const shift=framingCenter()-controls.target.y;
+      controls.target.y+=shift;
+      camera.position.y+=shift;
+      controls.update();
+      resize();
+      return;
+    }
     const previousLength = d.length;
     const previousFloor = d.floor;
     // Use the sewn panel length and waistband from the pattern. A taller
@@ -1982,6 +2002,19 @@ export function createScene(
   return {
     update,
     setDrape,
+    captureDrapes(meshes) {
+      const previous = settledMesh;
+      try {
+        return meshes.map(mesh => {
+          setDrape(mesh);
+          renderer.render(scene, camera);
+          return canvas.toDataURL("image/png");
+        });
+      } finally {
+        setDrape(previous);
+        paint();
+      }
+    },
     setPattern,
     setShapePoint,
     setMode,

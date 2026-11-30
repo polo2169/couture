@@ -129,7 +129,7 @@ function ProjectArt({ project }) {
       className="project-illustration graph"
       style={{ "--swatch": project.settings.color }}
     >
-      {project.patternId && modelOf(project) ? (
+      {project.garment !== "custom" && project.patternId && modelOf(project) ? (
         <img
           src={modelPreviewUrl(project.patternId)}
           alt=""

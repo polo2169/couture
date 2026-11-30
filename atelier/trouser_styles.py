@@ -100,10 +100,11 @@ def _clip_marks(marks, signed):
     return clipped
 
 
-def _recut_leg(panel, outline, allowance, hem, marks):
+def _recut_leg(panel, outline, allowance, hem, marks, side_start):
     bottom = max(y for _, y in outline)
     hem_edge = next(i for i, p in enumerate(outline) if p[1] == bottom and outline[i + 1][1] == bottom)
     piece = _template(panel["id"], panel["name"], outline, allowance, marks, pair=True, edges={hem_edge: hem})
+    piece["stitchRanges"] = {"side": [side_start, hem_edge], "inseam": [hem_edge + 1, hem_edge + 3]}
     piece["grain"] = panel["grain"]
     return piece
 
@@ -173,7 +174,8 @@ def _front_pockets(result, jean, allowance, hem):
     facing_entry = _pocket_opening(
         (max(bag_x, top[0] - 2.8), 0), (_width_at(side, facing_depth), facing_depth), jean
     )
-    facing_shape = [*_portion(side, 0, facing_depth), *reversed(facing_entry[:-1])]
+    upper_side = _portion(side, 0, depth)
+    facing_shape = [*upper_side, *_portion(side, depth, facing_depth)[1:], *reversed(facing_entry[:-1])]
     signed = lambda p: max(p[1] - depth, _width_at(entry, min(depth, max(0, p[1]))) - p[0])
     kept = _clip_marks(front["marks"], signed)
     if jean:
@@ -183,7 +185,7 @@ def _front_pockets(result, jean, allowance, hem):
     transferred = _clip_marks(front["marks"], lambda p: -signed(p))
     corner_start = next(i for i, p in enumerate(side) if p[1] > depth + 1e-6) + 1
     outline = [front["seam"][0], *entry, *front["seam"][corner_start:]]
-    _replace(result, _recut_leg(front, outline, allowance, hem, kept))
+    _replace(result, _recut_leg(front, outline, allowance, hem, kept, len(entry)))
     bag_marks = [
         _mark("fold", "Position de la parementure", *facing_entry),
         *[m for m in transferred if m["type"] != "button"],
@@ -213,6 +215,7 @@ def _front_pockets(result, jean, allowance, hem):
     facing = _template(
         "pocket-facing", "Parementure de poche devant", facing_shape, allowance, facing_marks, pair=True
     )
+    facing["stitchRanges"] = {"side": [0, len(upper_side) - 1]}
     # The facing narrows toward its foot. Place a true vertical grain line
     # inside the common horizontal span of its upper and lower stations.
     stations = [depth * 0.12, depth * 0.46]
@@ -275,10 +278,12 @@ def _jean_yoke(result, allowance, hem):
     low_marks.append(_mark("notch", "Raccord empiècement", apex, (apex[0], apex[1] + 0.55)))
     leg_index = next(i for i, p in enumerate(side) if p[1] > sy + 1e-6) + 1
     lower = [*join, *back["seam"][leg_index:]]
-    _replace(result, _recut_leg(back, lower, allowance, hem, low_marks))
+    _replace(result, _recut_leg(back, lower, allowance, hem, low_marks, len(join) - 1))
     result["pieces"].append(
         _template("back-yoke", "Empiècement dos du jean", yoke, allowance, top_marks, pair=True)
     )
+    start = 2 if darts else 1
+    result["pieces"][-1]["stitchRanges"] = {"side": [start, start + len(upper_side) - 1]}
     # The whole panel is used by the mannequin; the sewn yoke has absorbed its dart.
     back["marks"] = marks
     result["style"]["backYokeSeam"] = join

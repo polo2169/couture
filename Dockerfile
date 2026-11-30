@@ -3,7 +3,7 @@ WORKDIR /build
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY index.html vite.config.js ./
-COPY atelier/fabric_zones.json ./atelier/
+COPY atelier/fabric_zones.json atelier/cloth_profiles.json ./atelier/
 COPY web/ ./web/
 COPY public/ ./public/
 COPY scripts/tailoring-draft.mjs ./scripts/

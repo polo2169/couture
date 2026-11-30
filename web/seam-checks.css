@@ -1,0 +1,25 @@
+.seam-checks { border-top: 1px solid var(--line); padding: 12px 15px; color: var(--ink); font-size: 13px; }
+.seam-checks summary { cursor: pointer; font-weight: 650; }
+.seam-checks summary > svg { vertical-align: middle; margin-right: 4px; }
+.seam-checks summary > small { font-weight: 400; margin-left: 5px; }
+.seam-checks p, .seam-checks small { line-height: 1.4; }
+.seam-checks .seam-ease { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.seam-ease select { padding: 5px; font: inherit; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); }
+.seam-row { padding: 12px 0; border-top: 1px solid var(--line); margin-top: 8px; }
+.seam-row h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-content: space-between; font-size: 14px; margin: 0 0 8px; }
+.seam-row h4 small { display: inline-flex; gap: 3px; align-items: center; font-weight: 500; }
+.seam-ok { color: #285d46; }.seam-warning, .seam-checks [role=alert] { color:#8b442b; }
+.seam-distances > div { display: grid; grid-template-columns: minmax(70px, auto) 1fr; gap: 2px 8px; font-size: 12px; margin-bottom: 5px; }
+.seam-distances small { grid-column: 1/-1; }
+.seam-checks button { min-height: 32px; font: inherit; }
+.seam-row > button { display: block; margin-top: 7px; }
+.seam-preview { margin-top: 10px; padding: 10px; background: #edf2eb; border-radius: 6px; }
+.seam-images, .seam-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.seam-comparison { flex: 1 1 100px; margin: 0; min-width: 0; }
+.seam-comparison svg { width: 100%; height: 95px; }
+.seam-comparison polygon, .seam-comparison polyline { vector-effect: non-scaling-stroke; }
+.seam-old { fill: none; stroke: #8e6147; stroke-width: 2; stroke-dasharray: 4 3; }
+.seam-new { fill: #4a89651c; stroke: #27604b; stroke-width: 1.5; }
+.seam-cran { fill: none; stroke: #7d4762; stroke-width: 2; }
+.seam-comparison figcaption { font-size: 11px; }
+.seam-preview > small { display: block; margin: 6px 0; }

@@ -135,7 +135,7 @@ def selected_garment(project):
     from .dresses import DRESS_MODELS
     from .trouser_styles import TROUSER_STYLES
 
-    if garment not in ("skirt", "shirt", "trousers", "waistcoat", "jacket", "dress"):
+    if garment not in ("skirt", "shirt", "trousers", "waistcoat", "jacket", "dress", "custom"):
         raise ValueError("Le vêtement choisi est inconnu.")
     # The original skirt, shirt and trousers deliberately omit patternId.
     if "patternId" in project:
@@ -143,7 +143,8 @@ def selected_garment(project):
         if not isinstance(model_id, str) or not model_id:
             raise ValueError("Le modèle de patron doit être un identifiant.")
         models = {"skirt": (), "shirt": SHIRT_MODELS, "trousers": ("wide-trousers", *TROUSER_STYLES),
-                  "waistcoat": ("tailored-waistcoat",), "jacket": ("suit-jacket",), "dress": DRESS_MODELS}
+                  "waistcoat": ("tailored-waistcoat",), "jacket": ("suit-jacket",), "dress": DRESS_MODELS,
+                  "custom": ("custom",)}
         if model_id not in models[garment]:
             raise ValueError("Ce modèle de patron ne correspond pas au vêtement choisi.")
     return garment
@@ -439,6 +440,11 @@ def _shirt(project, m, s, profile, allowance, hem):
                 edges={i: hem for i in range(hem_start, len(seam) - 1)},
             )
         )
+        pieces[-1]["stitchRanges"] = {
+            "neck": [0, len(line) - 1],
+            "armhole": [len(line), len(line) + len(armhole) - 1],
+            "side": [len(line) + len(armhole) - 1, hem_start],
+        }
     panels = pieces.copy()
     patch = None
     if _enabled(s, "pocket"):
@@ -447,8 +453,9 @@ def _shirt(project, m, s, profile, allowance, hem):
             raise ValueError("Allongez la chemise pour placer les poches.")
         patch = _pocket(panels[0], chest / 8 - pw / 2, armhole_y + 1, pw, pw * 1.08, allowance,
                         pieces, instructions, s, armhole_y * .52, side_length - hem - .5)
-    # Both sleeve halves walk the corresponding armscye, without gathering.
+    # Distribute any requested sleeve-head ease equally between front and back.
     run = _length(armhole)
+    cap_ease = _number(s, "sleeveCapEase", 0, 0, 4, "L’embu de tête de manche")
     half_sleeve = 0.76 * run
     if "biceps" in m:
         arm_ease = (12 if project.get("patternId") == "overshirt" else 8) * (0.72 if child else 1)
@@ -459,7 +466,7 @@ def _shirt(project, m, s, profile, allowance, hem):
     def half_cap(height):
         return _curve((0, 0), (half_sleeve * 0.42, 0), (half_sleeve * 0.61, height), (half_sleeve, height))
 
-    cap_height = _solve_length(lambda y: _length(half_cap(y)), run, 0, run)
+    cap_height = _solve_length(lambda y: _length(half_cap(y)), run + cap_ease / 2, 0, run + cap_ease / 2)
     cap = half_cap(cap_height)
     arm = m["armLength"]
     if arm < cap_height + hem + 4:
@@ -473,8 +480,10 @@ def _shirt(project, m, s, profile, allowance, hem):
     sleeve = left + cap[1:] + [(half_wrist, arm), (-half_wrist, arm)]
     sleeve_marks = [
         _mark("notch", "Épaule", (0, 0), (0, 0.75)),
-        _seam_notch(left, 0.40, "Devant"),
-        _seam_notch(cap, 0.48, "Dos"),
+        # Reserve ease above the front/back balance marks. The underarm
+        # sections sew one-to-one, without drawing up the lower armhole.
+        _seam_notch(left, run * .40 / _length(left), "Devant"),
+        _seam_notch(cap, (run * .48 + cap_ease / 2) / _length(cap), "Dos"),
     ]
     if model:
         _cuffed_sleeve(pieces, style, left, cap, sleeve_marks, m, allowance)
@@ -483,6 +492,9 @@ def _shirt(project, m, s, profile, allowance, hem):
         pieces.append(
             _template("sleeve", "Manche longue", sleeve, allowance, sleeve_marks, pair=True, edges={-2: hem})
         )
+    sleeve_piece = next(p for p in pieces if p["id"] == "sleeve")
+    crown = len(left) - 1
+    sleeve_piece["stitchRanges"] = {"frontCap": [crown, 0], "backCap": [crown, crown + len(cap) - 1]}
     # A rectangular straight stand meets the sewn neckline. The upper collar stops
     # slightly before each end of the stand to allow the front tips to turn.
     stand_h = min(3, max(2, neck * 0.069))
@@ -513,6 +525,12 @@ def _shirt(project, m, s, profile, allowance, hem):
         pieces.append(
             _rectangle("stand", "Pied de col", half, stand_h, allowance, stand_marks, qty=2, fold=True)
         )
+    stand_piece = pieces[-1]
+    last = len(stand_piece["seam"]) - 1
+    stand_piece["stitchRanges"] = {"foot": [last, last - 1]}
+    if not band_collar:
+        stand_piece["stitchRanges"]["top"] = [0, 1]
+    stand_piece["foldAtFront"] = neck_at_back
     leaf_length = half - 0.8
     leaf_h = stand_h * 1.65
     if model:
@@ -583,6 +601,12 @@ def _shirt(project, m, s, profile, allowance, hem):
         )
     if model:
         yoke, lower = _shirt_yoke(panels[1], style, allowance, hem, hem_start)
+        # Walk the rear armhole across the yoke join, with the box pleat folded.
+        upper_end = len(yoke["seam"]) - 2
+        underarm = [armhole[-1][0] + style["backPleatIntake"] / 2, armhole[-1][1]]
+        lower_end = min(range(len(lower["seam"])), key=lambda i: math.dist(underarm, lower["seam"][i]))
+        yoke["stitchRanges"] = {"neck": [0, len(line) - 1], "armhole": [len(line), upper_end]}
+        lower["stitchRanges"] = {"armhole": [1, lower_end], "side": [lower_end, lower_end + len(side) + 1]}
         pieces[1:2] = [yoke, lower]
         wrist_step = (
             "Former les deux plis vers la fente de poignet aux repères."
@@ -833,6 +857,7 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
                 )
             )
         piece = _template(pid, name, seam, allowance, marks, pair=True, edges={hem_index: hem})
+        piece["stitchRanges"] = {"side": [1, hem_index], "inseam": [hem_index + 1, hem_index + 3]}
         # Put the straight grain down the center of the leg, beyond the crotch.
         gx = (outer_hem + inner_hem) / 2
         piece["grain"] = [[gx, crotch_y + drop * 0.20], [gx, crotch_y + drop * 0.80]]
@@ -928,8 +953,11 @@ def _trousers(project, m, s, profile, allowance, hem, *, style_fit=None):
 
 def garment_pattern(project):
     garment = selected_garment(project)
+    if garment == "custom":
+        from .custom_pattern import custom_pattern
+        return custom_pattern(project)
     from .fabric_zones import cloth_layouts
-    from .shape_edits import apply_shape_edits, validate_shape_edits
+    from .shape_edits import validate_shape_edits
     from .trouser_styles import TROUSER_STYLES, draft_styled_trousers
 
     if garment == "skirt":
@@ -977,7 +1005,8 @@ def garment_pattern(project):
         from .trouser_sides import separate_legs
         validate_shape_edits(s)
         separate_legs(project, result, hem)
-    result["pieces"] = apply_shape_edits(result["pieces"], s)
+    from .seam_checks import check_assembly
+    result["pieces"], result["seamChecks"] = check_assembly(result["pieces"], s, garment)
     fold = _enabled(s, "fabricFold", True)
     reserve = _number(s, "reserve", 0, 0, 100, "La réserve d’achat")
     groups = {}

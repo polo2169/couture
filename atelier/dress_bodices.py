@@ -48,6 +48,7 @@ def _strappy(m, s, profile, allowance, hem, style):
         panels.append(_template(pid, name, full, allowance, join + [at_waist] +
                                 ([] if front else _opening(mid_depth, style["zipEndY"], stop=True)),
                                 fold=front, pair=not front, edges={**margins, len(full) - 2: hem}))
+        panels[-1]["stitchRanges"] = {"side": [len(top)-1, len(full)-2]}
         lining_contour = [*top, (waist, waist_y), (0, waist_y)]
         lining = _template("lining-" + pid, "Doublure de buste " + ("devant" if front else "dos"),
                            lining_contour, allowance, join.copy(), fold=front, pair=not front,
@@ -164,6 +165,7 @@ def _bustier(m, profile, allowance, hem, style):
             marks.extend(_opening(0, style["zipEndY"] - waist_y, stop=True))
         panels.append(_template(pid, "Jupe évasée " + ("devant" if front else "dos"), seam, allowance,
                                 marks, fold=front, pair=not front, edges=margins))
+        panels[-1]["stitchRanges"] = {"side": [1, len(seam)-2]}
     return panels, panels.copy()
 
 

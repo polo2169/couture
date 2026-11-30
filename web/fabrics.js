@@ -141,6 +141,12 @@ export async function unpackSamples(project, backup) {
     return sample ? { ...spec, sampleId: sample.id, name: sample.name, averageColor: sample.averageColor } : spec;
   }
   const next = { ...settings };
+  if (settings.motifMatches) {
+    next.motifMatches = Object.fromEntries(Object.entries(settings.motifMatches).map(([key, match]) => {
+      const updated = key.startsWith("photo-") && resolved.get(key.slice(6));
+      return [updated ? "photo-" + updated.id : key, match];
+    }));
+  }
   if (settings.fabric) next.fabric = remap(settings.fabric);
   for (const key of assignments) {
     if (settings[key])

@@ -87,11 +87,13 @@ def _layout_id(bolt, roles, material_bolts, zones):
 
 def cloth_layouts(project, layers, width, folded, reserve):
     """Place physical cuts on their bolt, keeping the role of each layer on shared templates."""
+    from .motif_matches import apply_matches, refresh_guides, validate_matches
     from .fabrics import KINDS
     from .pattern import _adjust_placement, _place
     from .tailoring import FABRICS
 
     settings = project.get("settings", {})
+    records = validate_matches(settings)
     zones = settings.get("fabricZones", {})
     by_piece, by_material = settings.get("pieceFabrics", {}), settings.get("materialFabrics", {})
     if not all(isinstance(mapping, dict) for mapping in (zones, by_piece, by_material)):
@@ -106,7 +108,14 @@ def cloth_layouts(project, layers, width, folded, reserve):
 
     groups, material_bolts = {}, {}
     custom = bool(by_piece or by_material)
-    for role in ("fabric", *(key for key in layers if key != "fabric")):
+    active_roles = [role for role in layers if layers[role]]
+    if not active_roles:
+        empty = _place([], width, folded)
+        _adjust_placement(empty, None)
+        empty.update(reserveCm=reserve, purchaseCm=0)
+        return empty, []
+    primary_role = "fabric" if "fabric" in active_roles else active_roles[0]
+    for role in (primary_role, *(key for key in active_roles if key != primary_role)):
         pieces = layers[role]
         default_spec, colour = fabric_for_piece(project, "", role)
         material_bolts[role] = (_bolt(project, default_spec, colour) if default_spec or role == "fabric"
@@ -120,7 +129,7 @@ def cloth_layouts(project, layers, width, folded, reserve):
                     spec.get("name") if bolt[0] == "photo" else KINDS[bolt[0]])
                 if custom and bolt[0] not in ("unassigned", "photo"):
                     label += " · " + COLOURS.get(colour.lower(), colour.upper())
-                groups[bolt] = {"cuts": [], "zones": [], "roles": [], "name": label, "inherited": False}
+                groups[bolt] = {"cuts": [], "zones": [], "roles": [], "name": label, "inherited": False, "spec": spec}
             group = groups[bolt]
             group["cuts"].append({**piece, "cutMaterial": role})
             if role not in group["roles"]:
@@ -133,9 +142,9 @@ def cloth_layouts(project, layers, width, folded, reserve):
             else:
                 group["inherited"] = True
 
-    first = material_bolts["fabric"]
-    if first not in groups or "fabric" not in groups[first]["roles"]:
-        first = next(key for key, group in groups.items() if "fabric" in group["roles"])
+    first = material_bolts[primary_role]
+    if first not in groups or primary_role not in groups[first]["roles"]:
+        first = next(key for key, group in groups.items() if primary_role in group["roles"])
     layouts = []
     for bolt in (first, *(key for key in groups if key != first)):
         group = groups[bolt]
@@ -149,7 +158,10 @@ def cloth_layouts(project, layers, width, folded, reserve):
                 cut["placementId"] = cut["cutMaterial"] + "/" + cut["id"]
             ids.add(cut["id"])
         layout = _place(group["cuts"], width, folded)
+        apply_matches(layout, bolt, group["spec"], records, group["cuts"], project.get("garment"))
         _adjust_placement(layout, settings.get("placement") if main else moves.get(key))
+        if layout["manual"]:
+            refresh_guides(layout)
         extra = reserve if main else 0
         layout.update(reserveCm=extra, purchaseCm=ceil(layout["lengthCm"] + extra - 1e-8))
         label = group["name"]
@@ -159,7 +171,7 @@ def cloth_layouts(project, layers, width, folded, reserve):
             layout["swatchLabel"] = label
         if custom and bolt[0] != "unassigned" and roles != ["fabric"]:
             label = " / ".join(FABRICS[r] for r in roles) + " · " + label
-        if (zones or custom) and bolt[0] != "unassigned":
+        if primary_role != "fabric" or ((zones or custom) and bolt[0] != "unassigned"):
             layout["fabricLabel"] = label
         layouts.append({"material": key, "name": label, "layout": layout})
     return layouts[0]["layout"], layouts[1:]

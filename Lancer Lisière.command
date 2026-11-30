@@ -125,7 +125,7 @@ if [[ ! -x node_modules/.bin/vite || ! -f node_modules/.package-lock.json ||
   npm ci --no-audit --no-fund
 fi
 if [[ ! -f dist/index.html || index.html -nt dist/index.html || vite.config.js -nt dist/index.html ||
-      atelier/fabric_zones.json -nt dist/index.html ||
+      atelier/fabric_zones.json -nt dist/index.html || atelier/cloth_profiles.json -nt dist/index.html ||
       package-lock.json -nt dist/index.html || package.json -nt dist/index.html ]] ||
    [[ -n "$(find web public -type f -newer dist/index.html -print -quit)" ]]; then
   print "Construction de l’interface…"

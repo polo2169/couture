@@ -26,7 +26,11 @@ import { api, fmt, useWorkspace } from "./project";
 import { PocketDialog } from "./pocket-editor";
 import { GarmentPanel, IconButton, MannequinPanel } from "./panels";
 import { FabricPanel } from "./fabric-panel";
+import { SeamChecks } from "./seam-checks";
+import { PieceLibrary, CopyDrawing } from "./piece-library";
+import { FittingJournal } from "./fitting-journal";
 import { Workbench } from "./workbench";
+import { CustomAssembly, CustomWorkbench } from "./custom-workbench";
 import { PatternGallery } from "./pattern-gallery";
 import { Library } from "./library";
 import { ProfilesDialog } from "./profiles";
@@ -64,7 +68,7 @@ function Stats({ draft, p }) {
   return (
     <div className="stats">
       {[
-        [
+        p.garment === "custom" ? [Scissors, "Coutures déclarées", p.settings.customSeams?.length ?? 0, ""] : [
           Ruler,
           (upperBody(garmentOf(p)) ? "Poitrine" : "Taille") + (retouched ? " avant retouches" : " finie"),
           fmt(
@@ -78,7 +82,7 @@ function Stats({ draft, p }) {
         [
           Scissors,
           draft?.materialLayouts?.length ? "Tissu principal" : "Métrage net",
-          draft
+          draft && !draft.layoutError
             ? (draft.layout.lengthCm / 100).toLocaleString("fr-FR", {
                 minimumFractionDigits: 2,
                 maximumFractionDigits: 2,
@@ -101,6 +105,9 @@ function Stats({ draft, p }) {
 function App() {
   const ws = useWorkspace(),
     p = ws.project;
+  const custom = p?.garment === "custom";
+  const [customPiece,selectCustomPiece] = useState("");
+  useEffect(() => selectCustomPiece(""), [ws.activeId]);
   const [compact, setCompact] = useState(
     () => matchMedia("(max-width:1040px)").matches,
   );
@@ -150,6 +157,9 @@ function App() {
     [calcError, setCalcError] = useState(""),
     [notice, setNotice] = useState("");
   const [fabricTarget, setFabricTarget] = useState("");
+  const exportReady = !!draft && !calcError && (!custom ||
+    (draft.garment === "custom" && draft.pieces.length > 0 && !draft.openPieceCount &&
+     !draft.layoutError && p.settings.customPieces?.every(part => part.closed)));
   useEffect(() => setFabricTarget(""), [ws.activeId]);
   function openFabricEditor() {
     if (compact) setDrawer("fabric");
@@ -276,7 +286,8 @@ function App() {
         }}
       />
     ),
-    right = p && (
+    right = custom ? <CustomAssembly p={p} draft={draft} edit={ws.edit} selectedPieceId={customPiece}
+      onSelectPiece={selectCustomPiece}/> : p && (
       <GarmentPanel
         p={p}
         draft={draft}
@@ -420,13 +431,13 @@ function App() {
                   onClick={ws.redo}
                 />
               </div>
-              <button className="outline notice-trigger" disabled={!!calcError || !draft} onClick={() => setModal("sewing-guide")}>
+              <button className="outline notice-trigger" disabled={!exportReady} onClick={() => setModal("sewing-guide")}>
                 <BookOpen size={16} />
                 Notice de couture
               </button>
               <button
                 className="primary export-trigger"
-                disabled={!!calcError || !draft}
+                disabled={!exportReady}
                 onClick={() => setModal("export")}
               >
                 <Download size={17} />
@@ -458,7 +469,8 @@ function App() {
           <div className="workspace">
             <div className="left-column">{!compact && <>{left}{fabrics}</>}</div>
             <div className="center-column">
-              <Workbench
+              {custom ? <CustomWorkbench key={ws.activeId} p={p} draft={draft} edit={ws.edit} calcError={calcError}
+                selectedPieceId={customPiece} onSelectPiece={selectCustomPiece}/> : <Workbench
                 key={ws.activeId}
                 p={p}
                 edit={ws.edit}
@@ -476,8 +488,15 @@ function App() {
                 onButtonPoint={endPick}
                 cancelPick={() => endPick({})}
                 cancelTrace={() => setTrace(null)}
-              />
+              />}
+              {!custom && <SeamChecks p={p} draft={draft} edit={ws.edit}/>}
               <Stats draft={draft} p={p} />
+              <div className="project-tools"><button className="outline" disabled={!draft?.pieces?.length || !!calcError}
+                onClick={()=>setModal("fittings")}><BookOpen size={16}/> Carnet d’essayage</button>
+                {!custom && <button className="outline" disabled={!draft || !!calcError}
+                  onClick={()=>setModal("draw-copy")}><Pencil size={15}/> Dessiner à partir de ce patron</button>}
+                <button className="outline" onClick={()=>setModal("piece-library")}><FolderOpen size={15}/> Bibliothèque de pièces</button>
+              </div>
             </div>
             <div className="right-column">{!compact && right}</div>
           </div>
@@ -503,6 +522,10 @@ function App() {
           </button>
         </Dialog>
       )}
+      {modal === "draw-copy" && p && <CopyDrawing p={p} ws={ws} close={close} done={()=>{setDraft(null);close();}}/>}
+      {modal === "piece-library" && p && <PieceLibrary p={p} draft={draft} ws={ws} close={close}
+        selected={custom ? customPiece : ""} selectPiece={selectCustomPiece}/>}
+      {modal === "fittings" && p && <FittingJournal p={p} edit={ws.edit} close={close} />}
       {modal === "pockets" && p && draft?.patchPocket &&
         <PocketDialog p={p} draft={draft} edit={ws.edit} close={close} />}
       {["buttons", "zip"].includes(modal) && p && (
@@ -524,6 +547,7 @@ function App() {
       )}
       {modal === "help" && (
         <Dialog title="Utiliser l’atelier" close={close}>
+          <p>Pour créer ton propre vêtement, choisis « Nouveau vêtement » puis « Dessin libre ». Trace chaque pièce sur la grille en centimètres et ferme son contour. Dans « Assemblage des pièces », indique quels bords seront cousus ensemble.</p>
           <p>
             Choisis un mannequin et entre ses mensurations. Tourne autour du
             vêtement au doigt ou à la souris. Dans la vue 3D, « Ajuster les mesures »

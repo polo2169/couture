@@ -16,6 +16,7 @@ from .fabric_zones import cut_instruction, cutting_labels, fabric_for_piece, pie
 from .tailoring import FABRICS
 from .guide import sewing_guide
 from .pdf_fabric import paint_fabric, piece_textiles
+from .motif_match_pdf import draw_matches, motif_caption, paper_matches
 from .pattern import pattern
 
 INK = HexColor("#1B2926")
@@ -112,16 +113,22 @@ def _overview(c, r, project):
     if any("editSeam" in p for p in r["pieces"]):
         y = _wrapped(c, 40, y, "Les cotes finies ci-dessous sont celles du patron de base. "
                      "Le plan de coupe et le métrage tiennent compte des retouches.", PAGE_W - 80) - 6
-    dimensions = [
-        ("Longueur finie", f"{r['length']:g} cm"),
-        *([("Tour de poitrine fini", f"{r['finishedChest']:g} cm")] if "finishedChest" in r else []),
-        ("Tour de taille fini", f"{r['finishedWaist']:g} cm"),
-        ("Tour de petites hanches fini" if r.get("sourceDesign") else "Tour de bassin fini", f"{r['finishedHip']:g} cm"),
-        *([("Entrejambe finie", f"{r['finishedInseam']:g} cm")] if "finishedInseam" in r else []),
+    if r["garment"] == "custom":
+        dimensions = [("Gabarits dessinés", str(len(r["pieces"]))),
+                      ("Marge de couture", f"{r['allowance']:g} cm")]
+    else:
+        dimensions = [
+            ("Longueur finie", f"{r['length']:g} cm"),
+            *([("Tour de poitrine fini", f"{r['finishedChest']:g} cm")] if "finishedChest" in r else []),
+            ("Tour de taille fini", f"{r['finishedWaist']:g} cm"),
+            ("Tour de petites hanches fini" if r.get("sourceDesign") else "Tour de bassin fini", f"{r['finishedHip']:g} cm"),
+            *([("Entrejambe finie", f"{r['finishedInseam']:g} cm")] if "finishedInseam" in r else []),
+        ]
+    dimensions.extend([
         ("Métrage net du placement", f"{layout['lengthCm']:.2f} cm"),
         ("Réserve ajoutée", f"{layout['reserveCm']:g} cm"),
         ("Longueur de tissu à prévoir", f"{layout['purchaseCm']:g} cm"),
-    ]
+    ])
     pleats = r.get("pleats")
     if r.get("patternId") == "gathered-dress":
         dimensions.append(("Tour de jupe avant fronces", f"{r['style']['skirtTopCircumference']:g} cm"))
@@ -152,7 +159,7 @@ def _layout_page(c, r, layout, y, material="fabric"):
     direction = ("Pour les pièces en toile tailleur, poser la flèche DF à 45° de la lisière et couper sans marge. "
                  "Pour les autres pièces, suivre le droit-fil du rouleau." if canvas else
                  "Le droit-fil suit la longueur du rouleau.")
-    y = _wrapped(c, 40, y, f"{mode}. Laize utile de {layout['widthCm']:g} cm. {direction}{legend}", PAGE_W - 80)
+    y = _wrapped(c, 40, y, f"{mode}. Laize utile de {layout['widthCm']:g} cm. {direction}{legend}{motif_caption(layout)}", PAGE_W - 80)
     y -= 9
     work_w, used_h = layout["workingWidthCm"], layout["lengthCm"]
     scale = min((PAGE_W - 80) / work_w, (y - 116) / used_h)
@@ -175,6 +182,7 @@ def _layout_page(c, r, layout, y, material="fabric"):
         c.setFillColor(INK)
         legend_number = f"{piece_no}{_role_symbol(record['cutMaterial'])}" if len(roles) > 1 else str(piece_no)
         c.drawCentredString(x, py, legend_number)
+    draw_matches(c, layout, point)
     key = "Les numéros renvoient à la liste des pièces."
     if len(roles) > 1:
         key += " " + " · ".join(f"{_role_symbol(r)} = {FABRICS[r]}" for r in sorted(roles)) + "."
@@ -194,15 +202,20 @@ def _calibration(c, r):
     y = top - 10 * cm - 65
     _label(c, 40, y, "Assembler les feuilles", 16, True)
     y -= 24
+    margin = f"Marge de couture courante {r['allowance']:g} cm"
+    if r["garment"] == "custom":
+        finish = margin + " sur tout le contour. Prévoir les valeurs d’ourlet et de repli selon votre dessin."
+    else:
+        finish = (margin + ". Suivre les lignes de finition propres à chaque pièce. " if r.get("sourceDesign") else
+                  margin + f" et ourlet {r['hem']:g} cm. ")
+        finish += "Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe."
     for txt in [
         "Chaque pièce commence une nouvelle série de feuilles. Ses coordonnées identifient la rangée (A, B...) et la colonne (1, 2...).",
         "Le rectangle fin délimite la zone imprimée. Pour joindre deux feuilles, recouper une marge blanche sur le trait du cadre. Superposer de 1 cm les zones hachurées jusqu’à faire coïncider les croix et les tracés.",
         "Le contour continu définit la coupe. Les tirets du contour intérieur indiquent la couture ou le bord de finition. La flèche DF indique le droit-fil.",
         *(["Sur le devant, reporter les trois lignes du pli sur les deux moitiés du tissu. A marque l’arête, B le fond et C la ligne de placement. La flèche transversale indique le sens du pli."] if r.get("pleats") else []),
         *(["Reporter les crans de répartition sur le haut de la jupe et le bas du corsage. Froncer les zones indiquées avant de piquer la taille."] if r.get("patternId") == "gathered-dress" else []),
-        (f"Marge de couture courante {r['allowance']:g} cm. Suivre les lignes de finition propres à chaque pièce. " if r.get("sourceDesign") else
-         f"Marge de couture courante {r['allowance']:g} cm et ourlet {r['hem']:g} cm. ")
-        + "Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe.",
+        finish,
     ]:
         y = _wrapped(c, 40, y, txt, PAGE_W - 80) - 10
     _foot(c, r["revision"])
@@ -408,6 +421,16 @@ def _draw_piece(c, p, coord):
     c.setDash()
     for mark in p["marks"]:
         c.setStrokeColor(CLAY)
+        if mark["type"] == "motif-match":
+            x, y = coord(mark["points"][0])
+            c.circle(x, y, 2.5)
+            c.line(x-4, y, x+4, y)
+            c.line(x, y-4, x, y+4)
+            right_side = mark["points"][0][0] > (max(p[0] for p in p["points"])+min(p[0] for p in p["points"]))/2
+            for index, label in enumerate(mark["label"].split(" / ")):
+                offset = -5-c.stringWidth(_text(label), "Helvetica-Bold", 7.5) if right_side else 5
+                _label(c, x+offset, y-10*(index+1), label, 7.5, True, CLAY)
+            continue
         if mark["type"] == "pleat":
             _draw_pleat(c, mark, coord)
             continue
@@ -417,8 +440,15 @@ def _draw_piece(c, p, coord):
         else:
             _path(c, mark["points"], coord)
         x, y = coord(mark["points"][0])
-        # Keep the first letter clear of the small notch itself.
-        _label(c, x + 3, y + 3, mark["label"], 7, color=CLAY)
+        label_x, label_y = x + 3, y + 3
+        if mark.get("labelInside"):
+            # Put the label beyond the inward tip of the notch so it stays on
+            # the template after the maker cuts out its paper outline.
+            end_x, end_y = coord(mark["points"][-1])
+            width = c.stringWidth(_text(mark["label"]), "Helvetica", 7)
+            label_x = end_x - width - 2 if end_x < x - 1 else end_x + 2
+            label_y = end_y - 8 if end_y < y - 1 else end_y + 2
+        _label(c, label_x, label_y, mark["label"], 7, color=CLAY)
     (x, y), (xe, ye) = [coord(point) for point in p["grain"]]
     c.setStrokeColor(INK)
     c.setLineWidth(.55)
@@ -483,7 +513,10 @@ def _paper_copies(project, piece):
     return [cuts]
 
 
-def _sheets(c, r, p, spec, number, textile=None, cloth_label=None):
+def _sheets(c, r, p, spec, number, textile=None, cloth_label=None, roles=None):
+    marks, textile = paper_matches(r, p, roles or [cut["material"] for cut in piece_cuts(p)], textile)
+    if marks:
+        p = {**p, "marks": [*p["marks"], *marks]}
     left, top = (PAGE_W - TILE_W * cm) / 2, PAGE_H - 2.03 * cm
     for row in range(spec["rows"]):
         for col in range(spec["cols"]):
@@ -520,15 +553,23 @@ def _sheets(c, r, p, spec, number, textile=None, cloth_label=None):
             c.showPage()
 
 
-def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
+def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> bytes:
     r = pattern(project)
+    if r["garment"] == "custom":
+        from .custom_pattern import require_finished_drawing
+        require_finished_drawing(r)
     file = io.BytesIO()
     c = canvas.Canvas(file, pagesize=A4, pageCompression=1)
     title = "Patron A4" if with_pattern else "Notice de couture"
     c.setTitle(f"Atelier de couture · {title} · {r['revision']}")
     c.setAuthor("Atelier de couture")
     c.setViewerPreference("PrintScaling", "None")
-    if with_pattern:
+    selected = None if piece_ids is None else set(piece_ids)
+    if selected is not None and (not selected or selected - {p["id"] for p in r["pieces"]}):
+        raise ValueError("Choisissez au moins une pièce présente dans le patron actuel.")
+    if selected is not None:
+        _calibration(c, r)
+    elif with_pattern:
         _overview(c, r, project)
         _calibration(c, r)
         for item in r.get("materialLayouts", []):
@@ -537,12 +578,16 @@ def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
             _label(c, 40, y, f"Longueur à prévoir · {other['purchaseCm']:g} cm", 12, True)
             _layout_page(c, r, other, y - 22, item["material"])
     copies = [_paper_copies(project, p) for p in r["pieces"]]
-    tiles = [{**_tiling(p), "copies": len(layers)} for p, layers in zip(r["pieces"], copies)]
-    _guide_pages(c, project, r, tiles)
+    if selected is None:
+        tiles = [{**_tiling(p), "copies": len(layers)} for p, layers in zip(r["pieces"], copies)]
+        _guide_pages(c, project, r, tiles)
     if with_pattern:
-        textiles = piece_textiles(c, project, r["pieces"], jpeg)
+        printed = [p for p in r["pieces"] if selected is None or p["id"] in selected]
+        textiles = piece_textiles(c, project, printed, jpeg)
         labels = cutting_labels(r)
         for i, (piece, copies_for_piece) in enumerate(zip(r["pieces"], copies), start=1):
+            if selected is not None and piece["id"] not in selected:
+                continue
             for cuts in copies_for_piece:
                 cut = cuts[0]
                 role = cut["material"]
@@ -561,13 +606,14 @@ def _export(project: dict, with_pattern: bool, jpeg=None) -> bytes:
                 label = " / ".join(cloths)
                 if c.stringWidth(_text(label), "Helvetica-Bold", 8) > PAGE_W - 85:
                     label = "Tissus par matière et quantités indiqués dans la notice, pièce " + str(i)
-                _sheets(c, r, p, _tiling(p), i, textiles.get((piece["id"], role)), label)
+                _sheets(c, r, p, _tiling(p), i, textiles.get((piece["id"], role)), label,
+                        roles=[layer["material"] for layer in cuts])
     c.save()
     return file.getvalue()
 
 
-def export_pdf(project: dict, jpeg=None) -> bytes:
-    return _export(project, with_pattern=True, jpeg=jpeg)
+def export_pdf(project: dict, jpeg=None, *, piece_ids=None) -> bytes:
+    return _export(project, with_pattern=True, jpeg=jpeg, piece_ids=piece_ids)
 
 
 def export_guide_pdf(project: dict) -> bytes:

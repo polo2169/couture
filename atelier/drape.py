@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import threading
 
+from .cloth_physics import cloth_physics
 from .pattern import PROFILE_MEASURES, pattern
 
 
@@ -40,14 +41,14 @@ def _payload(project):
     # Only immutable inputs to the simulation enter a job or its cache key.
     settings = project.get("settings", {})
     visual = {"color", "colour", "fabricColor", "fabric", "fabricZones", "pieceFabrics", "materialFabrics",
-              "printFabric", "placement", "materialPlacements", "shapeEdits"}
-    return {"profile": project.get("profile", "femme"), "measures": project.get("measures", {}),
+              "printFabric", "placement", "materialPlacements", "shapeEdits", "motifMatches", "clothPhysics"}
+    return {"physics": cloth_physics(settings), "profile": project.get("profile", "femme"), "measures": project.get("measures", {}),
             "settings": {k: v for k, v in settings.items() if k not in visual}}
 
 
 def _key(payload):
     data = json.dumps(payload, allow_nan=False, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(("cotton-v1:" + data).encode()).hexdigest()[:24]
+    return hashlib.sha256(("woven-v2:" + data).encode()).hexdigest()[:24]
 
 
 def _response(key, state, **details):
@@ -94,6 +95,7 @@ def _run(key, project, executable):
     try:
         draft = pattern(project)
         data = {
+            "physics": project["physics"],
             "panels": draft.get("panels") or draft["pieces"],
             "bodyLength": draft["bodyLength"],
             "slitHeight": draft.get("slitHeight", 0),

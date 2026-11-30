@@ -1,9 +1,10 @@
 import { PlacedPleats } from "./pleat-guides";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import { api, fmt } from "./project";
 import { NumberField, Toggle } from "./panels";
-import { materialNames } from "./fabric-zones";
+import { BoltPattern, MatchControls, MotifPin } from "./motif-matches";
+import { materialNames, pieceFabricProject } from "./fabric-zones";
 import { useCutSwatches } from "./pattern-cloth";
 import "./placement.css";
 
@@ -20,6 +21,16 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
     layout.placements[0];
   const [entry, setEntry] = useState({ x: item.x, y: item.y });
   const [message, setMessage] = useState("");
+  const motif = layout.motif;
+  const [matching, showMatching] = useState(!!motif?.pairs.length);
+  const [capture, setCapture] = useState(null);
+  const [zoomed, setZoomed] = useState(false);
+  const physicalMotif = motif && (matching || motif.configured);
+  const [repeat, setRepeat] = useState(() => motif && { repeatX:motif.repeatX, repeatY:motif.repeatY, axes:motif.axes });
+  useEffect(() => {
+    if (motif) setRepeat({repeatX:motif.repeatX, repeatY:motif.repeatY, axes:motif.axes});
+  }, [motif?.repeatX, motif?.repeatY, motif?.axes, motif?.key]);
+  const tileId = "roll-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const [busy, setBusy] = useState(false);
   const drawing = useRef(null),
     drag = useRef(null),
@@ -86,6 +97,36 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
       setBusy(false);
     }
   }
+  async function saveMatch(pairs, addedTargets = []) {
+    const source = p;
+    const value = { repeatX:Number(repeat.repeatX), repeatY:Number(repeat.repeatY), axes:repeat.axes, pairs };
+    const candidate = { ...p, settings:{ ...p.settings, motifMatches:{ ...p.settings.motifMatches, [motif.key]:value } } };
+    setBusy(true);
+    setMessage("");
+    try {
+      const checked = await api("pattern", "POST", candidate);
+      const plan = material === "fabric" ? checked.layout : checked.materialLayouts?.find(m => m.material === material)?.layout;
+      if (live.current !== source || plan?.motif?.key !== motif.key) return;
+      if (!addedTargets.every(id => plan.motif.guides.some(g => g.targetId === id))) {
+        throw new Error(plan.motif.warnings.join(" ") || "Ce raccord ne tient pas dans la laize.");
+      }
+      edit(old => old === source ? candidate : old);
+      setCapture(null);
+    } catch (e) {
+      setMessage(e.message);
+    } finally { setBusy(false); }
+  }
+  function capturePoint(piece, pos) {
+    const clamp = n => Math.max(0, Math.min(1, n));
+    const point = { id:piece.id, u:clamp((pos.x-piece.x)/piece.width), v:clamp((pos.y-piece.y)/piece.height) };
+    if (!capture.reference) { setCapture({reference:point}); return; }
+    if (piece.id === capture.reference.id || motif.pairs.some(pair => pair.target.id === piece.id)) {
+      setMessage("Choisissez une autre pièce à placer, ou retirez son raccord actuel.");
+      return;
+    }
+    const pair = { reference:capture.reference, target:point, folded:layout.fabricFold };
+    saveMatch([...motif.pairs, pair], [point.id]);
+  }
   function local(event) {
     const svg = drawing.current;
     const point = svg.createSVGPoint();
@@ -95,9 +136,10 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
   }
   function start(event, piece) {
     if (busy || event.button !== 0 || drag.current) return;
-    select(piece.id);
     setMessage("");
     const pos = local(event);
+    if (capture) return;
+    select(piece.id);
     drag.current = { id: event.pointerId, piece, pos, x: piece.x, y: piece.y };
     drawing.current.setPointerCapture(event.pointerId);
   }
@@ -182,9 +224,22 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
           onChange={(v) => set("reserve", v)}
         />}
       </div>
+      {motif ? <MatchControls motif={motif} settings={repeat} editing={matching} capture={capture} busy={busy}
+        choices={choices} folded={layout.fabricFold} zoomed={zoomed} toggleZoom={()=>setZoomed(!zoomed)}
+        toggle={() => { showMatching(!matching); setCapture(null); setZoomed(false); }}
+        change={(key,value)=>setRepeat(old=>({...old,[key]:value}))} begin={()=>{setCapture({}); setMessage(""); setZoomed(true);}}
+        cancel={()=>setCapture(null)} save={()=>saveMatch(motif.pairs)}
+        remove={i=>saveMatch(motif.pairs.filter((_, n)=>i!==n))}
+        addPocket={()=>{
+          const pairs = motif.pocketPairs.filter(pair=>!motif.pairs.some(p=>p.target.id===pair.target.id))
+            .map(pair=>({...pair, folded:layout.fabricFold, feature:"pocket-mouth"}));
+          saveMatch([...motif.pairs,...pairs], pairs.map(p=>p.target.id));
+        }} /> : <small className="placement-weave">Pour raccorder des motifs, choisissez des rayures, du vichy ou une photo dans « Tissus du patron ».</small>}
+      <div className={"placement-window" + (zoomed ? " enlarged" : "") + (capture ? " matching" : "")}>
       <svg
         ref={drawing}
         className="placement-plan"
+        style={zoomed ? {aspectRatio:(width+6)+"/"+(length+room+4)} : undefined}
         viewBox={[-3, -3, width + 6, length + room + 4].join(" ")}
         aria-label="Plan de coupe. Déplacer une pièce au doigt ou à la souris."
         onPointerMove={during}
@@ -192,12 +247,13 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
         onPointerCancel={(e) => end(e, true)}
       >
         {swatches.definitions}
+        {physicalMotif && <BoltPattern id={tileId} motif={motif} cloth={pieceFabricProject(p,layout.placements[0].pieceId,roleOf(layout.placements[0]))} />}
         <rect
           x={0}
           y={0}
           width={width}
           height={length}
-          fill="#e9dbca"
+          fill={physicalMotif ? "url(#"+tileId+")" : "#e9dbca"}
           stroke="#8a7567"
           strokeWidth=".28"
         />
@@ -216,14 +272,16 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
             <g
               key={piece.id}
               onPointerDown={(e) => start(e, piece)}
+              onClick={capture && !busy ? e => {setMessage(""); capturePoint(piece, local(e));} : undefined}
               transform={
                 active ? "translate(" + dx + " " + dy + ")" : undefined
               }
-              style={{ cursor: busy ? "wait" : "grab" }}
+              style={{ cursor: busy ? "wait" : capture ? "crosshair" : "grab" }}
             >
               <polygon
                 points={points(piece.points)}
-                fill={swatches.fill(piece.pieceId, roleOf(piece))}
+                fill={physicalMotif ? "#fff" : swatches.fill(piece.pieceId, roleOf(piece))}
+                fillOpacity={physicalMotif ? .45 : 1}
                 stroke={active ? "#8b4937" : "#8a6e5d"}
                 strokeWidth={active ? 0.55 : 0.28}
               />
@@ -245,7 +303,14 @@ function WorkingPlan({ p, draft, layout, edit, material, chooseMaterial }) {
             </g>
           );
         })}
+        {motif?.guides.flatMap(g => ["reference","target"].map(k =>
+          <MotifPin key={g.number+k} point={g[k]} label={"R"+g.number} />))}
+        {capture?.reference && (() => {
+          const a = capture.reference, piece = layout.placements.find(p=>p.id === a.id);
+          return piece && <MotifPin point={[piece.x+a.u*piece.width,piece.y+a.v*piece.height]} label="A" />;
+        })()}
       </svg>
+      </div>
       <div className="placement-controls">
         <label className="placement-select">
           Pièce à déplacer
@@ -333,7 +398,7 @@ export function PlacementEditor({ p, draft, edit }) {
   const other = draft.materialLayouts?.find((item) => item.material === material);
   return (
     <WorkingPlan
-      key={(other?.material || "fabric") + (other?.layout ?? draft.layout).signature}
+      key={[other?.material || "fabric", (other?.layout ?? draft.layout).signature, (other?.layout ?? draft.layout).motif?.key].join("-")}
       p={p}
       draft={draft}
       layout={other?.layout ?? draft.layout}

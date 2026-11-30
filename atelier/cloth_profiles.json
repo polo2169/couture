@@ -1,0 +1,7 @@
+{
+  "cotton": {"label": "Toile de coton", "weight": 165, "stretch": 3, "suppleness": 3},
+  "poplin": {"label": "Popeline", "weight": 120, "stretch": 2, "suppleness": 2},
+  "viscose": {"label": "Viscose fluide", "weight": 110, "stretch": 4, "suppleness": 5},
+  "denim": {"label": "Denim rigide", "weight": 330, "stretch": 1, "suppleness": 1},
+  "linen": {"label": "Lin moyen", "weight": 200, "stretch": 2, "suppleness": 3}
+}

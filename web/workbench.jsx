@@ -1,3 +1,4 @@
+import { ClothPhysics } from "./cloth-physics";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Box,
@@ -740,6 +741,7 @@ export function Workbench({
           </button>
         )}
       </div>
+      {model && garmentOf(p) === "skirt" && <ClothPhysics p={p} edit={edit} scene={scene} disabled={!!calcError || !!sceneError || sim.state === "pending"} />}
       {shaping && <ShapeTools editor={shape} model={model} />}
       {simMessage && (
         <div className="inline-error" role="alert">

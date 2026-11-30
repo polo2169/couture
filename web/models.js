@@ -197,6 +197,7 @@ export const MODELS = [
   },
 ];
 export const modelById = (id) => MODELS.find((model) => model.id === id);
+export const CUSTOM_MODEL = {id: "custom", patternId: "custom", garment: "custom", name: "Patron libre", color: "#61847a"};
 export function modelPreviewUrl(id) {
   const version = __MODEL_PREVIEW_VERSIONS__[id];
   return "/model-previews/" + id + ".webp" + (version ? "?v=" + version : "");
@@ -204,6 +205,7 @@ export function modelPreviewUrl(id) {
 export const styledTrouser = (id) => ["five-pocket-jeans", "dress-trousers", "chinos"].includes(id);
 export function modelOf(project) {
   const garment = project?.garment || "skirt";
+  if (garment === "custom") return CUSTOM_MODEL;
   const exact = MODELS.find(
     (model) =>
       model.garment === garment &&

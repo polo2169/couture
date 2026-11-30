@@ -1,0 +1,41 @@
+.fit-journal { display: grid; gap: 14px; }
+.fit-journal > p, .fit-journal section p { margin: 0; }
+.fit-journal label { display: grid; gap: 5px; font-size: 13px; font-weight: 600; min-width: 0; }
+.fit-journal input, .fit-journal select, .fit-journal textarea { width: 100%; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: 5px; font: inherit; font-weight: 400; color: var(--ink); background: var(--paper); }
+.fit-journal input, .fit-journal select, .fit-journal button { min-height: 42px; }
+.fit-journal textarea { resize: vertical; }
+.fit-archive, .fit-selection, .fit-correction { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: end; }
+.fit-journal form .primary { margin: 0; }
+.fit-meta, .fit-actions, .fit-print { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
+.fit-meta { font-size: 12px; color: var(--muted); justify-content: space-between; }
+.fit-link { background: transparent; padding: 0 3px; border: 0; color: var(--rust); text-decoration: underline; cursor: pointer; }
+.fit-canvas { background: #f5f2ea; border: 1px solid var(--line); padding: 12px; border-radius: 6px; }
+.fit-canvas svg:not(.lucide) { display: block; width: 100%; height: clamp(210px, 30vh, 360px); }
+.fit-layer :is(polygon, polyline, circle) { vector-effect: non-scaling-stroke; stroke-width: 1.8px; fill: none; }
+.fit-before { stroke: #985b3e; stroke-dasharray: 6 3; }
+.fit-after { stroke: #286960; }
+.fit-layer .fit-seam, .fit-layer .fit-mark { stroke-width: 1px; opacity: 0.8; }
+.fit-hit { fill: #fffdf6; cursor: crosshair; }
+.fit-pin { cursor: pointer; }
+.fit-pin text { fill: white; text-anchor: middle; font-weight: 700; }
+.fit-switch { display: flex; justify-content: center; }
+.fit-switch button { background: transparent; padding: 0 10px; border: 1px solid var(--line); color: var(--ink); }
+.fit-switch button + button { border-left: 0; }
+.fit-switch button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.fit-switch button:first-child { border-radius: 5px 0 0 5px; }
+.fit-switch button:last-child { border-radius: 0 5px 5px 0; }
+.fit-legend { display: flex; justify-content: center; gap: 8px 16px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.fit-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.fit-legend span::before { content: ''; width: 22px; border-bottom: 2px solid #286960; }
+.fit-legend .before::before { border-bottom: 2px dashed #985b3e; }
+.fit-keypin { margin: 8px auto 0; }
+.fit-notes { display: grid; gap: 8px; }
+.fit-notes h3 { font: 24px/1.1 var(--serif); margin: 0; }
+.fit-notes ol { list-style: none; padding: 0; margin: 0; }
+.fit-notes li button { text-align: left; width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); }
+.fit-notes li button span:nth-child(2) { overflow-wrap: anywhere; }
+.fit-note-number { border-radius: 50%; min-width: 22px; height: 22px; line-height: 22px; text-align: center; color: white; background: var(--rust); }
+.fit-notes li strong { margin-left: auto; white-space: nowrap; }
+.fit-note-form { display: grid; gap: 10px; }
+.fit-print { border-top: 1px solid var(--line); padding-top: 12px; justify-content: space-between; font-size: 13px; color: var(--muted); }
+@media (max-width: 520px) { .fit-archive, .fit-selection { grid-template-columns: 1fr; } }

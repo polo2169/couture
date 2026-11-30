@@ -49,10 +49,13 @@ test("shared photos are packed once and restored on every piece with independent
   assert.equal(restored.settings.materialFabrics.lining.sampleId, newAccentId);
   assert.deepEqual([reads, uploads], [2, 2]);
 
-  const oldProject = { settings: { fabric: photo } };
+  const record = {repeatX:4, repeatY:8, axes:"both", pairs:[]};
+  const oldProject = { settings: { fabric: photo, motifMatches:{["photo-"+id]:record} } };
   const oldBackup = await packSamples(oldProject);
   assert.ok(oldBackup.fabricSample.image.startsWith("data:image/jpeg;base64,"));
-  assert.equal((await unpackSamples(oldProject, oldBackup)).settings.fabric.sampleId, newId);
+  const restoredPhoto = (await unpackSamples(oldProject, oldBackup)).settings;
+  assert.equal(restoredPhoto.fabric.sampleId, newId);
+  assert.deepEqual(restoredPhoto.motifMatches, {["photo-"+newId]:record});
   const onlyLining = { settings: { pieceFabrics: { "lining/back": photo } } };
   const liningBackup = await packSamples(onlyLining);
   assert.deepEqual(Object.keys(liningBackup.fabricSamples), [id]);

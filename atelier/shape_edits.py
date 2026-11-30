@@ -228,8 +228,9 @@ def _alter(piece, edits, bounds):
     def warp(p):
         return _displaced(p, handles, fold)
 
-    new_seam, origins = [], []
+    new_seam, origins, starts = [], [], []
     for i, (a, b) in enumerate(_edges(seam)):
+        starts.append(len(new_seam))
         # Flat cutting unfolds across the closing edge. Keep its two endpoints.
         samples = ([warp(a)] if fold and i == len(seam) - 1 else
                    _simplify([warp(p) for p in [*_sample_edge(a, b, handles), b]])[:-1])
@@ -265,7 +266,9 @@ def _alter(piece, edits, bounds):
     mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
     gx, gy = warp(mid)
     grain = [_point(px + gx - mid[0], py + gy - mid[1]) for px, py in (a, b)]
-    return {**piece, "points": new_cut, "seam": new_seam, "marks": marks, "grain": grain,
+    ranges = {key: [starts[i], starts[j]] for key, (i, j) in piece.get("stitchRanges", {}).items()}
+    return {**piece, **({"stitchRanges": ranges} if ranges else {}),
+            "points": new_cut, "seam": new_seam, "marks": marks, "grain": grain,
             "editSeam": seam, "editMarks": piece["marks"], "editGrain": piece["grain"],
             "editHandles": edits, "editBounds": bounds}
 

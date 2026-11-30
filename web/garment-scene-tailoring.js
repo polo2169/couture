@@ -1,3 +1,5 @@
+import { collarFall, fallDepth } from "./garment-scene-collar.js";
+import { paperSheet } from "./pattern-surface.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { CylinderGeometry, Group, MathUtils } from "three";
 import {
@@ -31,7 +33,7 @@ function onBody(atDepth, x, depth, side, back = false, lift = 0) {
 
 // Pattern measurements are taken on the flat front. Walk that distance on
 // the sewn torso so an opening which reaches the side also does so in 3D.
-function frontArc(atDepth, width, depth, side, lift) {
+function frontAngle(atDepth, width, depth, side) {
   let previous = atDepth(0, depth),
     distance = Math.abs(width);
   const delta = Math.PI / 60;
@@ -39,11 +41,15 @@ function frontArc(atDepth, width, depth, side, lift) {
     const next = atDepth(side * i * delta, depth);
     const segment = next.distanceTo(previous);
     if (distance <= segment && segment > 0)
-      return atDepth(side * (i - 1 + distance / segment) * delta, depth, lift);
+      return side * (i - 1 + distance / segment) * delta;
     distance -= segment;
     previous = next;
   }
-  return atDepth(side * 38 * delta, depth, lift);
+  return side * 38 * delta;
+}
+
+function frontArc(atDepth, width, depth, side, lift) {
+  return atDepth(frontAngle(atDepth, width, depth, side), depth, lift);
 }
 
 function stitched(parent, fn, material, radius = 0.075, count = 32) {
@@ -152,7 +158,12 @@ export function tailoredCut(d, draft, neckWidth, armhole, waistY) {
   const seamEnd = ventCenters.length === 2 ? length - vent : hem(Math.PI + sideOffset);
   const sideSeam = depth => lerp(1.27, sideOffset,
     smooth((depth - armhole * .85) / Math.max(1, (seamEnd - armhole * .85) * .55)));
+  const collar = paperSheet(draft, "collar"), stand = paperSheet(draft, "collarStand");
+  const centreHeight = (paper, fallback) => paper
+    ? paper.column(.5, 1)[1] - paper.column(.5, 0)[1] : fallback;
   return {
+    collarFall: centreHeight(collar, style.collarHeight ?? 4.6),
+    collarStand: centreHeight(stand, 2),
     facingFraction,
     sideSeam,
     vest,
@@ -438,72 +449,93 @@ export function finishTailoring(
         const x = lerp(x0, edgeX(opening) + 0.24, v);
         return [x, y];
       }
+      const lapelLift = (across, down) => .15 + (1 - down) ** .75 *
+        (.17 + .68 * Math.exp(-(((across - .16) / .24) ** 2)) + .17 * Math.sin(Math.PI * across));
       function lapelAt(u, v) {
         const [x, y] = lapelPoint(u, v);
-        const lift = (0.26 + 0.93 * Math.sin(Math.PI * u) + 0.47 * (1 - u)) * (1 - v);
-        return frontArc(atDepth, x, y, side, 0.14 + lift);
+        return frontArc(atDepth, x, y, side, lapelLift(u, v));
       }
-      bind(mesh(
-        parent,
-        surfaceMesh((u, v) => lapelAt(u, v), 18, 30),
-        piecePalette(pal, "frontFacing").lapel,
-      ), "frontFacing", (u, v, paper) => paper.onRow(...fold(lapelPoint(u, v))));
-      stitched(parent, (u) => lapelAt(u, 0), pal.seam, 0.096);
-      stitched(parent, (v) => lapelAt(1, v), pal.thread, 0.065);
+      bind(mesh(parent, surfaceMesh(lapelAt, 24, 32), piecePalette(pal, "frontFacing").lapel),
+        "frontFacing", (u, v, paper) => paper.onRow(...fold(lapelPoint(u, v))));
+      stitched(parent, u => lapelAt(u, 0), pal.seam, .052, 40);
+      stitched(parent, v => lapelAt(.993, v), pal.thread, .041, 38);
+
       const collarPal = piecePalette(pal, "collar", "collar");
-      // Each end of the turned-down collar meets its lapel at the gorge.
-      const collar = (u, v) => {
-        const a = lerp(side * halfPi, side * Math.PI, u);
-        const inner = atDepth(a, neckDepth(a), 0.17);
-        inner.y += 1.0 + u * 0.85;
-        // A turned collar follows the neckline. Measuring its fall along a
-        // vertical torso slice would spread the collar over the shoulders.
-        const collarFall = style.collarHeight ?? 3.4;
-        let lo = 0,
-          hi = collarFall * 2.2;
-        const base = atDepth(a, neckDepth(a), 0.22);
-        for (let i = 0; i < 12; i++) {
-          const mid = (lo + hi) / 2;
-          if (
-            atDepth(a, neckDepth(a) + mid, 0.22).distanceTo(base) < collarFall
-          )
-            lo = mid;
-          else hi = mid;
-        }
-        const outer = atDepth(a, neckDepth(a) + (lo + hi) / 2, 0.24);
-        return inner
-          .lerp(outer, v)
-          .add(point(0, Math.sin(v * Math.PI) * 0.35, 0));
-      };
       const standPal = piecePalette(pal, "collarStand", "collar");
-      const collarColumn = (along, v, paper) => paper.column(.5 + side * .5 * along, v);
-      bind(mesh(parent, surfaceMesh((u, v) => {
-        const a = lerp(side * halfPi, side * Math.PI, u);
-        return atDepth(a, neckDepth(a), .16).lerp(collar(u, 0), v);
-      }, 32, 4), standPal.belt), "collarStand", (u, v, paper) => collarColumn(1 - u, v, paper));
       const under = piecePalette(pal, "underCollar", undefined, "specialty");
-      bind(mesh(parent, surfaceMesh((u, v) => {
-        const a = lerp(side * halfPi, side * Math.PI, u);
-        return collar(u, v).add(point(-.07 * Math.sin(a), -.11, -.07 * Math.cos(a)));
-      }, 32, 6), under.fabric), "underCollar", (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
-      bind(mesh(parent, surfaceMesh(collar, 32, 6), collarPal.lapel), "collar",
-        (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
-      stitched(parent, (u) => collar(u, 1), collarPal.seam, 0.095);
-      const collarTip = (u, v) => {
-        const x = lerp(roll[0], collarEnd[0], v);
-        const y = lerp(roll[1], collarEnd[1], v);
-        const atGorge = frontArc(atDepth, x, y, side, 0.64 + (1 - v) * 0.45);
-        const a = lerp(side * halfPi, side * 0.8, u);
-        const atNeck = atDepth(a, neckDepth(a) + 2.15 * v, 0.2);
-        atNeck.y += 0.8 * (1 - v);
-        return collar(0, v)
-          .lerp(atNeck, u * (1 - u))
-          .lerp(atGorge, u);
+      const collarColumn = (along, v, paper) => paper.column(.5 + side * .5 * along, v);
+      const sections = new Map();
+      function crossSection(u) {
+        if (sections.has(u)) return sections.get(u);
+        const a = side * lerp(halfPi, Math.PI, u);
+        const depth = neckDepth(a);
+        const bend = atDepth(a, depth, .17);
+        bend.y += cut.collarStand * lerp(.85, 1, smooth(u));
+        const edge = fallDepth(atDepth, a, depth, bend, cut.collarFall);
+        const section = {a, depth, bend, edge};
+        sections.set(u,section);
+        return section;
+      }
+      const collar = (u, v) => {
+        const {a, bend, edge} = crossSection(u);
+        return collarFall(atDepth, neckDepth, a, a, edge, bend, v, .42);
       };
-      bind(mesh(parent, surfaceMesh(collarTip, 24, 9), collarPal.lapel), "collar",
+      bind(mesh(parent, surfaceMesh((u, v) => {
+        const {a, depth, bend} = crossSection(u);
+        return atDepth(a, depth, .05).lerp(bend, v);
+      }, 32, 5), standPal.belt), "collarStand", (u, v, paper) => collarColumn(1 - u, v, paper));
+      bind(mesh(parent, surfaceMesh((u, v) => {
+        const {a} = crossSection(u);
+        return collar(u, v).add(point(-.055 * Math.sin(a), -.09, -.055 * Math.cos(a)));
+      }, 32, 10), under.fabric), "underCollar", (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
+      bind(mesh(parent, surfaceMesh(collar, 32, 10), collarPal.lapel), "collar",
+        (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
+      stitched(parent, u => collar(u, 1), collarPal.seam, .055, 40);
+
+      // The gorge is an actual shared seam up to the notch. The short free
+      // edge between the notch and collar point opens away from the lapel tip.
+      const join = .60;
+      const frontEdge = new Map();
+      function atGorge(v) {
+        if (frontEdge.has(v)) return frontEdge.get(v);
+        const beforeNotch = v <= join;
+        const t = beforeNotch ? v / join : (v - join) / (1 - join);
+        const [first, last] = beforeNotch ? [roll, gorge] : [gorge, collarEnd];
+        const x = lerp(first[0], last[0], t), depth = lerp(first[1], last[1], t);
+        const a = frontAngle(atDepth, x, depth, side);
+        const lift = beforeNotch ? lapelLift(t * .5, 0) : lerp(lapelLift(.5,0), .23, t);
+        const sample = {a, depth, lift, edge: atDepth(a, depth, lift)};
+        frontEdge.set(v, sample);
+        return sample;
+      }
+      const shoulder = crossSection(0);
+      function collarTip(u, v) {
+        const gorge = atGorge(v);
+        const a = lerp(shoulder.a, gorge.a, u);
+        const t = smooth(u);
+        const depth = neckDepth(a) + lerp(v * (shoulder.edge - shoulder.depth), gorge.depth - neckDepth(gorge.a), t);
+        const p = atDepth(a, depth);
+        const sideBase = atDepth(shoulder.a, shoulder.depth + v * (shoulder.edge - shoulder.depth));
+        const crown = collar(0, v).sub(sideBase);
+        const lift = lerp(side * crown.x, gorge.lift, t) + .18 * Math.sin(Math.PI * u) * (1 - v);
+        p.x += Math.sin(a) * lift;
+        p.z += Math.cos(a) * lift;
+        p.y += crown.y * (1 - t);
+        // The gorge is pressed. Between it and the shoulder keep the outer
+        // edge taut and follow the front of the cloth beneath the collar.
+        const flank = collar(0, v);
+        p.x = lerp(flank.x, gorge.edge.x, u) + side * .21 * Math.sin(Math.PI * u);
+        p.y = lerp(flank.y, gorge.edge.y, lerp(u, t, .2));
+        if (u > 0 && u < 1) {
+          const skin = front(Math.abs(p.x), top - p.y, side, .15);
+          if (Math.abs(skin.y - p.y) < .2) p.z = Math.max(p.z, skin.z);
+        }
+        return p;
+      }
+      bind(mesh(parent, surfaceMesh(collarTip, 32, 15), collarPal.lapel), "collar",
         (u, v, paper) => collarColumn(.58 + .42 * u, v, paper));
-      stitched(parent, (v) => collarTip(1, v), collarPal.seam, 0.09, 18);
-      stitched(parent, (u) => collarTip(u, 1), collarPal.seam, 0.09, 24);
+      stitched(parent, v => collarTip(1, lerp(join, 1, v)), collarPal.seam, .055, 14);
+      stitched(parent, u => collarTip(u, 1), collarPal.seam, .055, 35);
       if (side === 1 && (style.chestPocket || d.s.pocket !== false)) {
         const [a, b] = style.chestPocket ?? [
           [d.chest * 0.071, armhole * 0.99],

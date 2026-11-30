@@ -63,6 +63,30 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
 
+    async def test_shelf_reuses_paper_twice_without_project_or_measurements(self):
+        source = {"name":"Référence", "profile":"femme", "garment":"shirt", "patternId":"band-blouse",
+                  "measures":{"neck":37}, "settings":{}}
+        status, body, _ = await request("POST", "/api/drawing/library", {"project":source, "pieceId":"stand", "name":"Mon col"})
+        self.assertEqual(status,201)
+        identifier = json.loads(body)["id"]
+        _, listing, _ = await request("GET", "/api/drawing/library")
+        self.assertIn({"id":identifier,"name":"Mon col"},json.loads(listing))
+        path = "/api/drawing/library/"+identifier
+        _, first, _ = await request("GET", path)
+        _, second, _ = await request("GET", path)
+        a,b = json.loads(first),json.loads(second)
+        self.assertNotEqual(a["piece"]["id"],b["piece"]["id"])
+        self.assertEqual(a["piece"]["paper"],b["piece"]["paper"])
+        self.assertEqual(a["piece"]["name"],"Mon col")
+        self.assertEqual(a["preview"]["cut"],a["piece"]["paper"]["points"])
+        self.assertNotIn("measures", a)
+        _, rows, _ = await request("GET", "/api/projects")
+        self.assertNotIn("Référence", [row["project"]["name"] for row in json.loads(rows)])
+        status, _, _ = await request("POST", "/api/projects",{
+            "name":"Dessin", "profile":"homme","garment":"custom","measures":{},
+            "settings":{"customPieces":[a["piece"],b["piece"]]}})
+        self.assertEqual(status,201)
+
     async def test_invalid_local_alteration_does_not_replace_saved_pattern(self):
         project = deepcopy(server.DEFAULT)
         status, result, _ = await request("POST", "/api/projects", project)

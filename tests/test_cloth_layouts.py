@@ -64,6 +64,21 @@ class FabricPlacementTests(unittest.TestCase):
         self.assertNotIn("materialLayouts", result)
         self.assertEqual(result["layout"]["fabricLabel"], "Denim")
 
+    def test_standalone_lining_receives_main_layout_and_keeps_its_material(self):
+        from atelier.fabric_zones import cloth_layouts
+        part = dict(id="panel", name="Panneau", quantity=1, fold=False, pair=False,
+                    points=[[0,0],[12,0],[12,15],[0,15]], marks=[])
+        settings = {"materialFabrics":{"lining":{"kind":"gingham","color":"#334477"}}}
+        layout, extras = cloth_layouts({"settings":settings}, {"lining":[part]}, 140, False, 2)
+        self.assertEqual(extras, [])
+        self.assertIn("Doublure", layout["fabricLabel"])
+        self.assertIn("Vichy", layout["fabricLabel"])
+        self.assertEqual(layout["placements"][0]["cutMaterial"], "lining")
+        settings["placement"] = {"base":layout["signature"], "moves":{"panel:1":{"x":2,"y":3}}}
+        layout, _ = cloth_layouts({"settings":settings}, {"fabric":[], "lining":[part]}, 140, False, 2)
+        self.assertTrue(layout["manual"])
+        self.assertEqual(layout["purchaseCm"], 20)
+
     def test_malformed_skirt_material_placements(self):
         p = {"garment": "skirt", "settings": {"fabricZones": {"front": {"kind": "twill"}}, "materialPlacements": []}}
         with self.assertRaisesRegex(ValueError, "placement par matière"):

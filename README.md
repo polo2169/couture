@@ -70,7 +70,7 @@ Dans **Patron à plat**, choisissez la matière à examiner et cliquez sur une p
 
 Dans **Mannequin 3D**, **Voir la doublure** montre le montage intérieur des vestes, des gilets, des robes à bretelles et des robes bustier. Sur les pantalons, les sacs de poche se consultent dans le patron à plat. La notice identifie la matière à couper pour chaque pièce. Le plan de coupe regroupe les coupes d’une même étoffe et calcule son métrage.
 
-Dans **Patron à plat** ou **Mannequin 3D**, activez **Retoucher par points**. Touchez une pièce, puis faites glisser le point ou saisissez un déplacement horizontal et vertical en centimètres. Le **Rayon d’influence** règle l’étendue de la retouche sur le patron. Vous pouvez passer d’une vue à l’autre pour examiner le résultat, puis choisir **Appliquer au patron** et ajouter un autre point. Un même gabarit commande toutes ses copies en miroir. Le plan de coupe et les pages A4 reprennent les nouveaux tracés. Si vous modifiez un bord d’assemblage, comparez sa longueur à celle de la pièce voisine avant de couper le tissu.
+Dans **Patron à plat** ou **Mannequin 3D**, activez **Retoucher par points**. Touchez une pièce, puis faites glisser le point ou saisissez un déplacement horizontal et vertical en centimètres. Le **Rayon d’influence** règle l’étendue de la retouche sur le patron. Vous pouvez passer d’une vue à l’autre pour examiner le résultat, puis choisir **Appliquer au patron** et ajouter un autre point. Un même gabarit commande toutes ses copies en miroir. Le plan de coupe et les pages A4 reprennent les nouveaux tracés. Ouvrez **Contrôle des coutures** sous la vue pour comparer les bords pris en charge après une retouche. Sur les chemises, vous pouvez prévisualiser puis accepter l’ajustement du pied de col et de la tête de manche. Le calcul tient compte de l’embu choisi et met à jour les crans du patron.
 
 Sur un pantalon, sélectionnez **Jambe gauche** ou **Jambe droite** dans **Tissus du patron**. Les côtés correspondent à ceux de la personne qui porte le vêtement. Chaque choix habille le devant et le dos de la jambe. Les poches suivent leur jambe et peuvent aussi recevoir une étoffe commune dans **Poches**. Le patron identifie chaque côté et son tissu. Pour couper une jambe seule, posez le gabarit texte visible sur l’endroit du tissu.
 
@@ -83,6 +83,18 @@ Ouvrez **Notice de couture** dans le projet pour retrouver les numéros des piè
 Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, sa notice et les gabarits à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages. Pour un ancien projet, validez de nouveau le patron pour obtenir l’édition avec la notice détaillée. La version précédemment archivée reste téléchargeable.
 
 Les modèles ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
+
+## Dessiner, essayer et préparer la coupe
+
+Dans l’atelier, **Dessiner à partir de ce patron** crée un nouveau projet aux mesures actuelles. La copie conserve les contours de coupe, le droit-fil, les repères et les couches de matière. Déplacez un sommet ou courbez un bord dans **Dessin à plat**. Pour tracer une première pièce à main levée, choisissez **Nouveau vêtement → Dessin libre**. Dans **Assemblage des pièces**, choisissez les bords à coudre et positionnez les gabarits sur le mannequin. Cette vue montre un exemplaire de chaque pièce.
+
+Dans **Bibliothèque de pièces**, nommez et enregistrez un gabarit pour le reprendre dans un autre projet depuis le PC ou l’iPad. Un col repris de la bibliothèque garde ses dimensions d’origine. Vérifiez sa longueur sur la nouvelle encolure.
+
+Dans le **Carnet d’essayage**, archivez le patron qui a servi à la toile. Touchez une pièce pour y noter une correction en centimètres. Après retouche, superposez le patron actuel à la toile archivée ou comparez deux toiles. Le bouton de réimpression produit les gabarits A4 concernés avec un carré de contrôle.
+
+Sur une jupe, ouvrez **Mannequin 3D → Tombé du tissu**. Choisissez une matière, puis ajustez si besoin le grammage, l’extensibilité et la souplesse. **Comparer les tombés** calcule les deux étoffes sur le même patron de base et les affiche sous le même angle. Tournez le mannequin puis reprenez son angle pour examiner le dos. Ces réglages s’appliquent au tissu principal de la jupe et conservent les photos et couleurs du patron.
+
+Dans le **Plan de coupe**, choisissez un tissu rayé, à carreaux ou photographié, puis réglez le rapport du motif. Sur une chemise avec poche plaquée, utilisez **Raccorder la poche au devant** ou désignez deux points sur le plan. Le métrage tient compte du déplacement nécessaire et les repères numérotés suivent les pièces dans le PDF. Pour un tissu plié, alignez les motifs des deux épaisseurs avant d’épingler les gabarits.
 
 ## Données et réglages de lancement
 

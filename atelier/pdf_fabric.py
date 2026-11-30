@@ -105,7 +105,7 @@ def _prepare(c, spec, colour, jpeg, form):
     c.beginForm(form, 0, 0, 1, 1)
     c.drawImage(ImageReader(encoded), 0, 0, width=1, height=1)
     c.endForm()
-    return {"width": repeat * repeat_count, "angle": angle, "form": form}
+    return {"width": repeat * repeat_count, "angle": angle, "form": form, "repeatCount": repeat_count}
 
 
 def paint_fabric(c, textile, piece, coord, x0, y0, viewport_width, viewport_height):
@@ -127,12 +127,24 @@ def paint_fabric(c, textile, piece, coord, x0, y0, viewport_width, viewport_heig
     # Use exactly the same fabric origin on every paper tile of the piece.
     angle, width = textile["angle"], textile["width"]
     cosine, sine = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-    corners = [((x*cosine + y*sine)/width, (x*sine - y*cosine)/width)
-               for x in (x0, x0+viewport_width) for y in (y0, y0+viewport_height)]
+    height = textile.get("height", width)
+    tx, ty = textile.get("rollOrigin", (0, 0))
+    mirror, bias = textile.get("mirror", 1), textile.get("bias", 0)
+    cs, sn = math.cos(math.radians(bias)), math.sin(math.radians(bias))
+    corners = []
+    for px in (x0, x0+viewport_width):
+        for py in (y0, y0+viewport_height):
+            x = tx + mirror*(px*cs-py*sn)
+            y = ty + px*sn+py*cs
+            corners.append(((x*cosine + y*sine)/width, (x*sine - y*cosine)/height))
     us, vs = zip(*corners)
     c.translate(*coord((0, 0)))
+    if "rollOrigin" in textile:
+        c.rotate(bias)
+        c.scale(mirror, 1)
+        c.translate(-tx*cm, ty*cm)
     c.rotate(-angle)
-    c.scale(width * cm, width * cm)
+    c.scale(width * cm, height * cm)
     for row in range(math.floor(min(vs)), math.ceil(max(vs))):
         c.saveState()
         c.translate(math.floor(min(us)), row)

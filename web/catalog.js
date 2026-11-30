@@ -1,5 +1,6 @@
 import { modelFit } from "./models";
 export const GARMENTS = {
+  custom: {label: "Dessin libre", title: "Patron libre", panel: "Assemblage des pièces", features: []},
   skirt: {
     label: "Jupe",
     title: "Jupe droite",
@@ -118,6 +119,7 @@ export const MEASURES = {
   waistToHighHip: ["Taille aux petites hanches", 5, 28],
 };
 export function measureKeys(garment, patternId) {
+  if (garment === "custom") return ["height", "chest", "waist", "hip", "hipDepth", "shoulder", "neck", "hpsToWaistBack"];
   return [
     "height",
     "waist",
@@ -240,6 +242,7 @@ export const defaultZip = (profile) => ({
 });
 export function switchFit(old, type, length, measures) {
   const g = garmentOf(old);
+  if (g === "custom") return old.settings;
   const next = { ...old.settings, length };
   const currentFit = modelFit(old.patternId, g, old.profile);
   const targetFit = modelFit(old.patternId, g, type);

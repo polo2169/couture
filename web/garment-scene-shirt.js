@@ -1,4 +1,5 @@
 import { MathUtils, SphereGeometry } from "three";
+import { shirtCollar } from "./garment-scene-collar.js";
 import { bindPaper, paperSheet } from "./pattern-surface.js";
 import {
   tailoredCut,
@@ -170,9 +171,12 @@ export function shirtSurface(parent, d, pal, draft) {
           front *
           Math.min(1.35, 14 / Math.max(6, chest - d.chest))
         : 0;
+    // The flat front-neck drop includes distance over the clavicle. Only
+    // its vertical projection lowers the collar when the shirt is worn.
+    const neckLift = cut ? 0 : .59 * (neck - .18) * (1 - fromSpan(neck, armhole, y));
     return point(
       (x + drape + lift) * sx,
-      top - y,
+      top - y + neckLift,
       (r + drape + lift) * z - 0.35 + shaping,
     );
   }
@@ -568,87 +572,7 @@ export function shirtSurface(parent, d, pal, draft) {
     finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket, bind);
     return { ...fabric, tailored: true };
   }
-  const standPal = piecePalette(pal, "stand", "collar");
-  const collarType = style.collar ?? (blouse ? "band" : "point");
-  const gap = 0.06;
-  const stand = (a, h) => {
-    const split = Math.min(1, Math.abs(Math.sin(a * 0.5)) * 6);
-    const height = standHeight * (0.81 + 0.19 * split);
-    return point(
-      (nx + 0.16 + 0.18 * h) * Math.sin(a),
-      top - neckDepth(a) + h * height,
-      (nz + 0.16 + 0.18 * h) * Math.cos(a) - 0.35,
-    );
-  };
-  bind(mesh(
-    parent,
-    surfaceMesh((u, v) => stand(lerp(gap, TAU - gap, u), v), 86, 4),
-    standPal.belt,
-  ), "stand", (u, v, paper) => paper.column(Math.abs(2 * u - 1), 1 - v));
-  tube(
-    parent,
-    sample(86, (u) => stand(lerp(gap, TAU - gap, u), 0.96)),
-    0.068,
-    standPal.thread,
-    90,
-  );
-  for (const a of [gap, TAU - gap])
-    tube(
-      parent,
-      sample(4, (u) => stand(a, u)),
-      0.069,
-      standPal.seam,
-      5,
-    );
-  if (collarType === "point") {
-    const collarPal = piecePalette(pal, "collar", "collar");
-    const leafH = style.collarHeight ?? standHeight * 1.7;
-    // Two front tips spread from the stand toward the chest. Each point is a
-    // true edge of the leaf, so its corner remains visible on the side view.
-    const collar = (u, v) => {
-      const a = lerp(0.12, TAU - 0.12, u);
-      const distance = Math.min(a, TAU - a);
-      const tip = clamp(1 - distance / 1.1, 0, 1);
-      const tipDepth = neckDepth(a) + leafH * (0.64 + tip * 1.04);
-      const width =
-        (nx + leafH * 0.78) * Math.abs(Math.sin(a)) + nx * 0.72 * tip;
-      const near = Math.cos(a) >= 0,
-        sign = a <= Math.PI ? 1 : -1;
-      const sideAngle = (q) => sign * (near ? q : Math.PI - q);
-      let lo = 0,
-        hi = halfPi;
-      for (let i = 0; i < 11; i++) {
-        const mid = (lo + hi) * 0.5;
-        if (Math.abs(atDepth(sideAngle(mid), tipDepth).x) < width) lo = mid;
-        else hi = mid;
-      }
-      const outer = atDepth(sideAngle((lo + hi) * 0.5), tipDepth, 0.26);
-      const inner = stand(a, 0.96);
-      const roll = Math.sin(Math.PI * v) * 0.49;
-      return inner
-        .lerp(outer, v)
-        .add(point(roll * Math.sin(a), roll * 0.35, roll * Math.cos(a)));
-    };
-    bind(mesh(
-      parent,
-      surfaceMesh((u, v) => collar(u, 1 - v), 80, 8),
-      collarPal.pocket,
-    ), "collar", (u, v, paper) => paper.column(Math.abs(2 * u - 1), v));
-    tube(
-      parent,
-      sample(90, (u) => collar(u, 1)),
-      0.069,
-      collarPal.seam,
-      92,
-    );
-    for (const u of [0, 1])
-      tube(
-        parent,
-        sample(7, (v) => collar(u, v)),
-        0.074,
-        collarPal.seam,
-        9,
-      );
-  }
+  shirtCollar(parent, pal, bind, draft, atDepth, neckDepth, standHeight,
+    (style.collar ?? (blouse ? "band" : "point")) === "band", overshirt);
   return fabric;
 }

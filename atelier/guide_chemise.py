@@ -62,11 +62,15 @@ def shirt_steps(project, draft):
             "la fente marquée côté dos. Ouvrir sur le trait et écarter les deux lèvres pour les "
             "aligner sur le long bord de la bande. Piquer, rabattre la bande autour du bord coupé "
             "et surpiquer. Reformer la fente et fixer la bande en diagonale à sa pointe.")
+    ease = project.get("settings", {}).get("sleeveCapEase", 0)
+    ease_step = (f"Répartir {number(ease)} cm d’embu entre les crans devant et dos en passant "
+                 "deux fils de soutien dans la marge du haut de manche. Lisser le tissu, puis bâtir. "
+                 if ease else "Répartir le tissu à plat. ")
     add("Monter les manches à plat", sleeve_join,
         "Ouvrir le corps sur la table. Poser chaque tête de manche contre son emmanchure, endroit "
         "contre endroit. Épingler d’abord le cran d’épaule sur la couture d’épaule, puis les crans "
-        "devant et dos sur leurs correspondants. Répartir le tissu à plat, piquer d’une aisselle "
-        "à l’autre et surfiler les marges.")
+        "devant et dos sur leurs correspondants. " + ease_step +
+        "Piquer d’une aisselle à l’autre et surfiler les marges.")
 
     openings, buttons = fastening_steps(draft)
     steps.extend(openings)

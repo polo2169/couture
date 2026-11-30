@@ -43,8 +43,10 @@ def _gathered_skirt(pid, width, hip, hem_width, hip_depth, length, allowance, he
     if not front:
         marks.extend(_opening(0, zip_end, stop=True))
         edges[-1] = max(1.5, allowance)
-    return _template(pid, "Jupe froncée devant" if front else "Jupe froncée dos",
-                     seam, allowance, marks, fold=front, pair=not front, edges=edges)
+    piece = _template(pid, "Jupe froncée devant" if front else "Jupe froncée dos",
+                      seam, allowance, marks, fold=front, pair=not front, edges=edges)
+    piece["stitchRanges"] = {"side": [1, len(seam)-2]}
+    return piece
 
 
 def draft_dress(project, m, s, profile, allowance, hem):
@@ -111,6 +113,8 @@ def draft_dress(project, m, s, profile, allowance, hem):
             edges[-1] = max(allowance, 1.5)
             marks.extend(_opening(back_neck, waist_y if gathered else zip_end, stop=not gathered))
         panels.append(_template(pid, name, [*neckline, *arm, *side], allowance, marks, fold=front, pair=not front, edges=edges))
+        total = len(panels[-1]["seam"])
+        panels[-1]["stitchRanges"] = {"side": [len(neckline) + len(arm) - 1, total - 2]}
     if gathered:
         panels.extend(_gathered_skirt(pid, skirt_top / 4, hip / 4, hem_width / 4, m["hipDepth"],
                                       length - waist_y, allowance, hem, zip_end - waist_y)
