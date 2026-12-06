@@ -183,7 +183,8 @@
   font-size: 12px;
   border-radius: 3px;
 }
-.gallery-camera button[aria-pressed="true"] {
+.gallery-camera button[aria-pressed="true"],
+.gallery-zoom button[aria-pressed="true"] {
   background: #e8e1d5;
   color: #55483e;
 }

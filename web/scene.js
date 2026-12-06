@@ -2,9 +2,13 @@ import { shapeSurfaces, paperDrag } from "./shape-retouch.js";
 import { makeCustomGarment } from "./custom-surface.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { makeDress } from "./garment-scene-dress.js";
+import { mountSkirt } from "./garment-scene-skirt-fit.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { defaultLength } from "./catalog.js";
+import { dimensions, mannequinLegLevels, modelBody } from "./mannequin-measurements.js";
+import { makeAnatomicalMannequin } from "./mannequin-anatomical.js";
+import { mannequinTapeContour } from "./mannequin-fit.js";
+import { fitClothing, skinSections } from "./mannequin-contact.js";
 import { motif, selectedFabric } from "./fabrics.js";
 import { drapeGeometryKey, fabricProject, pieceFabricProject } from "./fabric-zones.js";
 import { metricFabricUV, motifTexture, canvasMotif, paintTextileFace } from "./scene-textile.js";
@@ -17,7 +21,6 @@ import {
   smooth,
   cm,
   ellipse,
-  formNeck,
   piecePalette,
   splitAlongSeam,
   mesh,
@@ -33,84 +36,6 @@ import {
   waistbandOpenings,
   waistbandPanels,
 } from "./garment-scene.js";
-
-function dimensions(project = {}) {
-  const profile = project.profile || "femme";
-  const m = project.measures || {},
-    s = project.settings || {};
-  const presets = {
-    femme: [168, 72, 96, 20],
-    homme: [178, 84, 100, 22],
-    enfant: [128, 59, 69, 14],
-  };
-  const defaults = presets[profile] || presets.femme;
-  const garment = ["shirt", "trousers", "waistcoat", "jacket", "dress", "custom"].includes(
-    project.garment,
-  )
-    ? project.garment
-    : "skirt";
-  const [chest, neck, shoulder, armLength, inseam, rise, thigh] = [
-    ["chest", 92, 100, 65],
-    ["neck", 36, 40, 29],
-    ["shoulder", 38, 44, 30],
-    ["armLength", 59, 63, 43],
-    ["inseam", 77, 81, 58],
-    ["rise", 26, 28, 21],
-    ["thigh", 56, 60, 39],
-  ].map(([k, f, h, e]) =>
-    Math.max(
-      1,
-      cm(m[k], profile === "enfant" ? e : profile === "homme" ? h : f),
-    ),
-  );
-  const height = clamp(cm(m.height, defaults[0]), 60, 230);
-  const waist = clamp(cm(m.waist, defaults[1]), 34, 200);
-  const hip = clamp(cm(m.hip, defaults[2]), 36, 220);
-  const hipDepth = clamp(cm(m.hipDepth, defaults[3]), 7, 42);
-  const fallbackLength = defaultLength(
-    garment,
-    profile,
-    { rise, inseam },
-    project.patternId,
-  );
-  const length = clamp(cm(s.length, fallbackLength), 15, 180);
-  const torso = { enfant: 32, femme: 39.5, homme: 47 }[profile];
-  const top = m.hpsToWaistBack != null ? m.hpsToWaistBack / 0.9 : garment === "dress"
-    ? torso * height / defaults[0] / .9 : height * (profile === "enfant" ? 0.255 : 0.273);
-  const upperBody = ["shirt", "waistcoat", "jacket", "dress", "custom"].includes(garment);
-  const floor = upperBody
-    ? Math.min(-height * 0.38, top * 0.88 - Math.max(armLength, length) - 12)
-    : -Math.max(
-        height * 0.48,
-        length + height * (garment === "trousers" ? 0.045 : 0.12),
-      );
-  const beltHeight = upperBody || s.waistband === false ? 0 : 3;
-  return {
-    profile,
-    garment,
-    upperBody,
-    patternId: project.patternId ?? (garment === "dress" ? "a-line-dress" : undefined),
-    chest,
-    neck,
-    shoulder,
-    shoulderSlope: m.shoulderSlope ?? (garment === "dress" ? 13 : undefined),
-    waistToArmpit: m.waistToArmpit ?? (garment === "dress"
-      ? { enfant: 14, femme: 17, homme: 21 }[profile] * height / defaults[0] : undefined),
-    armLength,
-    inseam,
-    rise,
-    thigh,
-    waist,
-    hip,
-    height,
-    hipDepth,
-    length: Math.max(9, length - beltHeight),
-    beltHeight,
-    top,
-    floor,
-    s,
-  };
-}
 
 // An irregular but periodic weave avoids visible texture seams at the centre back.
 function weave(kind = "canvas") {
@@ -189,11 +114,7 @@ function palette(clothTexture, settings) {
     });
   const color = new THREE.Color(garmentColor(settings));
   return {
-    body: mat("#d8cbb2", { map: clothTexture }),
-    linenSeam: mat("#aa9b7f"),
-    linenHighlight: mat("#ede2cb"),
-    wood: mat("#855738", { roughness: 0.47 }),
-    darkWood: mat("#543e31", { roughness: 0.43 }),
+    body: mat("#b9b9b7", {roughness: .90}),
     brass: mat("#ad8552", { metalness: 0.37, roughness: 0.43 }),
     darkMetal: mat("#494641", { metalness: 0.48, roughness: 0.42 }),
     fabric: mat(color, {
@@ -227,279 +148,6 @@ function palette(clothTexture, settings) {
       opacity: 0.93,
     }),
   };
-}
-
-function lathe(parent, levels, material) {
-  return mesh(
-    parent,
-    new THREE.LatheGeometry(
-      levels.map(([r, y]) => new THREE.Vector2(r, y)),
-      48,
-    ),
-    material,
-  );
-}
-
-function modelBody(d) {
-  const { waist, hip, hipDepth, top, height, profile } = d;
-  const [wx, wz] = ellipse(waist, 1.4),
-    [hx, hz] = ellipse(hip, 1.48);
-  const [cx, cz] = ellipse(d.chest, profile === "homme" ? 1.62 : 1.46);
-  const shoulder = d.shoulder / 2;
-  const neck = d.neck / TAU;
-  // Each row gives height, half width, half depth and the centre on the sagittal axis.
-  const rows = [
-    [-hipDepth - 7, hx * 0.93, hz * 0.94, -0.15],
-    [-hipDepth, hx, hz, -0.35],
-    [-hipDepth * 0.55, (wx + hx) / 2, (wz + hz) * 0.51, -0.25],
-    [0, wx, wz, 0],
-    [top * 0.13, wx * 1.025, wz * 1.025, -0.1],
-    [top * 0.31, (wx + cx) * 0.51, (wz + cz) * 0.52, -0.05],
-    [top * 0.48, cx * 0.98, cz * 0.995, 0.24],
-    [top * 0.58, cx, cz, 0.15],
-    [top * 0.68, cx * 0.975, cz * 0.91, -0.35],
-    [top * 0.755, shoulder, cz * 0.8, -0.55],
-    [top * 0.79, shoulder * 0.994, cz * 0.73, -0.55],
-    [top * 0.825, shoulder * 0.9, cz * 0.64, -0.62],
-    [top * 0.865, shoulder * 0.61, cz * 0.55, -0.58],
-    [top * 0.9, neck * 1.18, neck * 0.96, -0.48],
-    [top, neck, neck * 0.89, -0.48],
-  ];
-  // Carry the measured underarm and shoulder levels onto the dress form.
-  if (d.shoulderSlope != null || d.waistToArmpit != null) {
-    const neckBase = top * 0.9;
-    const shoulderLevel = d.shoulderSlope == null ? top * 0.79 : clamp(
-      neckBase - (shoulder - neck * 1.18) * Math.tan(d.shoulderSlope * Math.PI / 180),
-      top * 0.55, neckBase - 0.5);
-    const underarm = clamp(d.waistToArmpit ?? top * 0.58, 2, shoulderLevel - 1);
-    for (const row of rows) {
-      const level = row[0] / top;
-      if (level <= 0 || level >= 0.9) continue;
-      if (level <= 0.58) row[0] = underarm * level / 0.58;
-      else if (level <= 0.79) row[0] = underarm + (shoulderLevel - underarm) * (level - 0.58) / 0.21;
-      else row[0] = shoulderLevel + (neckBase - shoulderLevel) * (level - 0.79) / 0.11;
-    }
-  }
-  const interpolate = (y, i, j) => {
-    const lo = rows[i],
-      hi = rows[i + 1],
-      dt = hi[0] - lo[0];
-    const t = clamp((y - lo[0]) / dt, 0, 1);
-    const prev = rows[Math.max(0, i - 1)],
-      next = rows[Math.min(rows.length - 1, i + 2)];
-    const m0 = ((hi[j] - prev[j]) / (hi[0] - prev[0])) * dt;
-    const m1 = ((next[j] - lo[j]) / (next[0] - lo[0])) * dt;
-    return (
-      (2 * t * t * t - 3 * t * t + 1) * lo[j] +
-      (t * t * t - 2 * t * t + t) * m0 +
-      (-2 * t * t * t + 3 * t * t) * hi[j] +
-      (t * t * t - t * t) * m1
-    );
-  };
-  function coords(theta, y, offset = 0) {
-    let i = 0;
-    while (i < rows.length - 2 && rows[i + 1][0] < y) i++;
-    const sx = Math.sin(theta),
-      sz = Math.cos(theta);
-    const bump =
-      profile !== "femme"
-        ? 0
-        : 2.25 *
-          Math.exp(-((y / top - 0.51) ** 2) / 0.016) *
-          Math.exp(-((Math.abs(sx) - 0.48) ** 2) / 0.09) *
-          Math.max(0, sz);
-    return point(
-      (interpolate(y, i, 1) + offset) * sx,
-      y,
-      (interpolate(y, i, 2) + offset) * sz + interpolate(y, i, 3) + bump,
-    );
-  }
-  return { coords, bottom: rows[0][0], neck };
-}
-
-function makeTailorsForm(parent, d, pal, bodiceOnly = false) {
-  const { coords: bodyCoords, bottom: hipEnd, neck } = modelBody(d),
-    { top, floor } = d;
-  // The skirt encloses the lower form. Omit this hidden part of the display mesh
-  // so a compressed preview fold never exposes linen through an opaque garment.
-  const shirt = d.upperBody;
-  const tailored = d.garment === "jacket" || d.garment === "waistcoat";
-  const dress = d.garment === "dress";
-  const underarm = d.waistToArmpit ?? top * .45;
-  const bottom = bodiceOnly || d.garment === "custom" ? hipEnd : dress ? Math.max(1, underarm - 3) : tailored
-    ? top * 0.98
-    : shirt
-      ? top * 0.89 - d.neck * 0.22
-      : -0.3;
-  const coords = (a, y, lift = 0) =>
-    d.garment === "custom" ? bodyCoords(a, y, lift)
-    : dress ? bodyCoords(a, y, lift - 2.2 * smooth((underarm + 6 - y) / 8)) : tailored
-      ? formNeck(d, a, y, lift)
-      : shirt && y < top * 0.98
-        ? bodyCoords(a, top * 0.98, lift).setY(y)
-        : bodyCoords(a, y, lift);
-  mesh(
-    parent,
-    surfaceMesh(
-      (u, v) => coords(u * TAU, THREE.MathUtils.lerp(bottom, top, v)),
-      72,
-      48,
-    ),
-    pal.body,
-  );
-  // Join lines of the linen cover, just above its surface.
-  for (const angle of [
-    0,
-    Math.PI,
-    -0.68,
-    0.68,
-    Math.PI - 0.72,
-    Math.PI + 0.72,
-  ]) {
-    const max = angle === 0 || angle === Math.PI ? top : top * 0.86;
-    if (max <= bottom + 1) continue;
-    const line = sample(42, (t) => {
-      const y = THREE.MathUtils.lerp(bottom + 1, max, t);
-      const a =
-        Math.abs(Math.sin(angle)) > 0.3
-          ? angle + 0.1 * Math.sin(Math.PI * t) * Math.sign(Math.sin(angle))
-          : angle;
-      return coords(a, y, 0.065);
-    });
-    tube(parent, line, 0.078, pal.linenSeam, 48);
-  }
-  for (const y of [top - 0.5, top * 0.915]) {
-    if (y < bottom) continue;
-    tube(
-      parent,
-      sample(68, (t) => coords(t * TAU, y, 0.035)),
-      0.083,
-      pal.linenSeam,
-      70,
-    );
-  }
-  // Turned wood collar and finial, with a brass ferrule.
-  const crown = new THREE.Group();
-  crown.position.z = -0.48;
-  parent.add(crown);
-  lathe(
-    crown,
-    [
-      [0, top - 0.15],
-      [neck * 0.98, top - 0.15],
-      [neck * 1.045, top + 0.15],
-      [neck * 1.03, top + 0.63],
-      [neck * 0.96, top + 1.0],
-      [neck * 0.67, top + 1.52],
-      [neck * 0.44, top + 1.7],
-      [0, top + 1.7],
-    ],
-    pal.wood,
-  ).scale.z = 0.9;
-  lathe(
-    crown,
-    [
-      [0, top + 1.62],
-      [1.8, top + 1.62],
-      [1.8, top + 1.98],
-      [1.3, top + 2.15],
-      [0, top + 2.15],
-    ],
-    pal.brass,
-  );
-  lathe(
-    crown,
-    [
-      [0, top + 2.12],
-      [1.13, top + 2.12],
-      [1.02, top + 2.6],
-      [1.65, top + 3.05],
-      [1.72, top + 3.65],
-      [1.45, top + 4.25],
-      [0.86, top + 4.65],
-      [0, top + 4.8],
-    ],
-    pal.darkWood,
-  );
-  const stemTop = bodiceOnly || d.garment === "custom" ? hipEnd + 1 : d.upperBody
-    ? Math.min(-1, top * 0.9 - d.length + 2)
-    : d.garment === "trousers"
-      ? floor + 7
-      : Math.min(-d.hipDepth - 4, -d.length + 6);
-  lathe(
-    parent,
-    [
-      [0, floor + 2],
-      [2.5, floor + 2],
-      [2.5, floor + 6],
-      [1.8, floor + 7],
-      [1.58, Math.min(floor + 13, stemTop)],
-      [1.58, stemTop],
-      [0, stemTop],
-    ],
-    pal.darkMetal,
-  );
-  if (d.garment === "trousers") {
-    const hem = -d.length;
-    const legX = ellipse(d.thigh + 6, 0.87)[0] + 2;
-    tube(
-      parent,
-      [
-        point(0, floor + 5, 0),
-        point(legX * 0.28, floor + 6.5, 0),
-        point(legX * 0.9, hem - 2, 0),
-        point(legX, hem + 1, 0),
-        point(legX, hem + 4, 0),
-      ],
-      1.03,
-      pal.darkMetal,
-      18,
-      8,
-    );
-  } else
-    lathe(
-      parent,
-      [
-        [1.58, floor + 18],
-        [1.85, floor + 18],
-        [1.85, floor + 19.3],
-        [1.58, floor + 19.3],
-      ],
-      pal.brass,
-    );
-  lathe(
-    parent,
-    [
-      [0, floor + 1],
-      [2.1, floor + 1],
-      [2.9, floor + 2.4],
-      [2.75, floor + 5.2],
-      [3.25, floor + 5.7],
-      [3.25, floor + 6.7],
-      [2.5, floor + 7.1],
-      [1.9, floor + 8.5],
-      [0, floor + 8.5],
-    ],
-    pal.darkWood,
-  );
-  const leg = Math.max(12, d.height * 0.095);
-  for (let i = 0; i < 3; i++) {
-    const ang = Math.PI * 0.24 + (i * TAU) / 3;
-    const foot = (t) =>
-      point(
-        Math.sin(ang) * leg * t,
-        floor + 0.8 + 4.8 * (1 - t) ** 1.8,
-        Math.cos(ang) * leg * t,
-      );
-    tube(parent, sample(8, foot), 0.92, pal.darkMetal, 16, 8);
-    const pad = mesh(
-      parent,
-      new THREE.SphereGeometry(1.27, 12, 8),
-      pal.darkMetal,
-    );
-    pad.position.copy(foot(1));
-    pad.scale.set(1.3, 0.55, 1.3);
-  }
 }
 
 // Length of the ellipse from centre front to an angle, in pattern centimetres.
@@ -682,9 +330,11 @@ function drapedSurface(data, fallback) {
   };
 }
 
-function makeSkirt(parent, d, pal, settled, draft) {
+function makeSkirt(parent, d, pal, settled, draft, skin) {
   const preview = defaultDrape(d, draft);
-  const at = drapedSurface(settled, preview.at);
+  const mount = mountSkirt(d, draft, skin);
+  const samplePanel = drapedSurface(settled, preview.at);
+  const at = (a, t) => mount(samplePanel(a, t));
   const lift = (a, t, amount = 0.08) =>
     at(a, t).add(point(Math.sin(a) * amount, 0, Math.cos(a) * amount));
   const { s, length } = d;
@@ -700,6 +350,11 @@ function makeSkirt(parent, d, pal, settled, draft) {
     if (settled.materialUVs?.length === g.getAttribute("position").count * 2)
       g.setAttribute("uv1", new THREE.Float32BufferAttribute(settled.materialUVs, 2));
     g.setIndex(settled.indices);
+    const positions = g.getAttribute("position"), vertex = new THREE.Vector3();
+    for (let i = 0; i < positions.count; i++) {
+      mount(vertex.fromBufferAttribute(positions, i));
+      positions.setXYZ(i, vertex.x, vertex.y, vertex.z);
+    }
     g.computeVertexNormals();
   } else {
     const start = s.slit ? Math.PI + 0.00001 : 0;
@@ -1094,7 +749,7 @@ function makeSkirt(parent, d, pal, settled, draft) {
       68,
     );
   }
-  return { at: lift, panels: skirtPanels };
+  return { at: lift, panels: skirtPanels, depthAtY: y => -y - d.beltHeight };
 }
 
 function release(group) {
@@ -1104,7 +759,7 @@ function release(group) {
 
 // The same 3D meshes can be viewed on browsers that disable WebGL. This path
 // is event-driven: a stationary model does not spend time repainting triangles.
-function createCanvasRenderer(canvas) {
+function createCanvasRenderer(canvas, hasClothing) {
   const ctx = canvas.getContext("2d");
   const normalMatrix = new THREE.Matrix3();
   const mv = new THREE.Matrix4();
@@ -1131,6 +786,7 @@ function createCanvasRenderer(canvas) {
       cam.updateMatrixWorld(true);
       ctx.clearRect(0, 0, w, h);
       const polys = [];
+      const dressed = hasClothing();
       scene.traverse((obj) => {
         if (!obj.isMesh || !obj.visible || !obj.parent?.visible) return;
         if (obj.userData.shadow) {
@@ -1204,7 +860,11 @@ function createCanvasRenderer(canvas) {
             continue;
           const shade =
             ((vs[a + 3] + vs[b + 3] + vs[c + 3]) / 3) * (area > 0 ? 0.92 : 1);
-          const z = (vs[a + 2] + vs[b + 2] + vs[c + 2]) / 3;
+          // Sort an oblique skin face behind the nearby cloth that covers it.
+          // Its centroid alone can rise through a panel near the silhouette.
+          const z = dressed && obj.userData.mannequinPart === "body"
+            ? Math.max(vs[a + 2], vs[b + 2], vs[c + 2])
+            : (vs[a + 2] + vs[b + 2] + vs[c + 2]) / 3;
           const cx = (x1 + x2 + x3) / 3,
             cy = (y1 + y2 + y3) / 3;
           const grow = (x, y) => {
@@ -1266,7 +926,7 @@ export function createScene(
     renderer.toneMappingExposure = 1.12;
   } catch {
     canvas = document.createElement("canvas");
-    renderer = createCanvasRenderer(canvas);
+    renderer = createCanvasRenderer(canvas, () => garment.parent === scene && garment.children.length > 0);
   }
   canvas.style.cssText =
     "display:block;width:100%;height:100%;touch-action:none;outline:none;";
@@ -1278,11 +938,11 @@ export function createScene(
   canvas.setAttribute("role", "img");
   container.appendChild(canvas);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  scene.add(new THREE.HemisphereLight(0xfff9eb, 0x9a8476, 1.55));
-  const keyLight = new THREE.DirectionalLight(0xfff0d9, 2.48);
+  scene.add(new THREE.HemisphereLight(0xfafafa, 0x92908e, 1.55));
+  const keyLight = new THREE.DirectionalLight(0xfffcf8, 2.48);
   keyLight.position.set(-80, 125, 110);
   scene.add(keyLight);
-  const rim = new THREE.DirectionalLight(0xffe4cd, 1.18);
+  const rim = new THREE.DirectionalLight(0xf3f5fa, 1.18);
   rim.position.set(60, 65, -115);
   scene.add(rim);
   const fill = new THREE.DirectionalLight(0xffeee2, 0.33);
@@ -1304,8 +964,10 @@ export function createScene(
   ground.renderOrder = -2;
   const form = new THREE.Group(),
     garment = new THREE.Group(),
-    guide = new THREE.Group();
-  scene.add(form, garment, guide);
+    guide = new THREE.Group(),
+    tape = new THREE.Group();
+  const tapeMaterial = new THREE.MeshBasicMaterial({color: "#216962", side: THREE.DoubleSide});
+  scene.add(form, garment, guide, tape);
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false;
   controls.enableDamping = false;
@@ -1324,9 +986,12 @@ export function createScene(
     pattern = null,
     settledMesh = null,
     liningView = false,
+    mannequinOnly = false,
     signature = "",
     geometryKey = "",
     formKey = "",
+    contactSections,
+    tapeKey = "",
     mode = "orbit",
     selection = "",
     drag = null,
@@ -1336,8 +1001,9 @@ export function createScene(
   const zonePalettes = new Map();
   let frame = 0,
     disposed = false,
-    frustum = 140,
-    previousHeight = 0;
+    frameCenterY = 0,
+    frameHeight = 0,
+    frameWidth = 0;
   const mouse = new THREE.Vector2(),
     ray = new THREE.Raycaster();
   let currentView = "iso",
@@ -1364,15 +1030,22 @@ export function createScene(
     container.dispatchEvent(new Event("atelier:viewchange"));
   }
   function paint() {
-    if (!disposed && !frame) frame = requestAnimationFrame(frameNow);
+    if (disposed || frame === -1) return;
+    if (document.hidden) {
+      // WebKit can pause animation frames before the first garment is drawn.
+      // Coalesce changes to the still preview while the window is occluded.
+      if (frame) cancelAnimationFrame(frame);
+      frame = -1;
+      queueMicrotask(frameNow);
+    } else if (!frame) frame = requestAnimationFrame(frameNow);
   }
   controls.addEventListener("change", paint);
 
   function bodiceOnly() {
-    return liningView && ["strapless-dress", "strappy-dress"].includes(d?.patternId);
+    return !mannequinOnly && liningView && ["strapless-dress", "strappy-dress"].includes(d?.patternId);
   }
   function framingCenter() {
-    return bodiceOnly() ? d.top * .43 : ((d.frameTop ?? d.top) + d.floor + 3) * .5;
+    return bodiceOnly() ? d.top * .43 : frameCenterY;
   }
   function resize() {
     w = container.clientWidth;
@@ -1380,19 +1053,7 @@ export function createScene(
     if (w < 2 || h < 2) return;
     renderer.setSize(w, h, false);
     const ar = w / h;
-    const maxCirc = d
-      ? Math.max(
-          d.waist + cm(d.s.ease, 4),
-          d.hip + cm(d.s.hipEase, 4) + Math.max(0, cm(d.s.flare, 4)),
-        )
-      : 100;
-    const shirtWidth = d?.upperBody
-      ? d.shoulder + (["waistcoat", "dress"].includes(d.garment) ? 12 : 0.85 * d.armLength + 12)
-      : 0;
-    const unit = Math.max(
-      bodiceOnly() ? d.top * 1.5 : frustum,
-      Math.max(shirtWidth, maxCirc * 0.45 + 8) / ar,
-    );
+    const unit = Math.max(bodiceOnly() ? d.top * 1.5 : frameHeight, frameWidth / ar, 1);
     camera.left = (-unit * ar) / 2;
     camera.right = (unit * ar) / 2;
     camera.top = unit / 2;
@@ -1488,6 +1149,67 @@ export function createScene(
       }
     }
   }
+  function updateMannequin(body) {
+    // The undressed and dressed views share the same body, down to its vertices.
+    const key = JSON.stringify([d.profile, data.measures]);
+    if (formKey === key) return;
+    release(form);
+    const skin = makeAnatomicalMannequin(form, d, pal, body);
+    contactSections = skinSections(skin, mannequinLegLevels(d).crotch, d);
+    formKey = key;
+    if (tapeKey) setTape(tapeKey);
+  }
+  function setTape(key) {
+    tapeKey = key;
+    release(tape);
+    paint();
+    if (!key || !form.children.length) return null;
+    const skin = form.children[0].geometry;
+    const level = skin.userData.measurementLevels[key];
+    if (!Number.isFinite(level)) return null;
+    const plane = skin.userData.armTapePlanes[key];
+    const loop = mannequinTapeContour(skin, level, plane ? "arm" : "torso", plane);
+    if (loop.length < 3) return null;
+    let length = 0;
+    for (let i = 0; i < loop.length; i++) length += loop[i].distanceTo(loop[(i + 1) % loop.length]);
+    const positions = [], indices = [];
+    const centre = loop.reduce((sum, p) => sum.add(p), new THREE.Vector3()).divideScalar(loop.length);
+    const normal = plane?.normal ?? new THREE.Vector3(0,1,0);
+    for (let i = 0; i < loop.length; i++) {
+      const outside = loop[i].clone().sub(centre).setLength(.13).add(loop[i]);
+      const next = 2 * ((i + 1) % loop.length), k = 2 * i;
+      for (const edge of [-.42,.42]) positions.push(
+        outside.x + normal.x * edge, outside.y + normal.y * edge, outside.z + normal.z * edge);
+      indices.push(k, k + 1, next, next, k + 1, next + 1);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    mesh(tape, geometry, tapeMaterial);
+    return length;
+  }
+  function frameMannequin() {
+    const bounds = new THREE.Box3().setFromObject(form);
+    if (!mannequinOnly) bounds.expandByObject(garment);
+    const firstView = !frameHeight;
+    frameCenterY = (bounds.max.y + bounds.min.y) / 2;
+    frameHeight = (bounds.max.y - bounds.min.y) * 1.10;
+    frameWidth = 2.12 * Math.hypot(
+      Math.max(Math.abs(bounds.min.x), Math.abs(bounds.max.x)),
+      Math.max(Math.abs(bounds.min.z), Math.abs(bounds.max.z)),
+    );
+    ground.position.set(0, mannequinLegLevels(d).floor - .1, 0);
+    ground.scale.set(d.height * .45, d.height * .24, 1);
+    if (firstView) chooseView("iso");
+    else {
+      const shift = framingCenter() - controls.target.y;
+      controls.target.y += shift;
+      camera.position.y += shift;
+      controls.update();
+    }
+    resize();
+  }
   function rebuildGarment(settled = settledMesh) {
     release(garment);
     const zones = {}, pieces = {}, layers = {};
@@ -1497,19 +1219,25 @@ export function createScene(
       else zones[key] = palette;
     }
     const swatches = { ...pal, zones, pieces, layers, liningView };
-    if (d.garment === "custom") fabric = makeCustomGarment(garment, d, swatches, pattern, modelBody(d));
-    else if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, modelBody(d));
+    const body = modelBody(d);
+    updateMannequin(body);
+    if (d.garment === "custom") fabric = makeCustomGarment(garment, d, swatches, pattern, body);
+    else if (d.garment === "dress") fabric = makeDress(garment, d, swatches, pattern, body, form.children[0].geometry);
     else if (d.upperBody) fabric = makeShirt(garment, d, swatches, pattern);
     else if (d.garment === "trousers")
-      fabric = makeTrousers(garment, d, swatches, pattern);
-    else fabric = makeSkirt(garment, d, swatches, settled, pattern);
+      fabric = makeTrousers(garment, d, swatches, pattern, {
+        legs: mannequinLegLevels(d), trunk: contactSections.get("trunk"), rightLeg: contactSections.get("rightLeg"),
+      });
+    else fabric = makeSkirt(garment, d, swatches, settled, pattern, form.children[0].geometry);
     if (!fabric.tailored && !["dress","custom"].includes(d.garment)) makeFasteners(garment, d, swatches, fabric, pattern);
+    fitClothing(garment, fabric, d, contactSections, mannequinLegLevels(d).crotch);
     if (prints.size) garment.traverse(obj => {
       if (obj.isMesh && obj.material.map?.channel === 1)
         metricFabricUV(obj.geometry, pattern?.finishedHip ?? d.hip, d.length);
     });
     shapeMap = shapeSurfaces(garment,pattern);
     shapeMap.apply(d.s.shapeEdits, mode === "shape" ? shapePoint : null);
+    frameMannequin();
     rebuildGuide();
     paint();
   }
@@ -1634,44 +1362,7 @@ export function createScene(
     if (d.garment !== "skirt" && mode === "cut") setMode("orbit");
     if (!pal) pal = palette(cloth, d.s);
     updateFabrics(next);
-    const nextForm = JSON.stringify([
-      d.profile,
-      d.garment,
-      bodiceOnly(),
-      d.chest,
-      d.neck,
-      d.shoulder,
-      d.shoulderSlope,
-      d.waistToArmpit,
-      d.top,
-      d.rise,
-      d.thigh,
-      d.height,
-      d.waist,
-      d.hip,
-      d.hipDepth,
-      d.floor,
-      d.length,
-    ]);
-    if (formKey !== nextForm) {
-      release(form);
-      makeTailorsForm(form, d, pal, bodiceOnly());
-      formKey = nextForm;
-    }
     rebuildGarment();
-    ground.position.set(1, d.floor + 0.025, 0);
-    ground.scale.set(d.height * 0.53, d.height * 0.32, 1);
-    frustum = (d.top + 5 - d.floor) * 1.115;
-    if (!previousHeight) chooseView("iso");
-    else {
-      const newY = framingCenter(),
-        dy = newY - controls.target.y;
-      controls.target.y = newY;
-      camera.position.y += dy;
-      controls.update();
-    }
-    previousHeight = d.height;
-    resize();
   }
   function setDrape(data) {
     const next = data?.mesh ?? data;
@@ -1689,29 +1380,11 @@ export function createScene(
     )
       return;
     pattern = draft;
-    if (draft && d.garment === "custom") {
-      rebuildGarment();
-      const box = new THREE.Box3().setFromObject(garment);
-      d.frameTop = Math.max(d.top,box.max.y);
-      d.floor = Math.min(-d.hipDepth-28,box.min.y-4);
-      release(form);
-      makeTailorsForm(form,d,pal);
-      ground.position.y=d.floor+.025;
-      frustum=(d.frameTop+5-d.floor)*1.115;
-      const shift=framingCenter()-controls.target.y;
-      controls.target.y+=shift;
-      camera.position.y+=shift;
-      controls.update();
-      resize();
-      return;
-    }
-    const previousLength = d.length;
-    const previousFloor = d.floor;
     // Use the sewn panel length and waistband from the pattern. A taller
     // waistband changes the origin of all trouser pocket and yoke placements.
     if (
       draft &&
-      (d.garment === "trousers" ||
+      (d.garment === "skirt" || d.garment === "trousers" ||
         d.garment === "waistcoat" ||
         d.garment === "jacket")
     ) {
@@ -1721,26 +1394,6 @@ export function createScene(
       );
       d.length = cm(draft.bodyLength ?? draft.length, d.length);
     } else if (!draft) d = dimensions(data);
-    // The post must still meet a short waistcoat, and the cuffs of a long
-    // jacket must fit in frame after the actual traced length arrives.
-    if (d.upperBody && Math.abs(previousLength - d.length) > 0.01) {
-      d.floor = Math.min(
-        -d.height * 0.38,
-        d.top * 0.88 - Math.max(d.armLength, d.length) - 12,
-      );
-      release(form);
-      makeTailorsForm(form, d, pal, bodiceOnly());
-      formKey = "";
-      if (d.floor !== previousFloor) {
-        ground.position.y = d.floor + 0.025;
-        frustum = (d.top + 5 - d.floor) * 1.115;
-        const shift = (d.floor - previousFloor) / 2;
-        controls.target.y += shift;
-        camera.position.y += shift;
-        controls.update();
-        resize();
-      }
-    }
     rebuildGarment();
   }
   function setMode(value, panel) {
@@ -1783,7 +1436,7 @@ export function createScene(
     cast(e);
     const object = ray.intersectObjects(garment.children, false)[0];
     if (!object) return null;
-    const depth = (fabric.top ?? 0) - object.point.y;
+    const depth = fabric.depthAtY?.(object.point.y) ?? (fabric.top ?? 0) - object.point.y;
     if (d.upperBody) {
       if (depth < d.length * 0.48) return "waist";
       return depth < d.length * 0.79 ? "hip" : "length";
@@ -1913,7 +1566,7 @@ export function createScene(
     const v = surfaceHit.uv?.y;
     const depth =
       v == null
-        ? -surfaceHit.point.y
+        ? (fabric.depthAtY?.(surfaceHit.point.y) ?? -surfaceHit.point.y)
         : (settledMesh?.uvs?.length ? v : 1 - v) * d.length;
     const value = Math.round(clamp(depth, 0, d.length) * 10) / 10;
     if (cutDepths.length)
@@ -1972,7 +1625,7 @@ export function createScene(
     resize();
   }
   function getAnchors() {
-    if (!fabric || !d || !w || !h) return {};
+    if (mannequinOnly || !fabric?.at || !d || !w || !h) return {};
     camera.updateMatrixWorld(true);
     const result = {};
     for (const name of ["waist", "hip", "hem"]) {
@@ -2016,23 +1669,23 @@ export function createScene(
       }
     },
     setPattern,
+    setTape,
     setShapePoint,
     setMode,
     setView: chooseView,
+    setMannequinOnly(visible) {
+      if (mannequinOnly === visible) return;
+      mannequinOnly = visible;
+      if (visible) scene.remove(garment, guide);
+      else {
+        scene.add(garment, guide);
+        setTape("");
+      }
+      frameMannequin();
+    },
     setLiningView(visible) {
       if (liningView === !!visible) return;
-      const wasBodice = bodiceOnly();
       liningView = !!visible;
-      if (wasBodice !== bodiceOnly()) {
-        release(form);
-        makeTailorsForm(form, d, pal, bodiceOnly());
-        formKey = "";
-        const dy = framingCenter() - controls.target.y;
-        controls.target.y += dy;
-        camera.position.y += dy;
-        controls.update();
-        resize();
-      }
       rebuildGarment();
     },
     zoom,
@@ -2049,7 +1702,7 @@ export function createScene(
     },
     dispose() {
       disposed = true;
-      if (frame) cancelAnimationFrame(frame);
+      if (frame > 0) cancelAnimationFrame(frame);
       observer.disconnect();
       controls.dispose();
       canvas.removeEventListener("pointerdown", pointerDown, true);
@@ -2058,6 +1711,8 @@ export function createScene(
       canvas.removeEventListener("pointercancel", pointerCancel);
       canvas.removeEventListener("keydown", keyboard);
       release(form);
+      release(tape);
+      tapeMaterial.dispose();
       release(garment);
       release(guide);
       Object.values(pal).forEach((m) => m.dispose());

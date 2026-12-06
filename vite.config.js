@@ -12,6 +12,9 @@ export default defineConfig({
   server: { proxy: { "/api": "http://127.0.0.1:8765" } },
   build: {
     chunkSizeWarningLimit: 850,
-    rollupOptions: { output: { manualChunks: { three: ["three", "three/addons/controls/OrbitControls.js"] } } },
+    rollupOptions: { output: { manualChunks: {
+      three: ["three", "three/addons/controls/OrbitControls.js"],
+      "mannequin-bases": ["./web/assets/mannequin-female.json", "./web/assets/mannequin-male.json"],
+    } } },
   },
 });

@@ -82,7 +82,9 @@ Ouvrez **Notice de couture** dans le projet pour retrouver les numéros des piè
 
 Renseignez la largeur utile du tissu et son mode de pliage pour obtenir le métrage du placement. **Exporter le patron** génère un PDF A4 avec son plan de coupe, sa notice et les gabarits à assembler. Imprimez d’abord la page du carré témoin à **100 %** ou **taille réelle**. Mesurez 10 cm dans les deux sens avant de lancer les autres pages. Pour un ancien projet, validez de nouveau le patron pour obtenir l’édition avec la notice détaillée. La version précédemment archivée reste téléchargeable.
 
-Les modèles ont un aperçu paramétrique à 360° sur un mannequin en pose fixe. Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
+Dans **Mannequin 3D**, le bouton **Mannequin seul** masque le vêtement pour examiner le corps de face, de profil ou de dos. Les trois profils présentent le corps entier, les bras relâchés. Choisissez **Poitrine**, **Taille** ou **Bassin** dans **Ruban** pour afficher le tour mesuré sur le corps en centimètres. Les champs laissés vides sont estimés à partir du profil. Les maillages anatomiques sont adaptés des modèles CC0 de Blender Studio et sont fournis avec l’atelier. [Human Base Meshes](https://www.blender.org/download/demo-files/#assets)
+
+Pour la jupe, le calcul Blender assemble aussi les panneaux du patron autour d’un bassin paramétrique. Les accessoires sont représentés sur cette surface. Le tombé et le bien-aller sur une personne restent à vérifier avec une toile cousue.
 
 ## Dessiner, essayer et préparer la coupe
 
@@ -113,7 +115,7 @@ Le lanceur accepte aussi `LISIERE_OPEN=0` pour garder le navigateur fermé et `L
 
 ## Développement
 
-L’interface utilise React, Three.js et Vite. L’API Python s’appuie sur FastAPI et SQLite. Le patron de jupe et le placement sont dans `atelier/pattern.py`, les patrons de chemise et de pantalon dans `atelier/garments.py`, et la construction des ouvertures dans `atelier/fastenings.py`. Les tracés sont calculés en centimètres. ReportLab produit le PDF et Blender calcule le drapé en tâche de fond. Les trois mannequins sont des formes paramétriques générées par l’application.
+L’interface utilise React, Three.js et Vite. L’API Python s’appuie sur FastAPI et SQLite. Le patron de jupe et le placement sont dans `atelier/pattern.py`, les patrons de chemise et de pantalon dans `atelier/garments.py`, et la construction des ouvertures dans `atelier/fastenings.py`. Les tracés sont calculés en centimètres. ReportLab produit le PDF et Blender calcule le drapé en tâche de fond. Le navigateur ajuste les maillages des mannequins aux mesures de chaque projet.
 
 Après le premier lancement, démarrez le serveur avec le lanceur puis exécutez `npm run dev` dans un autre terminal pour travailler sur l’interface. Vite redirige les appels API vers le port 8765. Le lanceur reconstruit l’interface de distribution au prochain démarrage si ses sources ont changé.
 

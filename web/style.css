@@ -1866,3 +1866,23 @@ form .primary {
     gap: 2px 8px;
   }
 }
+
+.mannequin-tape {
+  position: absolute;
+  bottom: 14px;
+  left: 18px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 12px;
+}
+.mannequin-tape select { color: inherit; background: transparent; font: inherit; }
+.mannequin-tape output { color: #216962; font-weight: 600; }
+@media (max-width: 720px) {
+  .model-viewport .mannequin-tape { bottom: 58px; left: 12px; }
+}

@@ -1,6 +1,7 @@
 import { MathUtils, TorusGeometry } from "three";
-import { TAU, clamp, cm, ellipse, mesh, piecePalette, splitAlongSeam, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
+import { TAU, bodiceHeights, clamp, cm, ellipse, mesh, piecePalette, splitAlongSeam, point, sample, smooth, surfaceMesh, tube } from "./garment-scene-geometry.js";
 import { sewnPatch } from "./garment-scene-pocket.js";
+import { closedBodice } from "./dress-bodice.js";
 import { angleAtWidth, bodiceLevel, heightOnEdge, sewShoulderStraps } from "./dress-neckline.js";
 import { bindPaper, paperSheet } from "./pattern-surface.js";
 
@@ -25,7 +26,7 @@ function panelWidth(seam, depth, fallback) {
   return x || fallback;
 }
 
-export function makeDress(parent, d, pal, draft, form) {
+export function makeDress(parent, d, pal, draft, form, skin) {
   const style = draft?.style ?? {};
   const gathered = d.patternId === "gathered-dress";
   const strappy = d.patternId === "strappy-dress";
@@ -36,6 +37,7 @@ export function makeDress(parent, d, pal, draft, form) {
   const top = d.top * .9;
   const length = draft?.length ?? d.length;
   const waistY = draft?.waistY ?? top;
+  const {yAtDepth, depthAtY} = bodiceHeights(d, waistY);
   const hipY = draft?.hipY ?? Math.min(length - 1, waistY + d.hipDepth);
   const arm = draft?.armholeDepth ?? Math.max(8, waistY - (d.waistToArmpit ?? top * .45));
   const drop = style.shoulderDrop ?? 3;
@@ -59,8 +61,8 @@ export function makeDress(parent, d, pal, draft, form) {
     {y: waistY, circumference: waist, princessX: strapX * .8},
   ];
   const frontExtraAt = (y) => levels[0].frontExtra == null ? 0 : bodiceLevel(levels, y, "frontExtra");
-  const neckDepth = (a) => {
-    if (!openTop) return (Math.cos(a) >= 0 ? frontNeck : backNeck) * Math.abs(Math.cos(a)) ** 1.65;
+  const neckDepth = (a, rear = Math.cos(a) < 0) => {
+    if (!openTop) return closed.rim(a, rear);
     const near = Math.atan2(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
     return heightOnEdge(Math.cos(a) >= 0 ? frontEdge : backEdge, arcFraction(near));
   };
@@ -82,10 +84,14 @@ export function makeDress(parent, d, pal, draft, form) {
   const [hipX, hipZ] = ellipse(hangingHip, 1.43);
   const [hemX, hemZ] = ellipse(hem * (gathered ? .94 : .982), gathered ? 1.31 : 1.38);
   const gatheredCount = clamp(Math.round(waist * .21), 12, 30);
-  const atDepth = (a, depth, lift = 0) => {
-    const y = clamp(depth, openTop ? 0 : neckDepth(a), length);
+  const shoulderWidth = style.shoulderX ?? d.shoulder * .45;
+  const closed = openTop ? null : closedBodice(d, form, skin, {
+    neckWidth, shoulderWidth, frontNeck, backNeck, drop, arm, waistY, yAtDepth, bustX, bustZ, ease,
+  });
+  const atDepth = (a, depth, lift = 0, rear = Math.cos(a) < 0) => {
+    const y = clamp(depth, openTop ? 0 : neckDepth(a, rear), length);
     const sin = Math.sin(a), cos = Math.cos(a);
-    const worldY = top - y;
+    const worldY = yAtDepth(y);
     if (bustier && y <= waistY) {
       const ratio = lerp(d.profile === "homme" ? 1.62 : 1.46, 1.41, progress(y, arm, waistY));
       const [x,z] = ellipse(bodiceLevel(levels, y, "circumference"), ratio);
@@ -98,22 +104,10 @@ export function makeDress(parent, d, pal, draft, form) {
       p.z += contact * cos;
       return p;
     }
+    if (closed && y <= arm) return closed.sample(a, y, lift, rear);
     if (y <= arm) {
-      // Linen remains visible through the two openings. Follow the same form
-      // here so the dress cannot cut through it at the shoulder or the bust.
       const fit = lerp(.34, ease, smooth(y / arm));
-      const rim = neckDepth(a);
-      // Across the neckline the flat piece is only a few cm wide although the
-      // dress form at that height has already widened over the shoulder.
-      const radius = form.coords(quarter, top - rim).x + .34;
-      const phi = Math.asin(clamp(neckWidth * Math.abs(sin) / radius, 0, 1));
-      const near = Math.atan2(Math.abs(sin), Math.abs(cos));
-      const neckPhi = lerp(phi, near, smooth(progress(near, 1.35, quarter)));
-      const wrap = lerp(neckPhi, near, smooth(progress(y, rim, arm * .78)));
-      const surfaceAngle = (sin < 0 ? -1 : 1) * (cos >= 0 ? wrap : Math.PI - wrap);
-      const p = form.coords(strappy ? a : surfaceAngle, worldY, fit + lift);
-      // The shoulder plane is nearly horizontal. A vertical clearance keeps
-      // the cloth and its binding above the linen between the sampled rows.
+      const p = form.coords(a, worldY, fit + lift);
       p.y += (.55 + lift) * (1 - smooth(progress(y, 0, arm * .65)));
       const blend = smooth(progress(y, arm * .60, arm));
       p.x = lerp(p.x, (bustX + lift) * sin, blend);
@@ -151,43 +145,52 @@ export function makeDress(parent, d, pal, draft, form) {
       const fall = progress(y, arm, length);
       fold = (.16 + .73 * fall) * Math.sin(8 * a + .43 * Math.sin(3 * a) + .7 * fall) * smooth(fall);
     }
-    return point((x + lift + fold) * sin, worldY, (z + lift + fold) * cos - .20);
+    const p = point((x + lift + fold) * sin, worldY, (z + lift + fold) * cos - .20);
+    return closed ? closed.lower(p, a, y, lift) : p;
   };
 
-  const shoulderEnd = clamp(drop / arm, .045, .6);
-  const shoulderWidth = style.shoulderX ?? d.shoulder * .45;
-  const armScoop = clamp(.46 + (d.shoulder / 2 - shoulderWidth) / Math.max(8, bustX), .4, .77);
-  const rootAngle = (r) => quarter - armScoop * Math.sin(Math.PI * progress(r, shoulderEnd, 1)) ** .76;
-  const angleAt = (q, u, limit = quarter) =>
-    q === 0 ? u * limit : q === 1 ? Math.PI - (1 - u) * limit :
-    q === 2 ? Math.PI + u * limit : TAU - (1 - u) * limit;
-  const upper = (q, u, r) => {
-    if (openTop) {
-      const a = angleAt(q, u);
-      return [a, lerp(neckDepth(a), waistY, r)];
+  const closedColumns = 42;
+  function angleAt(q, u) {
+    const fraction = q % 2 ? 1-u : u;
+    let angle = fraction * quarter;
+    if (closed) {
+      // Place a real vertex at the end of the neckline on both shoulder pieces.
+      const split = Math.round(closedColumns * closed.neckEnd / quarter) / closedColumns;
+      angle = fraction < split ? closed.neckEnd * fraction / split
+        : lerp(closed.neckEnd, quarter, (fraction-split) / (1-split));
     }
-    const a = angleAt(q, u, rootAngle(r));
-    return [a, lerp(neckDepth(a), arm, r)];
-  };
+    return [angle, Math.PI-angle, Math.PI+angle, TAU-angle][q];
+  }
   function section(q, start, end, upperPanel, skirt) {
     const rear = q === 1 || q === 2;
-    const rows = Math.max(4, Math.ceil((end - start) / (upperPanel ? 1.15 : 2.3)));
-    const columns = (gathered && skirt) || (bustier && upperPanel) ? 42 : 28;
+    const upperRows = closed && upperPanel ? Math.max(4, Math.ceil(arm / 1.15)) : 0;
+    const rows = upperRows ? upperRows + Math.max(4, Math.ceil((waistY-arm) / 1.5))
+      : Math.max(4, Math.ceil((end - start) / (upperPanel ? 1.15 : 2.3)));
+    const columns = closed ? closedColumns : (gathered && skirt) || (bustier && upperPanel) ? 42 : 28;
     const physical = [], directions = [];
     const geometry = surfaceMesh((u,v) => {
-      const [a, y] = upperPanel ? upper(q, u, 1 - v) : [angleAt(q, u), lerp(end, start, v)];
-      const p = atDepth(a, y);
-      const tangent = atDepth(a + .002, y).sub(atDepth(a - .002, y));
-      const up = atDepth(a, y - .07).sub(atDepth(a, y + .07));
-      const normal = tangent.cross(up).normalize();
-      directions.push(normal);
+      const row = rows * (1 - v);
+      const aboveArm = upperPanel && (!upperRows || row <= upperRows);
+      const a = angleAt(q, u);
+      const r = upperRows ? Math.min(1, row / upperRows) : 1 - v;
+      const y = aboveArm ? lerp(neckDepth(a, rear), closed ? arm : waistY, r)
+        : upperRows ? lerp(arm, waistY, (row-upperRows)/(rows-upperRows)) : lerp(end, start, v);
+      const p = atDepth(a, y, 0, rear);
+      if (!closed || !upperPanel) {
+        const tangent = atDepth(a + .002, y).sub(atDepth(a - .002, y));
+        const up = atDepth(a, y - .07).sub(atDepth(a, y + .07));
+        directions.push(tangent.cross(up).normalize());
+      }
       const delta = Math.atan2(Math.sin(a - (rear ? Math.PI : 0)), Math.cos(a - (rear ? Math.PI : 0)));
       let across;
-      if (upperPanel && !openTop) {
-        const sin = Math.sin(delta);
-        across = (rear ? -p.x : p.x) * (Math.abs(sin) < 1e-6 ? 1 : delta / sin) * (1 - .10 * sin * sin);
-        // Join the projection onto the actual width at the underarm.
-        across = lerp(across, cutWidth(rear, false, arm) * arcFraction(delta), smooth(progress(y, arm * .6, arm)));
+      if (aboveArm && closed) {
+        // Lay the print between the actual neckline, shoulder and armhole
+        // edges of the paper. Keep its centimetres when the body changes.
+        const fraction = Math.abs(delta) / quarter;
+        const underarmWidth = cutWidth(rear, false, arm);
+        const side = cutWidth(rear, false, lerp(drop, arm, r));
+        across = Math.sign(delta) * (lerp(closed.paperX(a), underarmWidth * arcFraction(Math.abs(delta)), r)
+          + fraction * (side - lerp(shoulderWidth, underarmWidth, r)));
       } else across = cutWidth(rear, skirt, y) * arcFraction(delta);
       physical.push(across, -(skirt ? y - waistY : y));
       return p;
@@ -232,33 +235,37 @@ export function makeDress(parent, d, pal, draft, form) {
   }
   for (let q = 0; q < 4; q++) {
     if (openTop) section(q, Math.min(frontNeck, backNeck, sideDepth), waistY, true, false);
-    else {
-      section(q, 0, arm, true, false);
-      section(q, arm, waistY, false, false);
-    }
+    else section(q, 0, waistY, true, false);
     if (!showLining) section(q, waistY, length, false, waistSeam);
   }
-  const fabric = { at: (a,t,lift) => atDepth(a,t*length,lift), atDepth, top,
-    chestLevel: arm / length, hipLevel: hipY / length, panels };
+  const fabric = { at: (a,t,lift) => atDepth(a,t*length,lift), atDepth, top: yAtDepth(0), depthAtY,
+    chestLevel: arm / length, hipLevel: hipY / length, panels, bodiceMountY: closed && skin ? yAtDepth(arm) : undefined };
   function stitch(path, material, radius, steps) {
     tube(parent, sample(steps, path), radius, material, steps + 1);
   }
   // A finished neckline, two bound armholes, and two short shoulder joins.
-  stitch(t => atDepth(t * TAU, neckDepth(t * TAU), .065), pal.seam, .115, 90);
-  if (!openTop) {
-    for (const [q, edge] of [[0,1],[1,0],[2,1],[3,0]]) {
+  if (openTop) stitch(t => atDepth(t * TAU, neckDepth(t * TAU), .065), pal.seam, .115, 90);
+  else {
+    for (const sign of [-1, 1]) {
+      for (const rear of [false, true]) {
+        const angle = phi => sign * (rear ? Math.PI - phi : phi);
+        stitch(t => {
+          const a = angle(closed.neckEnd*t);
+          return atDepth(a, neckDepth(a, rear), .065, rear);
+        }, pal.seam, .105, 28);
+        stitch(t => atDepth(sign * quarter, lerp(drop, arm, t), .075, rear), pal.seam, .098, 44);
+      }
       stitch(t => {
-        const [a,y] = upper(q,edge,lerp(shoulderEnd,1,t));
-        return atDepth(a, y, .075);
-      }, pal.seam, .098, 32);
+        const a = sign * lerp(closed.neckEnd, quarter, t);
+        return atDepth(a, neckDepth(a), .085);
+      }, pal.thread, .07, 22);
     }
   }
   for (const side of [-quarter, quarter]) {
-    if (!openTop) stitch(t => atDepth(side, t * shoulderEnd * arm, .085), pal.thread, .07, 8);
     stitch(t => atDepth(side, lerp(openTop ? sideDepth : arm, showLining ? waistY : length, t), .075), pal.seam, .065, 88);
   }
   if (strappy && !showLining) {
-    sewShoulderStraps(parent, form, top, atDepth, frontEdge, backEdge, strapX, strapWidth,
+    sewShoulderStraps(parent, form, yAtDepth(0), atDepth, frontEdge, backEdge, strapX, strapWidth,
       style.strapLength ?? referenceLength, piecePalette(pal, "strap", "straps"), paperSheet(draft, "strap"));
   }
   if (bustier) {

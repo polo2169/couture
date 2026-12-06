@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { sewnPatch } from "./garment-scene-pocket.js";
 import { shirtSurface } from "./garment-scene-shirt.js";
+import { trouserPelvis } from "./garment-scene-trouser-fit.js";
 import { trouserPanelProjection } from "./garment-scene-trouser-panel.js";
 import {
   TAU,
@@ -171,16 +172,14 @@ function addSewnDart(parent, d, pal, fabric, place, points) {
   }
 }
 
-export function makeTrousers(parent, d, pal, draft) {
+export function makeTrousers(parent, d, pal, draft, fitting) {
   const { s, length } = d;
   const style = draft?.style || {};
   const denim = d.patternId === "five-pocket-jeans";
   const pressed = !!style.frontCrease && !!style.backCrease;
   const finishedHip = draft?.finishedHip ?? d.hip + cm(s.hipEase, 4);
-  const [wx, wz] = ellipse(
-    draft?.finishedWaist ?? d.waist + cm(s.ease, 4),
-    1.4,
-  );
+  const finishedWaist = draft?.finishedWaist ?? d.waist + cm(s.ease, 4);
+  const [wx, wz] = ellipse(finishedWaist, 1.4);
   const [hx, hz] = ellipse(finishedHip, 1.48);
   const [tx, tz] = ellipse(
     draft?.finishedThigh ??
@@ -223,11 +222,52 @@ export function makeTrousers(parent, d, pal, draft) {
         ));
   const [kx, kz] = ellipse(kneeCirc, 0.97);
   const stance = Math.max(tx + 0.5, ex + 0.65);
+  // The draft starts at the lower edge of the waistband. Register its top
+  // at the waist, and allow the casual cuts to sit slightly below it.
+  const band = d.beltHeight || 0;
+  const casualDrop = denim ? .012 : d.patternId === "chinos" ? .008 : 0;
+  const referenceWaist = fitting ? band + casualDrop * d.height : 0;
+  let saddleY = fitting?.legs.crotch;
+  if (fitting?.trunk) {
+    for (let y = Math.floor(saddleY); fitting.trunk.has(y); y--) {
+      const {skin} = fitting.trunk.get(y);
+      if (!skin[0] && !skin[skin.length / 2]) break;
+      saddleY = y;
+    }
+  }
+  // Register the hem from the measured ankle. A cropped or longer draft
+  // keeps its difference from the full inseam when the waistband moves.
+  const wornFork = fitting ? Math.max(referenceWaist + 1, -saddleY + d.height * .029) : fork;
+  // A mid-rise cut starts at its drafted distance above the worn crotch.
+  // Stretching the front rise to reach the natural waist lifts the pockets
+  // and waistband, especially on forms with a deeper seat.
+  const wornWaist = fitting && casualDrop && draft?.crotchY
+    ? clamp(wornFork - fork, referenceWaist, Math.max(referenceWaist, band + d.hipDepth * .32))
+    : referenceWaist;
+  const wornHem = fitting ? Math.max(wornFork+1, -fitting.legs.ankle + length - fork - d.inseam) : length;
+  const toWorn = depth => depth < fork
+    ? wornWaist + depth / fork * (wornFork - wornWaist)
+    : lerp(wornFork, wornHem, (depth-fork)/(length-fork));
+  const depthAtY = y => -y < wornFork
+    ? (-y - wornWaist) / (wornFork - wornWaist) * fork
+    : lerp(fork,length,(-y-wornFork)/(wornHem-wornFork));
+  const pelvis = fitting?.trunk && trouserPelvis(d, fitting, -wornFork, y => {
+    const depth = depthAtY(y);
+    const hipWidth = lerp(wx, hx, smooth(depth / hipDepth));
+    const thighWidth = lerp(2 * tx, stance + kx, smooth((depth - fork) / (kneeY - fork)));
+    return lerp(hipWidth, thighWidth, smooth((depth - hipDepth) / Math.max(1, fork - hipDepth)));
+  }, finishedWaist - d.waist, finishedHip - d.hip);
   function shell(side, u, t, lift = 0) {
     const depth = clamp(t, 0, 1) * length;
     const hipMix = smooth(depth / hipDepth);
-    const a = u * Math.PI,
-      b = 2 * a - Math.PI / 2;
+    const gather = draft?.elasticWaist ? .52 * Math.cos(18 * Math.PI * u) * (1 - hipMix) ** 2 : 0;
+    const a = u * Math.PI;
+    const rear = Math.max(0, -Math.cos(a));
+    const y = -toWorn(depth - seatLift * rear ** 2 * (1 - hipMix));
+    const seatWeight = pelvis ? smooth((y + wornFork + d.thigh * .42) / (d.thigh * .21)) : 0;
+    const fitted = seatWeight ? pelvis(side, u, y, lift, gather) : null;
+    if (seatWeight === 1) return fitted;
+    const b = 2 * a - Math.PI / 2;
     const lower = depth >= fork;
     const progress = clamp((depth - fork) / Math.max(1, length - fork), 0, 1);
     const startFork = hipDepth * .45;
@@ -235,7 +275,6 @@ export function makeTrousers(parent, d, pal, draft) {
     // Keep the seat round down to the full hip. Only the centre seam curves
     // sharply underneath. Blending the entire back to the thigh too early
     // drew both pockets into a deep V well above the crotch.
-    const rear = Math.max(0, -Math.cos(a));
     const seatStart = lerp(startFork, Math.min(hipDepth * .70, fork * .58), rear * rear);
     const seatJoin = smooth((depth - seatStart) / Math.max(2, fork - seatStart));
     const ratio =
@@ -253,8 +292,9 @@ export function makeTrousers(parent, d, pal, draft) {
         0.47 * Math.cos(7 * b - 1.2 * t)) *
       (0.2 + 0.8 * smooth(progress)) *
       Math.min(1, (1 + sb) * 3);
+    const kneePhase = (depth - kneeY) * .39;
     const kneeBreak = (denim ? .55 : wide ? .35 : .23) *
-      Math.cos(2.6 * b + (depth - kneeY) * .39) *
+      lerp(Math.cos(2 * b + kneePhase), Math.cos(3 * b + kneePhase), .6) *
       Math.exp(-(((depth - kneeY) / Math.max(4, length * .07)) ** 2));
     // A pressed centre line forms a ridge in the fabric. Below the fork
     // the draft's front and back crease marks bisect the knee and the hem.
@@ -277,15 +317,24 @@ export function makeTrousers(parent, d, pal, draft) {
       const ironed = Math.sign(cb) * (1 - Math.abs(sb) ** 1.14) ** 0.59;
       profileZ = lerp(profileZ, ironed, 0.88 * smooth((depth - fork + 5) / 12));
     }
-    const z =
-      -0.62 +
-      1.25 * Math.sin(Math.PI * progress) -
-      0.35 * progress +
-      profileZ * (rz + legRad);
-    if (lower) return point(side * x, -depth, z);
-    const gather = draft?.elasticWaist
-      ? 0.52 * Math.cos(18 * a) * (1 - hipMix) ** 2
-      : 0;
+    const centerZ = -.62 + 1.25 * Math.sin(Math.PI * progress) - .35 * progress;
+    const z = centerZ + profileZ * (rz + legRad);
+    if (lower) {
+      const p = point(side * x, y, z);
+      if (fitting) {
+        // Follow the calf and ankle of the measured leg, including the
+        // backward bend of the shin. The foot projects out of the hem.
+        const level = Math.max(y, fitting.legs.ankle);
+        const row = Math.floor(level), sections = fitting.rightLeg;
+        const lo = sections?.get(row), hi = sections?.get(row + 1) ?? lo;
+        if (lo) {
+          const blend = smooth((depth - fork) / Math.max(5, d.thigh * .2));
+          p.x += side * blend * (lerp(lo.x, hi.x, level-row) - centerX);
+          p.z += blend * (lerp(lo.z, hi.z, level-row) - centerZ);
+        }
+      }
+      return fitted ? p.lerp(fitted, seatWeight) : p;
+    }
     const pelvisX = lerp(wx, hx, hipMix) + lift + gather;
     const pelvisZ = lerp(wz, hz, hipMix) + lift + gather;
     const seat = rear * rear;
@@ -295,8 +344,8 @@ export function makeTrousers(parent, d, pal, draft) {
     // At the fork a single waist tube branches into two closed leg tubes.
     // The two front and back centre seams meet at one point per leg.
     return point(
-      side * lerp(pelvisX * Math.sin(a), x, join),
-      -depth + seatLift * seat * (1 - hipMix),
+      u === 0 || u === 1 ? 0 : side * lerp(pelvisX * Math.sin(a), x, join),
+      y,
       lerp(
         pelvisZ * Math.cos(a) - 0.38 * hipMix - 0.63 * seat * hipMix - backFullness,
         z,
@@ -322,7 +371,26 @@ export function makeTrousers(parent, d, pal, draft) {
     return shell(side, Math.acos(Math.cos(angle)) / Math.PI, t, lift);
   };
   const panels = [];
-  const body = { at, fork, leg, panels, seatLift };
+  const rows = Math.max(54, Math.ceil(length));
+  const forkFraction = fork / length, forkRow = clamp(Math.round(rows * forkFraction), 1, rows - 1);
+  function panelRow(v) {
+    const r = (1-v) * rows;
+    return r < forkRow ? forkFraction * r / forkRow
+      : lerp(forkFraction, 1, (r - forkRow) / (rows - forkRow));
+  }
+  function waistbandAt(angle, v, lift = 0) {
+    const base = at(angle, 0, lift + .13);
+    base.y += d.beltHeight * v;
+    if (!pelvis) return base;
+    // The waistband laps over the body seam, including between its notches.
+    base.y -= .12 * (1 - v);
+    const a = THREE.MathUtils.euclideanModulo(angle, TAU);
+    const side = a <= Math.PI ? 1 : -1;
+    const u = (side === 1 ? a : TAU - a) / Math.PI;
+    const gather = draft?.elasticWaist ? .52 * Math.cos(18 * Math.PI * u) : 0;
+    return pelvis(side, u, base.y, lift + .13, gather);
+  }
+  const body = { at, fork, leg, panels, seatLift, depthAtY };
   body.atDepth = (a, depth, lift = 0) => {
     const rear = seatLift * Math.max(0, -Math.cos(a)) ** 2;
     let panelDepth = depth;
@@ -339,9 +407,7 @@ export function makeTrousers(parent, d, pal, draft) {
     }
     const waistDepth = -rear;
     if (depth < waistDepth && d.beltHeight) {
-      return at(a, 0, lift + 0.13).add(
-        point(0, Math.min(waistDepth - depth, d.beltHeight), 0),
-      );
+      return waistbandAt(a, Math.min(1, (waistDepth - depth) / d.beltHeight), lift);
     }
     return at(a, clamp(panelDepth / length, 0, 1), lift);
   };
@@ -358,13 +424,14 @@ export function makeTrousers(parent, d, pal, draft) {
       const geometry = surfaceMesh((u, v) => {
         const sector = side === 1 ? u : 1 - u;
         const back = face === "back";
-        const p = shell(side, (sector + Number(back)) / 2, 1 - v);
+        const p = shell(side, (sector + Number(back)) / 2, panelRow(v));
         if (body.panelPoint) {
-          const flatX = body.panelPoint.flatX(face, -p.y, back ? 1-sector : sector);
-          grain.push((back ? -side : side) * flatX, p.y);
+          const paperDepth = depthAtY(p.y);
+          const flatX = body.panelPoint.flatX(face, paperDepth, back ? 1-sector : sector);
+          grain.push((back ? -side : side) * flatX, -paperDepth);
         }
         return p;
-      }, 32, 54);
+      }, 32, rows);
       if (grain.length) geometry.setAttribute("uv1", new THREE.Float32BufferAttribute(grain, 2));
       function addPanel(geo, id, palette) {
         // Apply the exact same handedness as the cut template. A paired
@@ -455,13 +522,11 @@ export function makeTrousers(parent, d, pal, draft) {
   }
   if (d.beltHeight) {
     const waistband = piecePalette(pal, "waistband", "waistband");
-    const band = (a, v, lift = 0) =>
-      at(a, 0, lift + 0.13).add(point(0, d.beltHeight * v, 0));
-    waistbandPanels(parent, draft, pal, band, 4);
+    waistbandPanels(parent, draft, pal, waistbandAt, 4);
     for (const v of [0.05, 0.95])
       circle(
         parent,
-        (a) => band(a, v, 0.04),
+        (a) => waistbandAt(a, v, 0.04),
         0.073,
         denim ? pal.topstitch : waistband.thread,
       );
@@ -469,7 +534,7 @@ export function makeTrousers(parent, d, pal, draft) {
     for (const a of openings)
       tube(
         parent,
-        sample(4, (v) => band(a, v, 0.07)),
+        sample(4, (v) => waistbandAt(a, v, 0.07)),
         0.083,
         waistband.seam,
         5,
@@ -485,7 +550,7 @@ export function makeTrousers(parent, d, pal, draft) {
           parent,
           surfaceMesh(
             (u, v) =>
-              band(
+              waistbandAt(
                 a + (u - 0.5) * loopAngle,
                 v,
                 0.25 + 0.1 * Math.sin(v * Math.PI),
@@ -748,9 +813,9 @@ function fasteningOrigin(fabric, place, length) {
 export function pickedButtonPoint(fabric, d, draft, place, hit, settled) {
   const depth =
     d.garment === "trousers"
-      ? -hit.point.y
+      ? (fabric.depthAtY?.(hit.point.y) ?? -hit.point.y)
       : d.garment === "shirt"
-        ? fabric.top - hit.point.y
+        ? (fabric.depthAtY?.(hit.point.y) ?? fabric.top - hit.point.y)
         : d.length * (settled?.uvs?.length ? hit.uv.y : 1 - hit.uv.y);
   const button = draft?.fasteners?.buttons;
   const origin =

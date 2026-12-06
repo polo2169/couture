@@ -1,3 +1,4 @@
+import { useMannequinTape } from "./mannequin-tape.jsx";
 import { ClothPhysics } from "./cloth-physics";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -15,6 +16,7 @@ import {
   Orbit,
   Plus,
   SquareDashed,
+  UserRound,
   WandSparkles,
 } from "lucide-react";
 import { controlLimits, garmentOf, tailoredTop, upperBody } from "./catalog";
@@ -357,6 +359,8 @@ export function Workbench({
   const hasLining = (["strappy-dress", "strapless-dress"].includes(p.patternId) || tailoredTop(garmentOf(p))) &&
     draft?.pieces.some(piece => pieceMaterials(piece).includes("lining"));
   const liningVisible = !!hasLining && lining && !trace && !picking;
+  const [mannequinOnly, setMannequinOnly] = useState(false);
+  const bare = mannequinOnly && model && mode === "orbit" && !trace && !picking && !liningVisible;
 
   const geometry = drapeGeometryKey(p);
   live.current = p;
@@ -447,6 +451,10 @@ export function Workbench({
     scene.current?.setLiningView?.(liningVisible);
   }, [liningVisible]);
   useEffect(() => {
+    scene.current?.setMannequinOnly(bare);
+  }, [bare]);
+  const tape = useMannequinTape(scene, p, bare && !sceneError);
+  useEffect(() => {
     scene.current?.setShapePoint?.(shaping ? shape.point : null);
   }, [shaping, shape.point, draft, liningVisible]);
   useEffect(() => {
@@ -457,7 +465,7 @@ export function Workbench({
     return () => window.removeEventListener("keydown", leave);
   }, []);
   useEffect(() => {
-    if (!model || !annot || liningVisible) return;
+    if (!model || !annot || liningVisible || bare) return;
     const position = () => {
       const a = scene.current?.getAnchors?.();
       if (!a) return;
@@ -474,7 +482,7 @@ export function Workbench({
     const el = host.current;
     el.addEventListener("atelier:viewchange", position);
     return () => el.removeEventListener("atelier:viewchange", position);
-  }, [model, annot, liningVisible]);
+  }, [model, annot, liningVisible, bare]);
   function orbit() {
     if (shaping && !shape.canLeave()) return;
     setMode("orbit");
@@ -572,7 +580,8 @@ export function Workbench({
               </select>
               <ChevronDown size={12} />
             </div>
-            {annot && !sceneError && !trace && !picking && !liningVisible && !shaping && !hasShapeEdits && (
+            {tape}
+            {annot && !bare && !sceneError && !trace && !picking && !liningVisible && !shaping && !hasShapeEdits && (
               <div className="annotations">
                 <span ref={tagWaist} className="anno waist">
                   <i />
@@ -616,7 +625,7 @@ export function Workbench({
                   setPose("iso");
                 }}
               />
-              {!liningVisible && !shaping && !hasShapeEdits && <IconButton
+              {!bare && !liningVisible && !shaping && !hasShapeEdits && <IconButton
                 icon={annot ? Eye : EyeOff}
                 label="Afficher ou masquer les cotes"
                 aria-pressed={annot}
@@ -636,7 +645,7 @@ export function Workbench({
                     : "2. Touche la hauteur au côté."}{" "}
                   <button onClick={cancelTrace}>Annuler</button>
                 </div>
-              ) : !liningVisible && (
+              ) : !liningVisible && !bare && (
                 <div className="mode-switch">
                   <button
                     aria-pressed={!shaping && (mode === "orbit" || tailoredTop(garmentOf(p)))}
@@ -713,17 +722,19 @@ export function Workbench({
         <span className="stage-status">
           <i />
           {model
-            ? sim.state === "ready"
+            ? !bare && sim.state === "ready"
               ? hasShapeEdits || shaping ? "Drapé du patron de base avec aperçu des retouches" : "Drapé simulé"
               : "Aperçu paramétrique"
             : view === "patron"
               ? "Tracé à plat"
               : "Placement sur la laize"}
         </span>
-        {view !== "plan" && !trace && !picking && <ShapeSwitch enabled={shaping} disabled={!shape.piece || (model && !!sceneError)} onClick={toggleShape} />}
-        {model && hasLining && !trace && !picking && <button aria-pressed={lining} disabled={!!sceneError}
+        {model && !trace && !picking && !shaping && !liningVisible && <button aria-pressed={bare} disabled={!!sceneError}
+          onClick={() => { setMode("orbit"); setMannequinOnly(!bare); }}><UserRound size={14} /> Mannequin seul</button>}
+        {!bare && view !== "plan" && !trace && !picking && <ShapeSwitch enabled={shaping} disabled={!shape.piece || (model && !!sceneError)} onClick={toggleShape} />}
+        {model && !bare && hasLining && !trace && !picking && <button aria-pressed={lining} disabled={!!sceneError}
           onClick={() => setLining(v => !v)}><Layers size={14} /> {lining ? "Voir l’extérieur" : "Voir la doublure"}</button>}
-        {model && garmentOf(p) === "skirt" && (
+        {model && !bare && garmentOf(p) === "skirt" && (
           <button
             disabled={sim.state === "pending" || !!calcError || !!sceneError}
             onClick={drape}
@@ -741,7 +752,7 @@ export function Workbench({
           </button>
         )}
       </div>
-      {model && garmentOf(p) === "skirt" && <ClothPhysics p={p} edit={edit} scene={scene} disabled={!!calcError || !!sceneError || sim.state === "pending"} />}
+      {model && !bare && garmentOf(p) === "skirt" && <ClothPhysics p={p} edit={edit} scene={scene} disabled={!!calcError || !!sceneError || sim.state === "pending"} />}
       {shaping && <ShapeTools editor={shape} model={model} />}
       {simMessage && (
         <div className="inline-error" role="alert">

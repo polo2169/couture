@@ -11,13 +11,30 @@ export const smooth = (t) => {
 export const cm = (v, fallback) =>
   Number.isFinite(Number(v)) && v !== "" ? Number(v) : fallback;
 
-export function formNeck(d, angle, y, lift = 0) {
-  const radius = d.neck / TAU;
-  return point(
-    (radius + lift) * Math.sin(angle),
-    y,
-    (radius * 0.9 + lift) * Math.cos(angle) - 0.48,
-  );
+// Convert a length on the flat bodice into its vertical station on the body.
+// Below the waist the fabric hangs freely. Retain the inverse for picking a
+// point on the worn garment and returning to the same point on the pattern.
+export function bodiceHeights(d, waistDepth = d.top * .9) {
+  const top = d.top * .9, under = clamp(d.waistToArmpit ?? top * .45, .5, top - .5);
+  const neckY = d.neckBase ?? top, underY = clamp(d.underarmY ?? under, .5, neckY - .5);
+  function project(y, a, b, c, e) {
+    if (y < 0) return y;
+    if (y <= a) return y * c / a;
+    if (y <= b) return c + (y-a) * (e-c) / (b-a);
+    return e + y-b;
+  }
+  // The waist mark on the paper can differ from the HPS-to-waist tape
+  // (notably for a shaped waistcoat). Register it on the mannequin's waist.
+  return {
+    yAtDepth(depth) {
+      if (depth >= waistDepth) return waistDepth - depth;
+      return project(top * (1-depth/waistDepth), under, top, underY, neckY);
+    },
+    depthAtY(y) {
+      if (y <= 0) return waistDepth - y;
+      return waistDepth * (1-project(y, underY, neckY, under, top)/top);
+    },
+  };
 }
 
 export function ellipse(circumference, ratio) {
@@ -44,14 +61,14 @@ export function piecePalette(pal, pieceId, fallbackZone, material = "fabric") {
 
 // A diagonal seam can cross a grid triangle. Clip both cloth panels along
 // exactly the same interpolated edge, keeping the sewn surface and its UVs.
-export function splitAlongSeam(geometry, signedDistance) {
+export function splitAlongSeam(geometry, signedDistance, preserveMountEdges = false) {
   const attributes = Object.entries(geometry.attributes);
   const distance = Array.from({ length: geometry.getAttribute("position").count }, (_, i) => signedDistance(i));
   const triangles = geometry.index.array;
   return [-1, 1].map(side => {
     const out = new THREE.BufferGeometry();
     const columns = Object.fromEntries(attributes.map(([name]) => [name, []]));
-    const indices = [], vertices = new Map();
+    const indices = [], vertices = new Map(), cutEdges = [];
     function vertex(a, b = a) {
       if (distance[a] === 0) b = a;
       else if (distance[b] === 0) a = b;
@@ -61,6 +78,11 @@ export function splitAlongSeam(geometry, signedDistance) {
       const t = a === b ? 0 : distance[a] / (distance[a] - distance[b]);
       const id = vertices.size;
       vertices.set(key, id);
+      if (preserveMountEdges && a !== b) {
+        const pos = geometry.attributes.position;
+        cutEdges.push({vertex: id, t, start: new THREE.Vector3().fromBufferAttribute(pos, a),
+          end: new THREE.Vector3().fromBufferAttribute(pos, b)});
+      }
       for (const [name, attr] of attributes) {
         const dest = columns[name];
         for (let c = 0; c < attr.itemSize; c++) {
@@ -82,6 +104,7 @@ export function splitAlongSeam(geometry, signedDistance) {
     for (const [name, attr] of attributes)
       out.setAttribute(name, new THREE.Float32BufferAttribute(columns[name], attr.itemSize));
     out.setIndex(indices);
+    if (cutEdges.length) out.userData.mountEdges = cutEdges;
     return out;
   });
 }

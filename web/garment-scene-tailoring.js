@@ -4,7 +4,6 @@ import { sewnPatch } from "./garment-scene-pocket.js";
 import { CylinderGeometry, Group, MathUtils } from "three";
 import {
   clamp,
-  formNeck,
   mesh,
   piecePalette,
   point,
@@ -253,6 +252,8 @@ export function finishTailoring(
   waistY,
   patchPocket,
   bind,
+  depthAtY,
+  collarLayers,
 ) {
   const { vest, style, first, opening, lapel, neckX, edgeX, vent, hem } = cut;
   const length = d.length;
@@ -260,43 +261,6 @@ export function finishTailoring(
     onBody(atDepth, x, y, side, false, lift);
   const back = (x, y, side, lift = 0) =>
     onBody(atDepth, x, y, side, true, lift);
-  // A canvas bust inside the cut V and the open armholes stays below the
-  // surface of the tailored pieces. The stand and finial are the shared form.
-  const inset = clamp((d.s.ease ?? 8) / (2 * Math.PI), 0.8, 2.2);
-  const top = d.top * 0.9;
-  const neckJoin = top - d.top * 0.98;
-  function linen(a, depth, lift = 0) {
-    const transition = neckDepth(a);
-    if (depth >= transition) {
-      const pad = vest
-        ? 1.36 *
-          Math.abs(Math.sin(a)) ** 8 *
-          Math.exp(-(((depth - armhole * 0.32) / (armhole * 0.26)) ** 2))
-        : 0;
-      return atDepth(a, depth, -inset + lift + pad);
-    }
-    const base = atDepth(a, transition, -inset + lift);
-    const neck = formNeck(d, a, top - depth, lift);
-    return neck
-      .lerp(base, smooth((depth - neckJoin) / (transition - neckJoin)))
-      .setY(top - depth);
-  }
-  const bottom = Math.min(length - 2, Math.max(opening, armhole) + 4);
-  mesh(
-    parent,
-    surfaceMesh(
-      (u, v) => linen(u * Math.PI * 2, lerp(bottom, neckJoin, v)),
-      72,
-      50,
-    ),
-    pal.body,
-  );
-  stitched(
-    parent,
-    (v) => linen(0, lerp(neckJoin, opening, v), 0.05),
-    pal.linenSeam,
-    0.06,
-  );
   for (const side of [-1, 1]) {
     if (pal.liningView) {
       // Only the welt is visible on the inner face; the bag is between layers.
@@ -484,11 +448,14 @@ export function finishTailoring(
         const {a, depth, bend} = crossSection(u);
         return atDepth(a, depth, .05).lerp(bend, v);
       }, 32, 5), standPal.belt), "collarStand", (u, v, paper) => collarColumn(1 - u, v, paper));
-      bind(mesh(parent, surfaceMesh((u, v) => {
+      const underLeaf = mesh(parent, surfaceMesh((u, v) => {
         const {a} = crossSection(u);
         return collar(u, v).add(point(-.055 * Math.sin(a), -.09, -.055 * Math.cos(a)));
-      }, 32, 10), under.fabric), "underCollar", (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
-      bind(mesh(parent, surfaceMesh(collar, 32, 10), collarPal.lapel), "collar",
+      }, 32, 10), under.fabric);
+      bind(underLeaf, "underCollar", (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
+      const topLeaf = mesh(parent, surfaceMesh(collar, 32, 10), collarPal.lapel);
+      collarLayers.push({underLeaf, topLeaf, side});
+      bind(topLeaf, "collar",
         (u, v, paper) => collarColumn(.58 * (1 - u), v, paper));
       stitched(parent, u => collar(u, 1), collarPal.seam, .055, 40);
 
@@ -527,7 +494,7 @@ export function finishTailoring(
         p.x = lerp(flank.x, gorge.edge.x, u) + side * .21 * Math.sin(Math.PI * u);
         p.y = lerp(flank.y, gorge.edge.y, lerp(u, t, .2));
         if (u > 0 && u < 1) {
-          const skin = front(Math.abs(p.x), top - p.y, side, .15);
+          const skin = front(Math.abs(p.x), depthAtY(p.y), side, .15);
           if (Math.abs(skin.y - p.y) < .2) p.z = Math.max(p.z, skin.z);
         }
         return p;

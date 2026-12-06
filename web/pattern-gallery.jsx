@@ -1,3 +1,4 @@
+import { useMannequinTape } from "./mannequin-tape.jsx";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -42,6 +43,7 @@ export function PatternScene({ project, draft }) {
     scene = useRef(null);
   const [error, setError] = useState("");
   const [pose, setPose] = useState("iso");
+  const [mannequinOnly, setMannequinOnly] = useState(false);
   useEffect(() => {
     let instance;
     try {
@@ -64,6 +66,10 @@ export function PatternScene({ project, draft }) {
     scene.current?.update(project);
     scene.current?.setPattern(draft);
   }, [project, draft]);
+  useEffect(() => {
+    scene.current?.setMannequinOnly(mannequinOnly);
+  }, [mannequinOnly, project.garment, project.patternId]);
+  const tape = useMannequinTape(scene, project, !error && (mannequinOnly || (project.garment === "custom" && !draft?.pieces?.length)));
   return (
     <div className="model-viewport graph">
       <div ref={host} className="scene-host" />
@@ -82,7 +88,12 @@ export function PatternScene({ project, draft }) {
           </button>
         ))}
       </div>
+      {tape}
       <div className="gallery-zoom">
+        {(project.garment !== "custom" || draft?.pieces?.length > 0) && (
+          <button type="button" aria-pressed={mannequinOnly}
+            onClick={() => setMannequinOnly(value => !value)}>Mannequin seul</button>
+        )}
         {[
           [Plus, "Agrandir le mannequin", () => scene.current?.zoom(1.2)],
           [Minus, "Réduire le mannequin", () => scene.current?.zoom(1 / 1.2)],

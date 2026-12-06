@@ -17,13 +17,15 @@ export function CustomWorkbench({p, edit, draft, calcError, selectedPieceId, onS
         <button key={id} aria-pressed={view===id} onClick={()=>setView(id)}><Icon size={15}/>{name}</button>)}
     </div>
     {view==="draw" && <CustomDrawing p={p} edit={edit} draft={draft} selectedPieceId={selectedPieceId} onSelectPiece={onSelectPiece}/>}
-    {view!=="draw" && !hasShape && <div className="free-empty">
-      <p>Ferme le contour d’une première pièce pour {view==="3d"?"la placer sur le mannequin.":"calculer son placement sur le tissu."}</p>
+    {view==="plan" && !hasShape && <div className="free-empty">
+      <p>Ferme le contour d’une première pièce pour calculer son placement sur le tissu.</p>
       <button className="outline" onClick={()=>setView("draw")}>Revenir au dessin</button>
     </div>}
-    {view==="3d" && hasShape && <>
+    {view==="3d" && <>
       <PatternScene project={p} draft={draft}/>
-      <p className="free-note">Un exemplaire de chaque gabarit est présenté sur le buste. Règle sa position dans « Assemblage des pièces ». Les coutures déclarées rapprochent les bords dans cet aperçu géométrique.</p>
+      <p className="free-note">{hasShape
+        ? "Un exemplaire de chaque gabarit est présenté sur le mannequin. Règle sa position dans « Assemblage des pièces ». Les coutures déclarées rapprochent les bords dans cet aperçu géométrique."
+        : "Ferme le contour d’une pièce dans « Dessin à plat » pour la placer sur le mannequin."}</p>
     </>}
     {view==="plan" && hasShape && (draft.layoutError
       ? <p className="free-note" role="alert">{draft.layoutError} Ajuste la laize ou déplie le tissu dans « Assemblage des pièces ».</p>

@@ -1,5 +1,6 @@
 import { MathUtils, SphereGeometry } from "three";
 import { shirtCollar } from "./garment-scene-collar.js";
+import { armLandmarks } from "./mannequin-pose.js";
 import { bindPaper, paperSheet } from "./pattern-surface.js";
 import {
   tailoredCut,
@@ -8,6 +9,7 @@ import {
 } from "./garment-scene-tailoring.js";
 import {
   TAU,
+  bodiceHeights,
   clamp,
   cm,
   ellipse,
@@ -87,7 +89,7 @@ export function shirtSurface(parent, d, pal, draft) {
   const pleat = style.backPleatIntake ?? (styled ? 4 : 0);
   const tail = style.backHemDrop ?? (overshirt ? 3.5 : 0);
   const sideLift = style.sideHemLift ?? (overshirt ? 3.8 : blouse ? 2 : 0);
-  const top = d.top * 0.9;
+  const {yAtDepth, depthAtY} = bodiceHeights(d, waistY);
   const neckDepth = (a) =>
     0.18 +
     (Math.cos(a) >= 0 ? frontNeck - 0.18 : backNeck - 0.18) *
@@ -176,7 +178,7 @@ export function shirtSurface(parent, d, pal, draft) {
     const neckLift = cut ? 0 : .59 * (neck - .18) * (1 - fromSpan(neck, armhole, y));
     return point(
       (x + drape + lift) * sx,
-      top - y + neckLift,
+      yAtDepth(y - neckLift),
       (r + drape + lift) * z - 0.35 + shaping,
     );
   }
@@ -185,7 +187,7 @@ export function shirtSurface(parent, d, pal, draft) {
     const q = clamp((depth - drop) / (armhole - drop), 0, 1);
     // The forward and rearward portions leave room for the arm rather than
     // burying a separate cylindrical sleeve inside the sides of the bodice.
-    return halfPi - (cut?.vest ? 0.86 : 0.68) * Math.sin(Math.PI * q) ** 0.81;
+    return halfPi - (cut?.vest ? 0.86 : overshirt ? .47 : 0.68) * Math.sin(Math.PI * q) ** 0.81;
   };
   const angleOnPanel = (quadrant, u, depth) => {
     const trimmed = halfPi - rootAngle(depth);
@@ -257,13 +259,22 @@ export function shirtSurface(parent, d, pal, draft) {
       const sideBody = cut && !cut.vest && rear;
       const frontFacing = cut && !rear && pal.liningView;
       const columns = 38,
-        rows = Math.max(3, Math.ceil((b - a) / 1.18));
+        rows = Math.max(3, Math.ceil((b - a) / (a < drop ? .2 : a < armhole ? .65 : 1.18)));
       const vertex = (u, v) => {
         const depth = lerp(b, a, v);
         let angle = angleOnPanel(quad, lerp(from, to, u), depth);
         if (cut && rear)
           angle = cut.openVent(angle, depth, (quad + (from + to) / 2) * halfPi);
-        return [angle, rowDepth(angle, depth / length)];
+        // Start each column at its own neckline. Clamping rectangular rows
+        // above that edge piles multiple faces onto the same line at the nape.
+        const firstJoin = rear && yoke > drop ? Math.min(armhole, yoke) : armhole;
+        let sewnDepth = depth;
+        if ((!cut || rear) && depth < firstJoin) {
+          const across = Math.abs(Math.sin(angle)) / Math.sin(rootAngle(depth));
+          const toArmhole = Math.min(1, depth / drop) * Math.min(1, across) ** 4;
+          sewnDepth += neckDepth(angle) * (1 - depth / firstJoin) * (1 - toArmhole);
+        }
+        return [angle, rowDepth(angle, sewnDepth / length)];
       };
       const g = surfaceMesh((u, v) => atDepth(...vertex(u, v)), columns, rows);
       // The armhole redirects the UV grid. Use the cloth's own tangents so
@@ -311,7 +322,7 @@ export function shirtSurface(parent, d, pal, draft) {
       if (seamDistance) {
         const ids = sideBody ? ["back", "side"] : ["frontFacing", "frontLining"];
         const materials = sideBody ? [layer, layer] : ["fabric", "lining"];
-        const halves = splitAlongSeam(g, index => seamDistance[index]);
+        const halves = splitAlongSeam(g, index => seamDistance[index], true);
         g.dispose();
         halves.forEach((part, i) => {
           if (part.index.count) bodyPiece(part, ids[i], materials[i]);
@@ -385,6 +396,26 @@ export function shirtSurface(parent, d, pal, draft) {
     style.cuffCircumference ?? (styled ? d.neck * 0.5 + 2 : wristOpen);
   const gathers =
     style.cuffFinish === "gathers" || (style.cuffFinish == null && blouse);
+  const joints = armLandmarks(d);
+  const upperLength = joints.shoulder.distanceTo(joints.elbow);
+  const upperAxis = joints.elbow.clone().sub(joints.shoulder).normalize();
+  const lowerAxis = joints.wrist.clone().sub(joints.elbow).normalize();
+  // The missing length of a dropped-shoulder sleeve is sewn into the shoulder.
+  const sleeveStart = styled ? d.armLength - sleeveLength : 0;
+  const frames = new Map();
+  function armFrame(depth) {
+    if (frames.has(depth)) return frames.get(depth);
+    const distance = sleeveStart + depth;
+    const centre = distance <= upperLength
+      ? joints.shoulder.clone().addScaledVector(upperAxis, distance)
+      : joints.elbow.clone().addScaledVector(lowerAxis, distance - upperLength);
+    const blend = fromSpan(upperLength - d.armLength * .10, upperLength + d.armLength * .10, distance);
+    const axis = upperAxis.clone().lerp(lowerAxis, blend).normalize();
+    const across = point(1, 0, 0).addScaledVector(axis, -axis.x).normalize();
+    const frame = {centre, across, forward: axis.cross(across)};
+    frames.set(depth, frame);
+    return frame;
+  }
   for (const side of [-1, 1]) {
     const sideA = side * halfPi;
     tube(
@@ -409,17 +440,10 @@ export function shirtSurface(parent, d, pal, draft) {
       ring(parent, capRoot, pal.seam, 0.102);
       continue;
     }
+    const firstSleevePart = parent.children.length;
     const capRadius = sleeveWidth / TAU,
       hemRadius = cuffCirc / TAU;
     const bicepDepth = Math.min(armhole - drop + 4, sleeveLength * 0.85);
-    const elbow = Math.max(
-      shoulder + sleeveLength * 0.06,
-      cx + capRadius * 0.93,
-    );
-    const wrist = Math.max(
-      shoulder + sleeveLength * 0.11,
-      ex + hemRadius + 1.8,
-    );
     const cuffStart = 1 - cuffHeight / sleeveLength;
     const forearm = (depth) =>
       fromSpan(bicepDepth, sleeveLength - cuffHeight, depth);
@@ -427,10 +451,6 @@ export function shirtSurface(parent, d, pal, draft) {
       const depth = sleeveLength * t,
         along = forearm(depth);
       const blend = clamp(depth / Math.max(2, bicepDepth), 0, 1);
-      const centerX =
-        t < 0.62
-          ? lerp(shoulder - 2.4, elbow, Math.min(1, t / 0.62))
-          : lerp(elbow, wrist, fromSpan(0.62, 1, t));
       const shaping = fromSpan(0.4, 0.85, t),
         tightening = fromSpan(cuffStart - 0.15, cuffStart, t);
       const raw = lerp(capRadius, wristOpen / TAU, along);
@@ -448,25 +468,27 @@ export function shirtSurface(parent, d, pal, draft) {
         shaping *
         Math.sin(Math.PI * clamp((t - 0.46) / (cuffStart - 0.46), 0, 1));
       const radius = rad + folds + gather + lift;
-      const end = point(
-        side * (centerX + Math.sin(b) * radius * 0.92),
-        top - drop - depth * 0.977 + 0.14 * Math.sin(b) * radius,
-        -0.3 +
-          4.8 * t * t +
-          1.45 * Math.sin(t * Math.PI) +
-          Math.cos(b) * radius * 1.06,
-      );
+      const {centre, across, forward} = armFrame(depth);
+      const end = centre.clone()
+        .addScaledVector(across, Math.sin(b) * radius * .92)
+        .addScaledVector(forward, Math.cos(b) * radius * 1.06);
+      end.x *= side;
       if (blend >= 1) return end;
       // Move continuously from the armhole ring into a free circular section.
       // A soft interpolation around the shoulder leaves the axilla in place.
       const root = capRoot(b);
-      const bicepY =
-        top - drop - bicepDepth * 0.977 + 0.14 * Math.sin(b) * capRadius;
-      const y = lerp(root.y, bicepY, blend);
-      // The outer sleeve follows the shoulder like a rounded cap, while
-      // the underarm follows a shallower path down from the lower armhole.
-      const capEase = 1 - Math.abs(1 - blend) ** 1.85;
-      return root.lerp(end, capEase).setY(y);
+      const bicep = armFrame(bicepDepth);
+      const next = bicep.centre.clone()
+        .addScaledVector(bicep.across, Math.sin(b) * radius * .92)
+        .addScaledVector(bicep.forward, Math.cos(b) * radius * 1.06);
+      next.x *= side;
+      const p = root.lerp(next, blend);
+      // A set-in sleeve leaves the armhole outwards before it hangs down
+      // along the upper arm. This tangent keeps the axillary fold open.
+      const round = capRadius * .85 * blend * (1 - blend) ** 2;
+      p.x += side * round;
+      p.z += Math.cos(b) * round * 1.05;
+      return p;
     };
     const sleevePal = piecePalette(pal, cut ? "topsleeve" : "sleeve", "sleeves", layer);
     const bodyEnd = cuffHeight ? cuffStart : 1;
@@ -487,7 +509,7 @@ export function shirtSurface(parent, d, pal, draft) {
     } else {
       // Start the grid on the underarm stitching line so opposite edges map
       // to the separate left and right edges of the sleeve on paper.
-      const g = surfaceMesh((u, v) => arm(-halfPi + (side === 1 ? u : 1 - u) * TAU, (1 - v) * bodyEnd), 52, 38);
+      const g = surfaceMesh((u, v) => arm(-halfPi + (side === 1 ? u : 1 - u) * TAU, (1 - v) * bodyEnd), 60, 54);
       bind(mesh(parent, g, sleevePal.fabric), "sleeve", (u, v, paper) => {
         const across = side === 1 ? u : 1 - u;
         const crown = paper.column(across, 0);
@@ -556,12 +578,16 @@ export function shirtSurface(parent, d, pal, draft) {
       );
     }
     if (cut && !pal.liningView) jacketSleeve(parent, sleevePal, arm, sleeveLength, style);
+    for (const piece of parent.children.slice(firstSleevePart)) {
+      piece.traverse(obj => { obj.userData.mannequinRegion = "arm"; });
+    }
   }
   const fabric = {
     at,
     atDepth,
     panels,
-    top,
+    top: yAtDepth(0),
+    depthAtY,
     frontNeck,
     backNeck,
     hemDepth,
@@ -569,8 +595,9 @@ export function shirtSurface(parent, d, pal, draft) {
     hipLevel: clamp(hipY / length, 0.5, 0.965),
   };
   if (cut) {
-    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket, bind);
-    return { ...fabric, tailored: true };
+    const collarLayers = [];
+    finishTailoring(parent, d, pal, cut, atDepth, neckDepth, armhole, waistY, draft?.patchPocket, bind, depthAtY, collarLayers);
+    return { ...fabric, collarLayers, tailored: true };
   }
   shirtCollar(parent, pal, bind, draft, atDepth, neckDepth, standHeight,
     (style.collar ?? (blouse ? "band" : "point")) === "band", overshirt);

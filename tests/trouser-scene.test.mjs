@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Group, MeshBasicMaterial, Texture } from "three";
 import { makeTrousers } from "../web/garment-scene.js";
+import { skinSections } from "../web/mannequin-contact.js";
+import { makeAnatomicalMannequin } from "../web/mannequin-anatomical.js";
+import { dimensions, mannequinLegLevels, modelBody } from "../web/mannequin-measurements.js";
 
 function palette() {
   const cloth = new MeshBasicMaterial({ map: new Texture() });
@@ -21,6 +24,46 @@ const draft = {
   panels: ["front", "back"].map(id => ({ id, seam })),
   patchPocket: { outline: [[6.6, 10], [18.9, 10], [18.9, 20.2], [12.8, 23.1], [6.6, 20.2]] },
 };
+
+test("the waistband and hem register on the standing body while cropped lengths retain their cut", () => {
+  for (const [patternId, profile, length] of [
+    ["five-pocket-jeans", "homme", 109], ["chinos", "enfant", 67], ["straight-trousers", "femme", 76],
+  ]) {
+    const d = dimensions({garment: "trousers", profile, patternId, settings: {length}});
+    const legs = mannequinLegLevels(d);
+    const body = makeTrousers(new Group(), d, palette(), null, {legs});
+    const top = body.at(Math.PI/2, 0).y + d.beltHeight;
+    if (patternId === "straight-trousers") assert.ok(Math.abs(top) < .001);
+    else assert.ok(top < 0 && top > -3);
+    const hem = body.leg(1, 0, 1).y;
+    assert.ok(Math.abs(hem - (legs.ankle + d.inseam - (d.length - body.fork))) < .001);
+    for (const t of [0, .13, body.fork/d.length, .65, 1]) {
+      const side = body.at(Math.PI/2, t);
+      assert.ok(Math.abs(body.depthAtY(side.y) - t*d.length) < .001);
+    }
+  }
+});
+
+test("the front and back of each worn leg close at the saddle and along the full inseam", () => {
+  for (const [profile, crotchY] of [["femme", 22.18], ["homme", 24.20], ["enfant", 17.12]]) {
+    const d = dimensions({garment: "trousers", patternId: "five-pocket-jeans", profile});
+    const pal = {...palette(), body: new MeshBasicMaterial()};
+    const skin = makeAnatomicalMannequin(new Group(), d, pal, modelBody(d));
+    const legs = mannequinLegLevels(d);
+    const charts = skinSections(skin, legs.crotch);
+    const fabric = makeTrousers(new Group(), d, pal, {crotchY}, {
+      legs, trunk: charts.get("trunk"), rightLeg: charts.get("rightLeg"),
+    });
+    const frontRise = fabric.at(0, 0).y - fabric.at(0, fabric.fork / d.length).y;
+    assert.ok(Math.abs(frontRise - crotchY) < .6, `${profile} front rise exceeds the drafted length`);
+    for (let depth = fabric.fork; depth <= d.length; depth += .5) {
+      const t = depth / d.length;
+      const frontEdge = fabric.at(0, t), backEdge = fabric.at(Math.PI, t);
+      assert.ok(frontEdge.distanceTo(backEdge) < .001, `${profile} inseam opens at ${depth} cm`);
+      if (depth === fabric.fork) assert.ok(Math.abs(frontEdge.x) < .001);
+    }
+  }
+});
 
 for (const contrast of [false, true]) {
   test(`bicolour jeans follow the wearer's side across the seat and pocket, contrast=${contrast}`, () => {

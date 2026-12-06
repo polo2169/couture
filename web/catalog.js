@@ -1,4 +1,4 @@
-import { modelFit } from "./models";
+import { modelFit } from "./models.js";
 export const GARMENTS = {
   custom: {label: "Dessin libre", title: "Patron libre", panel: "Assemblage des pièces", features: []},
   skirt: {
