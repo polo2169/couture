@@ -1,16 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { removeNativeLining } from "./studio-native-lining.js";
-import { discardFinishCuts } from "./studio-finish-edit.js";
+import { discardFinishCuts, removeStudioFinish } from "./studio-finish-edit.js";
+import { classicButtonColor, collarShapes, finishLabel, finishTypes, pearlButtonColor, pocketShapes } from "./studio-finish-types.js";
 import { buttonFastened, closureGeometry } from "./studio-closure-state.js";
+import { collarBackOptions, necklineEdge } from "./studio-neckline.js";
 import { ClosureControls } from "./studio-closure-controls";
 import { Dialog } from "./dialogs";
 import { api } from "./project";
 import "./studio-finishes.css";
 
-const names={hem:"Ourlet",pocket:"Poche plaquée",button:"Boutons",buttonhole:"Boutonnières",fly:"Braguette zippée",collar:"Col droit",lining:"Doublure"};
 const placed=new Set(["pocket","button","buttonhole","fly"]);
-const onEdge=type=>["collar","hem"].includes(type);
-const secured=type=>["button","fly"].includes(type);
+const onEdge=type=>["collar","hem","topstitch","zipper"].includes(type);
+const secured=type=>["button","fly","zipper"].includes(type);
 const rnd=n=>Math.round(n*100)/100;
 const freshId=()=>"f-"+(globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
 const asPath=points=>"M"+points.map(p=>p.join(" ")).join(" L");
@@ -33,22 +35,24 @@ function anchorOf(panel,type) {
   }
   return [rnd(x),rnd(y)];
 }
-function initial(panel,type){
+function initial(panel,type,edgeIndex){
   const b=box(panel.seam), f={id:freshId(),type};
   if(onEdge(type)){
-    const factor=type==="hem"?1:-1;
+    const factor=type==="collar"?-1:1;
     const scores=panel.edgePaths.map(path=>{
       const a=path[0],z=path.at(-1), y=(a[1]+z[1])/2;
       return factor*y+.12*Math.abs(z[0]-a[0]);
     });
     if(panel.fold)scores[scores.length-1]=-Infinity;
-    f.edge=scores.indexOf(Math.max(...scores));
+    f.edge=Number.isFinite(scores[edgeIndex]) ? edgeIndex : type==="collar" ? necklineEdge(panel) : scores.indexOf(Math.max(...scores));
     if(type==="hem")f.depth=3;
-    else f.height=3;
+    else if (type==="collar") Object.assign(f,{height:3,shape:"straight"});
+    else if(type==="topstitch")Object.assign(f,{offset:.3,spacing:.3,rows:1,color:"#a76b38"});
   }
   if(placed.has(type)){f.position=anchorOf(panel,type);f.angle=0;}
   if(type==="pocket")Object.assign(f,{width:rnd(Math.max(2,Math.min(12,b.w*.38))),height:rnd(Math.max(2,Math.min(14,b.h*.4))),depth:2,shape:"square"});
   if(["button","buttonhole"].includes(type))Object.assign(f,{count:1,diameter:1.5,length:1.8,spacing:5});
+  if(type==="button")Object.assign(f,{color:pearlButtonColor,holes:4});
   if(type==="fly")Object.assign(f,{width:3,length:rnd(Math.max(4,Math.min(14,b.h*.45)))});
   return f;
 }
@@ -61,12 +65,21 @@ function Fields({label,value,update,min,max,step="any",unit="cm"}) {
   return <label>{label}{unit && " ("+unit+")"}<input type="number" step={step} min={min} max={max} value={value ?? ""}
     onChange={event=>update(event.target.value==="" ? "" : event.target.valueAsNumber)}/></label>;
 }
+function EdgeRange({panel,edges,change,openChain}) {
+  const first=edges[0], count=panel.edgePaths.length;
+  const length=panel.fold ? count-1-first : count-(openChain ? 1 : 0);
+  const ends=Array.from({length},(_,i)=>(first+i)%count);
+  return <div className="finish-nums"><label>Premier bord<select value={first} onChange={e=>change([+e.target.value])}>
+    {panel.edgePaths.map((_,i)=>!(panel.fold && i===count-1) && <option key={i} value={i}>Bord {i+1} · {rnd(panel.edgeLengths[i])} cm</option>)}</select></label>
+    <label>Dernier bord<select value={edges.at(-1)} onChange={e=>change(ends.slice(0,ends.indexOf(+e.target.value)+1))}>
+      {ends.map(i=><option key={i} value={i}>Bord {i+1}</option>)}</select></label></div>;
+}
 function Sheet({panel,finish,update,target=false,compact=false,tapeStart=null}) {
   const svg=useRef(null);
   const bounds=box([...panel.points,...panel.seam]);
   const margin=Math.max(bounds.w,bounds.h)*.07+1;
-  const paths=panel.finishMarks?.flatMap(f=>f.paths.map(path=>({...path,selected:f.id===finish?.id || f.id.endsWith(":"+finish?.id)}))) ?? [];
-  const edge=onEdge(finish?.type) && !target;
+  const paths=panel.finishMarks?.flatMap(f=>f.paths.map(path=>({...path,type:f.type,color:f.color,selected:f.id===finish?.id || f.id.endsWith(":"+finish?.id)}))) ?? [];
+  const edge=onEdge(finish?.type) && (!target || finish.type==="zipper");
   function point(event) {
     if(!placed.has(finish?.type) || !update) return;
     const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.current.getScreenCTM().inverse());
@@ -76,34 +89,66 @@ function Sheet({panel,finish,update,target=false,compact=false,tapeStart=null}) 
     role="img" aria-label={(target?"Pièce en regard":"Patron de finition")+" · "+panel.name}
     viewBox={[bounds.x-margin,bounds.y-margin,bounds.w+2*margin,bounds.h+2*margin].join(" ")} onClick={point}>
     <path d={asPath(panel.points)+" Z"} className="finish-cut"/><path d={asPath(panel.seam)+" Z"} className="finish-seam"/>
-    {(compact?panel.marks:[]).map((mark,i)=><path key={i} d={asPath(mark.points)} className="finish-ink"/>)}
-    {paths.map((path,i)=><path key={i} d={asPath(path.points)} className="finish-ink" data-selected={path.selected}/>)}
+    {(compact?panel.marks:[]).filter(m=>m.points?.length).map((mark,i)=><path key={i} d={asPath(mark.points)} className="finish-ink" data-role={mark.type}><title>{mark.label}</title></path>)}
+    {paths.map((path,i)=><path key={i} d={asPath(path.points)} className="finish-ink" data-role={path.role} data-finish={path.type}
+      data-selected={path.selected} style={path.color ? {"--finish-color":path.color} : undefined}><title>{path.label}</title></path>)}
     {tapeStart && <circle cx={tapeStart[0]} cy={tapeStart[1]} r={margin*.22} fill="#35644a"/>}
-    {edge && panel.edgePaths.map((path,i)=><path key={i} d={asPath(path)} className="finish-edge"
+    {edge && panel.edgePaths.map((path,i)=>!(panel.fold && i===panel.edgePaths.length-1) && <path key={i} d={asPath(path)} className="finish-edge"
       data-active={(finish.edges ?? [finish.edge]).includes(i)} onClick={event=>{event.stopPropagation();update(i);}}><title>Bord {i+1}</title></path>)}
   </svg>;
 }
 
-function Editor({project,draft,piece,onApply,close}) {
-  const raw=project.settings.customPieces, others=raw.filter(p=>p.id!==piece.id&&p.closed!==false);
+function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,onPreview,close}) {
+  const raw=project.settings.customPieces, others=raw.filter(p=>p.id!==piece.id && p.closed!==false && draft.pieces.some(d=>d.id===p.id));
   const panel=draft.pieces.find(p=>p.id===piece.id);
-  const [definition,setDefinition]=useState(()=>initial(panel,piece.paper || piece.finishes?.some(f=>f.type==="hem") ? "button":"hem")), [extraIds,setExtraIds]=useState([]);
-  const [editing,setEditing]=useState(false),[preview,setPreview]=useState(null), [waiting,setWaiting]=useState(false),[error,setError]=useState("");
+  const existing=piece.finishes?.find(f=>f.id===finishId);
+  const hems=piece.finishes?.filter(f=>f.type==="hem") ?? [];
+  const firstType=Number.isInteger(edgeIndex)
+    ? (hems.some(f=>(f.edges ?? [f.edge]).includes(edgeIndex)) ? "topstitch" : "hem")
+    : piece.paper || hems.length ? "button" : "hem";
+  const [definition,setDefinition]=useState(()=>existing ?? initial(panel,firstType,edgeIndex)), [extraIds,setExtraIds]=useState([]);
+  const [editing,setEditing]=useState(!!existing),[preview,setPreview]=useState(null), [waiting,setWaiting]=useState(false),[error,setError]=useState("");
   const [targetView,setTargetView]=useState(false);
   const [drawingTape,setDrawingTape]=useState(false), [tapeStart,setTapeStart]=useState(null);
   const id=definition.id, type=definition.type, current=piece.finishes ?? [];
   const hostTarget=definition.target && draft.pieces.find(p=>p.id===definition.target.pieceId);
+  const frontEdges=definition.edges ?? [definition.edge];
+  const backs=type==="collar" ? collarBackOptions(panel,frontEdges,others.map(p=>draft.pieces.find(d=>d.id===p.id)),project.settings) : [];
+  const back=definition.backNeck && backs.find(b=>b.panel.id===definition.backNeck.pieceId)?.panel;
+  const backEdges=definition.backNeck && (definition.backNeck.edges ?? [definition.backNeck.edge]);
+  const editingBack=!!(targetView && back);
   const change=patch=>setDefinition(f=>({...f,...patch}));
   function stopTape(){setDrawingTape(false);setTapeStart(null);}
   function choose(kind,entry) {
     stopTape();
-    setDefinition(entry ?? initial(panel,kind));setEditing(!!entry);setExtraIds([]);setTargetView(false);setError("");
+    setDefinition(entry ?? initial(panel,kind,edgeIndex));setEditing(!!entry);setExtraIds([]);setTargetView(false);setError("");
   }
-  function changeEdge(index){const {edges,...rest}=definition;setDefinition({...rest,edge:index});}
+  function changeEdges(edges,onBack=editingBack){
+    if(onBack) change({backNeck:{...definition.backNeck,edges}});
+    else {
+      const {edge:previousEdge,edges:previousRun,...rest}=definition;
+      setDefinition({...rest,...(edges.length===1 ? {edge:edges[0]} : {edges})});
+    }
+  }
+  function selectBack(option) {
+    if(option) change({backNeck:{pieceId:option.panel.id,edges:option.edges}});
+    else {const {backNeck,...rest}=definition;setDefinition(rest);}
+    setTargetView(!!option);
+  }
+  function changeCollarShape(shape) {
+    const {backNeck,...rest}=definition;
+    const suggest=backs[0]?.score>0 && frontEdges.includes(necklineEdge(panel)) && (definition.shape ?? "straight")==="straight";
+    const suggested=suggest ? {pieceId:backs[0].panel.id,edges:backs[0].edges} : null;
+    const mount=backNeck ?? suggested;
+    setDefinition({...rest,shape,...(shape!=="straight" && mount && {backNeck:mount})});
+    setTargetView(false);
+  }
   const candidate=useMemo(()=>{
-    const pieces=raw.map(p=>{
+    const changedHole=editing && piece.finishes?.find(f=>f.id===id)?.type==="buttonhole" && type!=="buttonhole";
+    const detached=changedHole ? removeStudioFinish(project,piece.id,id).settings.customPieces : raw;
+    const pieces=detached.map(p=>{
       if(p.id===piece.id) return {...p,finishes:editing
-        ? (p.finishes ?? []).map(f=>f.id===id?definition:f) : [...(p.finishes ?? []),definition]};
+        ? piece.finishes.map(f=>f.id===id?definition:f) : [...(p.finishes ?? []),definition]};
       if(type==="lining" && extraIds.includes(p.id))return {...p,finishes:[...(p.finishes ?? []),{type,id}]};
       return p;
     });
@@ -117,8 +162,15 @@ function Editor({project,draft,piece,onApply,close}) {
     return ()=>{clearTimeout(timer);controller.abort();};
   },[candidate]);
   const active=preview?.candidate===candidate ? preview : null, result=active?.result;
-  const shown=(result?.pieces ?? []).find(p=>p.id===(targetView && hostTarget ? hostTarget.id : piece.id))
-    ?? (targetView && hostTarget || panel);
+  const previewListener=useRef(onPreview);
+  previewListener.current=onPreview;
+  useEffect(()=>{
+    if(result) previewListener.current?.({project:candidate,draft:result,pieceId:piece.id,finishId:id});
+    else if(active?.error) previewListener.current?.(null);
+  },[candidate,result,active?.error,piece.id,id]);
+  useEffect(()=>()=>previewListener.current?.(null),[]);
+  const viewed=editingBack ? back : targetView && hostTarget ? hostTarget : panel;
+  const shown=result?.pieces.find(p=>p.id===viewed.id) ?? viewed;
   const parts=result?.pieces.filter(p=>p.finishSource===piece.id && p.finishId===id) ?? [];
   const importedLiner=draft.pieces.find(p=>p.id===panel.nativeLiningId);
   const nativeLined = importedLiner || (piece.paper?.materialCuts?.some(c=>c.material==="fabric") && piece.paper.materialCuts.some(c=>c.material==="lining"));
@@ -131,26 +183,32 @@ function Editor({project,draft,piece,onApply,close}) {
       if(await onApply(discardFinishCuts(next,draft,calculated))!==false)close();
     } catch(e){setError(e.message);} finally{setWaiting(false);}
   }
-  const currentEdge=(definition.edges ?? [definition.edge])[0];
-  const finishedSelect=Array.from({length:panel.edgePaths.length},(_,i)=>(currentEdge+i)%panel.edgePaths.length);
   async function apply(remove=false) {
     if(waiting || !remove && !result)return;
     setWaiting(true);setError("");
     try {
       let next=candidate, calculated=result;
       if(remove) {
-        next={...project,settings:{...project.settings,customPieces:raw.map(p=>p.id===piece.id ? {...p,finishes:current.filter(f=>f.id!==id)}:p)}};
+        next=removeStudioFinish(project,piece.id,id);
         calculated=await api("pattern","POST",next);
       }
-      if(await onApply(discardFinishCuts(next,draft,calculated))!==false)close();
+      if(await onApply(discardFinishCuts(next,draft,calculated),remove ? null : {pieceId:piece.id,finishId:id})!==false)close();
     } catch(e){setError(e.message);}
     finally{setWaiting(false);}
   }
-  function setTarget(pieceId) {
+  function setTarget(pieceId, pickedEdge) {
     stopTape();
     setTargetView(!!pieceId);
     if(!pieceId){const {target,...rest}=closureGeometry(definition);setDefinition(rest);return;}
     const target=draft.pieces.find(p=>p.id===pieceId);
+    if(type==="zipper"){
+      const length=frontEdges.reduce((sum,i)=>sum+panel.edgeLengths[i],0);
+      const available=target.edgeLengths.map((len,i)=>({i,delta:Math.abs(len-length)}))
+        .filter(({i})=>!(target.fold && i===target.edgeLengths.length-1));
+      const edge=pickedEdge ?? available.sort((a,b)=>a.delta-b.delta)[0].i;
+      change({target:{pieceId,edges:[edge]}});
+      return;
+    }
     change({target:{pieceId,position:anchorOf(target,type),angle:0},closed:true});
   }
   function setPosition(point) {
@@ -158,8 +216,42 @@ function Editor({project,draft,piece,onApply,close}) {
     else change({position:point});
   }
   const editingTarget=targetView && !!hostTarget, positioned=editingTarget ? definition.target : definition;
+  const zipTarget=type==="zipper" && editingTarget;
+  function changeShownEdges(edges) {
+    if(zipTarget)change({target:{...definition.target,edges}});
+    else changeEdges(edges);
+  }
+  const shownDefinition=editingBack ? {...definition,edges:backEdges}
+    : zipTarget ? {...definition,edges:positioned.edges ?? [positioned.edge]} : definition;
   const pairedRow=type==="button" && editingTarget && definition.target.holeId;
+  useImperativeHandle(planPick,()=> (pieceId,xy,edge)=>{
+    if(waiting)return;
+    if(onEdge(type)) {
+      if(!Number.isInteger(edge))return;
+      if(pieceId===piece.id && !(panel.fold && edge===panel.edgePaths.length-1)){
+        setTargetView(false);changeEdges([edge],false);
+      } else if(back && pieceId===back.id) {
+        setTargetView(true);changeEdges([edge],true);
+      } else if(type==="zipper" && others.some(p=>p.id===pieceId)){
+        const mate=draft.pieces.find(p=>p.id===pieceId);
+        if(!(mate.fold && edge===mate.edgePaths.length-1))setTarget(pieceId,edge);
+      }
+      return;
+    }
+    if(!placed.has(type))return;
+    const point=xy.map(rnd);
+    if(drawingTape) {
+      if(pieceId===(editingTarget ? hostTarget.id : piece.id))drawTape(point);
+    } else if(pieceId===piece.id) {
+      setTargetView(false);change({position:point});
+    } else if(pieceId===hostTarget?.id && !definition.target.holeId) {
+      setTargetView(true);change({target:{...definition.target,position:point}});
+    }
+  });
   const holeRows=raw.find(p=>p.id===hostTarget?.id)?.finishes?.filter(f=>f.type==="buttonhole") ?? [];
+  const reservedRows=new Set(raw.flatMap(p=>(p.finishes ?? [])
+    .filter(f=>!(p.id===piece.id && editing && f.id===id) && f.target?.pieceId===hostTarget?.id && f.target?.holeId)
+    .map(f=>f.target.holeId)));
   function drawTape(point) {
     if(!tapeStart){setTapeStart(point);return;}
     const dx=point[0]-tapeStart[0], dy=point[1]-tapeStart[1], length=Math.hypot(dx,dy);
@@ -178,32 +270,54 @@ function Editor({project,draft,piece,onApply,close}) {
   }
   const number=(key,label,min,max,unit="cm",step="any")=><Fields key={key} label={label} min={min} max={max} unit={unit} step={step}
     value={definition[key]} update={v=>changeNumber(key,v)}/>;
-  return <div className="studio-finish-editor">
+  return <div className="studio-finish-editor finish-form"><div className="finish-form-body">
     {nativeLined && <div className="finish-native"><span>{importedLiner ? "Gabarit de doublure du modèle · "+importedLiner.name : "Ce gabarit comprend déjà une coupe en doublure."}</span>
       <button type="button" className="outline" disabled={waiting} onClick={removeNative}>Retirer la doublure du patron</button></div>}
-    {current.length>0 && <div className="finish-existing" role="group" aria-label="Finitions de la pièce">
-      {current.map((f,i)=><button type="button" key={f.id} aria-pressed={editing&&id===f.id} onClick={()=>choose(f.type,f)}>{names[f.type]} {i+1}</button>)}
-      <button type="button" aria-pressed={!editing} onClick={()=>choose(piece.paper || current.some(f=>f.type==="hem")?"button":"hem")}>+ Nouvelle finition</button></div>}
+    {!docked && current.length>0 && <div className="finish-existing" role="group" aria-label="Finitions de la pièce">
+      {current.map((f,i)=><button type="button" key={f.id} aria-pressed={editing&&id===f.id} onClick={()=>choose(f.type,f)}>{finishLabel(f)} {i+1}</button>)}
+      <button type="button" aria-pressed={!editing} onClick={()=>choose(firstType)}>+ Nouvelle finition</button></div>}
     <div className="finish-columns"><div className="finish-settings">
-      <label>Finition<select value={type} onChange={e=>choose(e.target.value,editing ? {...initial(panel,e.target.value),id}:null)}>{Object.entries(names).map(([v,n])=>
+      <label>Finition<select value={type} onChange={e=>choose(e.target.value,editing ? {...initial(panel,e.target.value,edgeIndex),id,...(definition.name && {name:definition.name})}:null)}>{Object.entries(finishTypes).map(([v,n])=>
         <option key={v} value={v} disabled={v==="lining"&&hasLining(piece,draft)&&!(editing&&type==="lining")}>{n}</option>)}</select></label>
-      {onEdge(type) && <div className="finish-nums"><label>Premier bord<select value={currentEdge} onChange={e=>changeEdge(+e.target.value)}>
-        {panel.edgePaths.map((path,i)=><option key={i} value={i}>Bord {i+1} · {rnd(panel.edgeLengths[i])} cm</option>)}</select></label>
-        <label>Dernier bord<select value={(definition.edges ?? [definition.edge]).at(-1)} onChange={e=>{
-          const end=finishedSelect.indexOf(+e.target.value);change({edges:finishedSelect.slice(0,end+1)});
-        }}>{finishedSelect.map(i=><option key={i} value={i}>Bord {i+1}</option>)}</select></label></div>}
+      <label>Nom dans le projet<input type="text" maxLength="64" value={definition.name ?? ""} placeholder={finishLabel({...definition,name:""})} onChange={e=>change({name:e.target.value})}/></label>
+      {onEdge(type) && type!=="collar" && type!=="zipper" && <EdgeRange panel={panel} edges={frontEdges} change={changeEdges}/>}
       {type==="hem" && number("depth","Profondeur du rentré",.3,12)}
-      {type==="collar" && <div className="finish-nums">{number("height","Hauteur du pied",1,12)}
+      {type==="topstitch" && <div className="finish-nums">
+        {number("offset","Distance au bord",.1,3)}{number("spacing","Longueur de point",.1,1)}
+        <label>Nombre de rangs<select value={definition.rows??1} onChange={e=>change({rows:Number(e.target.value)})}><option value={1}>Simple</option><option value={2}>Double · 4 mm</option></select></label>
+        <label>Couleur du fil<input type="color" value={definition.color??"#a76b38"} onChange={e=>change({color:e.target.value})}/></label>
+      </div>}
+      {type==="collar" && <><label>Forme du col<select value={definition.shape ?? "straight"} onChange={e=>changeCollarShape(e.target.value)}>
+        {Object.entries(collarShapes).map(([key,title])=><option value={key} key={key}>{title}</option>)}</select></label>
+        {definition.shape && definition.shape!=="straight" && <label>Montage du col<select value={definition.backNeck ? "full" : "edge"} onChange={e=>selectBack(e.target.value==="full" ? backs[0] : null)}>
+          <option value="edge">Bord seul</option><option value="full" disabled={!backs.length}>Encolure devant et dos</option></select></label>}
+        {definition.backNeck && <label>Pièce dos<select value={back?.id ?? ""} onChange={e=>selectBack(backs.find(b=>b.panel.id===e.target.value))}>
+          {!back && <option value="" disabled>Pièce dos à valider</option>}
+          {backs.map(({panel:p})=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        {back && <div className="finish-neck-sides" role="group" aria-label="Encolure à régler">
+            <button type="button" aria-pressed={!editingBack} onClick={()=>setTargetView(false)}>Bords devant</button>
+            <button type="button" aria-pressed={editingBack} onClick={()=>setTargetView(true)}>Bords dos</button>
+          </div>}
+        <EdgeRange panel={editingBack ? back : panel} edges={editingBack ? backEdges : frontEdges}
+          openChain={!!back} change={changeEdges}/>
+        {editingBack && <label>Sens de montage du dos<select value={definition.backNeck.reverse==null ? "auto" : String(definition.backNeck.reverse)}
+          onChange={e=>{const {reverse,...neck}=definition.backNeck;change({backNeck:e.target.value==="auto" ? neck : {...neck,reverse:e.target.value==="true"}});}}>
+          <option value="auto">Automatique</option><option value="false">Suivre les bords</option><option value="true">Inverser</option></select></label>}
+        <div className="finish-nums">{number("height","Hauteur du pied",1,12)}
+        {definition.shape && definition.shape!=="straight" && <Fields label="Hauteur du tombant" value={definition.fallHeight ?? 5} min={1} max={16} update={fallHeight=>change({fallHeight})}/>}
         <Fields label="Rabattement du tombant" value={definition.foldAngle ?? 155} min={0} max={180}
-          unit="°" update={foldAngle=>change({foldAngle})}/></div>}
-      {type==="pocket" && <><label>Forme de poche<select value={definition.shape} onChange={e=>change({shape:e.target.value})}>
-        <option value="square">Rectangulaire</option><option value="round">Fond arrondi</option><option value="point">Fond en pointe</option></select></label>
+          unit="°" update={foldAngle=>change({foldAngle})}/></div></>}
+      {type==="pocket" && <><label>Forme de poche<select value={definition.shape ?? "square"} onChange={e=>change({shape:e.target.value})}>
+        {Object.entries(pocketShapes).map(([key,title])=><option value={key} key={key}>{title}</option>)}</select></label>
         <div className="finish-nums">{number("width","Largeur",2,60)}{number("height","Hauteur",2,65)}{number("depth","Rentré du haut",.5,6)}</div></>}
       {type==="fly" && <div className="finish-nums">{number("length","Longueur de glissière",4,36)}{number("width","Largeur du parement",1.5,8)}</div>}
       {["button","buttonhole"].includes(type) && <div className="finish-nums">{type==="button"?number("diameter","Diamètre",.3,6):number("length","Longueur de fente",.3,10)}
         {number("count","Nombre",1,16,"","1")}{definition.count>1 && number("spacing","Entraxe",.5,40)}</div>}
+      {type==="button" && <div className="finish-nums"><label>Perçage<select value={definition.holes ?? 4} onChange={e=>change({holes:Number(e.target.value)})}>
+        <option value={2}>2 trous</option><option value={4}>4 trous</option></select></label>
+        <label>Couleur du bouton<input type="color" value={definition.color ?? classicButtonColor} onChange={e=>change({color:e.target.value})}/></label></div>}
       {secured(type)&&<label>Pièce en regard<select value={definition.target?.pieceId ?? ""} onChange={e=>setTarget(e.target.value)}>
-        <option value="">Aucune liaison</option>{others.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
+        <option value="">{type==="zipper" ? "Choisir le second pan" : "Aucune liaison"}</option>{others.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
       {hostTarget && <><label>Positionner sur<select value={editingTarget?"target":"source"} onChange={e=>{stopTape();setTargetView(e.target.value==="target");}}>
         <option value="source">{piece.name}</option><option value="target">{hostTarget.name} · en regard</option></select></label>
         {type==="button" && <label>Boutonnières en regard<select value={definition.target.holeId ?? ""} onChange={e=>{
@@ -211,9 +325,17 @@ function Editor({project,draft,piece,onApply,close}) {
           change({target:e.target.value ? {...target,holeId:e.target.value} : {...target,position:target.position ?? anchorOf(hostTarget,type)}});
           setTargetView(true);
         }}><option value="">Créer les boutonnières correspondantes</option>
-          {holeRows.map((row,i)=><option value={row.id} key={row.id} disabled={(row.count??1)!==(definition.count??1)}>
-            Rangée {i+1} · {row.count??1} boutonnière(s)</option>)}</select></label>}
+          {holeRows.map((row,i)=><option value={row.id} key={row.id} disabled={reservedRows.has(row.id)||(row.count??1)!==(definition.count??1)}>
+            {row.name?.trim() || "Rangée "+(i+1)} · {row.count??1} {(row.count??1)>1 ? "boutonnières" : "boutonnière"}{reservedRows.has(row.id) ? " · déjà associée" : ""}</option>)}</select></label>}
         <ClosureControls finish={definition} label="À l’essayage" change={change}/></>}
+      {type==="zipper" && <>
+        <EdgeRange panel={viewed} edges={shownDefinition.edges ?? [shownDefinition.edge]} openChain change={changeShownEdges}/>
+        <label>Sens du ruban<select value={positioned.reverse==null ? "auto" : String(positioned.reverse)} onChange={e=>{
+          const {reverse,...ref}=positioned;
+          if(e.target.value!=="auto")ref.reverse=e.target.value==="true";
+          if(editingTarget)change({target:ref});else setDefinition(ref);
+        }}><option value="auto">Automatique</option><option value="false">Suivre les bords</option><option value="true">Inverser les bords</option></select></label>
+      </>}
       {type==="fly" && <button type="button" className="outline" aria-pressed={drawingTape} onClick={()=>{
         if(drawingTape)stopTape();else {setDrawingTape(true);setError("");}
       }}>{drawingTape ? "Annuler le tracé du ruban" : editingTarget ? "Tracer le second ruban" : "Tracer le premier ruban"}</button>}
@@ -225,24 +347,37 @@ function Editor({project,draft,piece,onApply,close}) {
       {type==="lining" && <><p>La doublure suit le contour de la pièce avec ses marges et son droit-fil. Son plan de coupe utilise la matière Doublure.</p>
         {!editing && others.filter(p=>!hasLining(p,draft)).length>0 && <fieldset><legend>Doubler aussi</legend>{others.filter(p=>!hasLining(p,draft)).map(p=>
           <label className="finish-check" key={p.id}><input type="checkbox" checked={extraIds.includes(p.id)} onChange={e=>setExtraIds(e.target.checked ? [...extraIds,p.id] : extraIds.filter(id=>id!==p.id))}/>{p.name}</label>)}</fieldset>}</>}
-    </div><div className="finish-preview"><Sheet panel={shown} finish={definition} target={editingTarget}
-      tapeStart={tapeStart} update={drawingTape?drawTape:onEdge(type)?changeEdge:placed.has(type)&&!pairedRow?setPosition:null}/>
+    </div><div className="finish-preview"><h3>{editingBack ? "Encolure dos" : editingTarget ? "Pièce en regard" : "Pièce support"}<span>{shown.name}</span></h3><Sheet panel={shown}
+      finish={shownDefinition} target={editingTarget}
+      tapeStart={tapeStart} update={drawingTape?drawTape:onEdge(type)?i=>changeShownEdges([i]):placed.has(type)&&!pairedRow?setPosition:null}/>
       <p>{drawingTape ? (!tapeStart ? "Clique sur le haut du ruban." : editingTarget ? "Clique vers la base. La longueur suit le premier ruban." : "Clique sur la base de la glissière.") :
-        (editingTarget?"En regard · ":"")+shown.name+(onEdge(type)?" · clique sur un bord":placed.has(type)&&!pairedRow?" · clique pour placer la finition":"")}</p>
-      {parts.length>0 && <div className="finish-parts">{parts.map(p=><figure key={p.id}><Sheet compact panel={p}/><figcaption>{p.name} · ×{p.quantity}</figcaption></figure>)}</div>}
-    </div></div>
+        type==="zipper"?"Sur le plan, clique sur un bord de chaque pan pour y poser les rubans.":onEdge(type)?"Clique sur le premier bord de montage.":placed.has(type)&&!pairedRow?"Clique sur la pièce pour placer la finition.":null}</p>
+      {parts.length>0 && <><h3>Gabarits de coupe</h3><div className="finish-parts">{parts.map(p=><figure key={p.id}><Sheet compact panel={p}/><figcaption>{p.name.replace(" · "+piece.name,"")} · ×{p.quantity}</figcaption></figure>)}</div></>}
+    </div></div></div>
     {(error || active?.error) && <p role="alert" className="inline-error">{error || active.error}</p>}
-    <div className="dialog-actions">{editing && <button type="button" className="outline" disabled={waiting} onClick={()=>apply(true)}>Supprimer la finition</button>}
+    <div className="dialog-actions">{editing && <button type="button" className="outline finish-delete" aria-label="Supprimer la finition" title="Supprimer la finition" disabled={waiting} onClick={()=>apply(true)}>{docked ? <Trash2 size={15}/> : "Supprimer la finition"}</button>}
+      {docked && <button type="button" className="outline finish-cancel" onClick={close}>Annuler</button>}
       <button type="button" className="primary" disabled={!result||waiting||drawingTape} onClick={()=>apply()}>{editing?"Enregistrer la finition":"Ajouter au patron"}</button></div>
   </div>;
 }
 
-export function StudioFinishes({project,draft,pieceId,onApply,close}) {
+export function StudioFinishes({project,draft,pieceId,finishId,edgeIndex,docked=false,planPick,onApply,onPreview,close}) {
   const options=project.settings.customPieces.filter(p=>p.closed!==false && draft?.pieces?.some(d=>d.id===p.id));
   const [id,setId]=useState(pieceId);
   const piece=options.find(p=>p.id===id) ?? options[0];
-  return <Dialog title="Finitions et doublure" close={close} wide><div className="studio-finish-editor">
+  const heading=useRef(null);
+  useEffect(()=>{if(docked)heading.current?.focus({preventScroll:true});},[docked]);
+  const body=<div className="studio-finish-editor finish-piece-editor">
     {piece ? <><label>Pièce support<select value={piece.id} onChange={e=>setId(e.target.value)}>{options.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-      <Editor key={piece.id} project={project} draft={draft} piece={piece} onApply={onApply} close={close}/></>
-      : <p>Ferme le contour d’une pièce pour y ajouter une finition.</p>}</div></Dialog>;
+      <Editor key={piece.id} project={project} draft={draft} piece={piece} finishId={piece.id===pieceId ? finishId : null}
+        edgeIndex={piece.id===pieceId ? edgeIndex : null} docked={docked} planPick={planPick} onPreview={onPreview} onApply={onApply} close={close}/></>
+      : <p>Ferme le contour d’une pièce pour y ajouter une finition.</p>}</div>;
+  if(docked) return <section id="studio-objects" className="studio-finish-dock" aria-label="Éditeur de finition" onKeyDown={e=>{
+    if(e.key==="Escape" && e.target.tagName!=="SELECT"){e.stopPropagation();close();}
+  }}>
+    <header><button type="button" onClick={close} title="Revenir aux objets" aria-label="Revenir aux objets"><ArrowLeft size={16}/></button>
+      <h2 tabIndex="-1" ref={heading}>{finishId ? "Modifier la finition" : "Ajouter une finition"}</h2></header>
+    {body}
+  </section>;
+  return <Dialog title="Finitions et doublure" close={close} wide>{body}</Dialog>;
 }

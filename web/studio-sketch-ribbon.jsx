@@ -15,11 +15,11 @@ const definitions = {
   "conic-three":["Courbe conique","arc"],"spline-fit":["Spline par points","spline","S"],
   "curve-through":["Courbe par trois points","spline"], "curve-bezier":["Bézier à deux poignées","bezier","B"],
   "internal-line":["Ligne droite interne","axis"],"internal-curve":["Courbe interne","spline"],"internal-bezier":["Bézier interne","bezier"],
-  "sketch-point":["Point de construction","point"],"sketch-text":["Texte de repère","text"], mirror:["Symétrie miroir du tracé","mirror"],
+  "sketch-point":["Point de construction","point"],"sketch-text":["Texte de repère","text"], mirror:["Symétrie miroir du tracé","mirror"], "mirror-piece":["Symétrie de pièce entière","mirror"],
   "rectangular-pattern":["Réseau rectangulaire","grid"], "circular-pattern":["Réseau circulaire","orbit"], "project-trace":["Projeter un tracé","project"],
   dimension:["Cote d’esquisse","dimension","D"],measure:["Mesurer deux points","ruler","M"],
   fillet:["Congé","fillet","F"], chamfer:["Chanfrein","chamfer"], offset:["Décaler","offset","O"],
-  trim:["Ajuster","split","T"], split:["Diviser un bord","divide"], trash:["Supprimer la sélection","trash"], transform:["Redimensionner / symétrie","size"],
+  trim:["Ajuster","split","T"], split:["Diviser un bord","divide"], "split-piece":["Couper la pièce en deux","split"], trash:["Supprimer la sélection","trash"], transform:["Redimensionner / symétrie","size"],
   "constraint-coincident":["Coïncidence","point"],"constraint-horizontal":["Horizontal","horizontal","H"],"constraint-vertical":["Vertical","vertical"],
   "constraint-tangent":["Tangence","tangent"],"constraint-parallel":["Parallèle","parallel"],"constraint-perpendicular":["Perpendiculaire","perpendicular"],"constraint-fix":["Fixer / libérer","fix"]
 };
@@ -32,7 +32,7 @@ const groups = [
     "ellipse-axes","slot-centers",family("Spline","spline",["spline-fit","curve-through","curve-bezier"]),"conic-three",
     family("Tracé interne","axis",["internal-line","internal-curve","internal-bezier"]),"sketch-point","sketch-text",
     null,"mirror","rectangular-pattern","circular-pattern","project-trace",null,"dimension","measure"]},
-  {id:"modify",label:"Modifier",quick:["fillet","trim","offset"],items:["fillet","chamfer","trim","split","offset","transform","mirror",null,"trash"]},
+  {id:"modify",label:"Modifier",quick:["fillet","trim","offset"],items:["fillet","chamfer","trim","split","split-piece","offset","transform","mirror","mirror-piece",null,"trash"]},
   {id:"constrain",label:"Contraintes",quick:["constraint-horizontal","constraint-perpendicular","constraint-tangent"],items:[
     "constraint-coincident","constraint-horizontal","constraint-vertical","constraint-parallel","constraint-perpendicular","constraint-tangent","constraint-fix"]}
 ];

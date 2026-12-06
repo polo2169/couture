@@ -13,6 +13,12 @@ export function garmentObj(surfaces, pieces) {
     group.add(panel);
     if (details) {
       const finishes=details.group.clone(true);
+      const guides=[];
+      finishes.traverse(node=>{
+        if(node.userData.assemblyGuide)guides.push(node);
+        if(node.userData.mountedAtOrigin)node.position.set(0,0,0);
+      });
+      for(const guide of guides)guide.removeFromParent();
       finishes.name=panel.name+" · finitions";
       finishes.visible=true;
       panel.add(finishes);

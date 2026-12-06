@@ -1,4 +1,4 @@
-import { followFinishTargets, relinkFinishes, remapFinishEdges } from "./studio-finish-edit.js";
+import { followBackNeckVertices, followFinishTargets, relinkFinishes, remapFinishEdges } from "./studio-finish-edit.js";
 import { cleanSketchConstraints, constrainSketchDrag, remapSketchConstraints } from "./studio-sketch-constraints.js";
 // A curve belongs to its starting vertex, including the closing edge.
 export const isDrawingClosed = piece => Boolean(piece && piece.closed !== false);
@@ -217,10 +217,11 @@ export function drawingProject(project, prior, next) {
     ? pieces.flatMap(p => p.id === prior.id ? next ? [next] : [] : [p])
     : next ? [...pieces, next] : pieces;
   const settings = {...project.settings, customPieces:exists ? followFinishTargets(customPieces,prior,next) : customPieces};
+  if(exists)settings.customPieces=followBackNeckVertices(settings.customPieces,prior,next);
   if (settings.customSeams && (!next || isDrawingClosed(prior) !== isDrawingClosed(next) || prior.vertices.length !== next.vertices.length))
     settings.customSeams = settings.customSeams.filter(s => s.a.pieceId !== prior.id && s.b.pieceId !== prior.id);
   if (!next) {
-    settings.customPieces = settings.customPieces.map(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id)
+    settings.customPieces = settings.customPieces.map(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id || f.backNeck?.pieceId===prior.id)
       ? {...p,finishes:relinkFinishes(p.finishes,id=>id===prior.id ? null : id)} : p);
     // A cut instance is "piece:1" or "lining/piece:1" on a shared bolt.
     const belongsToPiece = key => key.split("/").at(-1).split(":")[0] === prior.id;

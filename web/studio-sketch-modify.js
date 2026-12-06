@@ -1,4 +1,5 @@
 import { isDrawingClosed } from "./custom-drawing-geometry.js";
+import { remapBackNecks } from "./studio-finish-edit.js";
 import { transformSubject } from "./studio-transform.js";
 import { remapSketchConstraints } from "./studio-sketch-constraints.js";
 import { offsetSketch } from "./studio-sketch-modify-offset.js";
@@ -55,13 +56,13 @@ function reshapeCorner(project,piece,index,operation,distance) {
     if (f < -1e-8 || f>1+1e-8) throw new Error("Un cran se trouve dans l’angle à retirer. Déplace le cran ou réduis la dimension.");
     return {...n,edge:edge(n.edge),fraction:Math.max(0,Math.min(1,f))};
   });
+  const mapChain=edges=>edges.flatMap((e,j)=>e===before && (edges[j+1]===index || edges.length===count)
+    ? [edge(e),...newEdges] : [edge(e)]);
   if (piece.finishes) next.finishes=piece.finishes.map(f=>{
-    if (f.type!=="hem" && f.type!=="collar") return f;
+    if (!["hem","collar","topstitch","zipper"].includes(f.type)) return f;
     const edges=f.edges ?? [f.edge];
-    const mapped=edges.flatMap((e,j)=>e===before && (edges[j+1]===index || edges.length===count)
-      ? [edge(e),...newEdges] : [edge(e)]);
     const {edge:old,...rest}=f;
-    return {...rest,edges:mapped};
+    return {...rest,edges:mapChain(edges)};
   });
   if (piece.paper) {
     const period=piece.paper.vertices.length, times=piece.paperPositions ?? vertices.map((_,i)=>i);
@@ -78,6 +79,7 @@ function reshapeCorner(project,piece,index,operation,distance) {
     return [ref];
   });
   const settings={...project.settings,customPieces:project.settings.customPieces.map(p=>p.id===piece.id ? next : p)};
+  settings.customPieces=remapBackNecks(settings.customPieces,piece.id,mapChain);
   const remap=ref=>ref.pieceId===piece.id ? {...ref,edge:edge(ref.edge)} : ref;
   if (settings.customSeams) settings.customSeams=settings.customSeams.map(s=>({...s,a:remap(s.a),b:remap(s.b)}));
   return {project:{...project,settings},pieceId:piece.id,selection:{id:piece.id,kind:"edge",index}};

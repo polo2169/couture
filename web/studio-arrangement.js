@@ -43,12 +43,14 @@ function wrappedArrangement(piece,mount,d,body) {
   const center = (Math.min(...xs)+Math.max(...xs))/2, top = Math.min(...ys);
   const height = Math.max(...ys)-top;
   const limb = mount.zone === "leftArm" || mount.zone === "rightArm";
-  let origin, radius, down, side = new Vector3(1,0,0), forward = new Vector3(0,0,1);
+  let origin, radius, down, elbowDistance, forearmBend, side = new Vector3(1,0,0), forward = new Vector3(0,0,1);
   if (limb) {
-    const {shoulder,elbow} = armLandmarks(d);
+    const {shoulder,elbow,wrist} = armLandmarks(d);
     const sign = mount.zone === "leftArm" ? 1 : -1;
-    shoulder.x *= sign; elbow.x *= sign;
-    down = elbow.sub(shoulder).normalize();
+    shoulder.x *= sign; elbow.x *= sign; wrist.x *= sign;
+    down = elbow.clone().sub(shoulder).normalize();
+    elbowDistance = shoulder.distanceTo(elbow)-d.biceps*.03;
+    forearmBend = wrist.sub(elbow).normalize().sub(down);
     side = down.clone().cross(forward).negate().normalize();
     forward = side.clone().cross(down).negate().normalize();
     radius = d.biceps/tau + 2.3;
@@ -80,9 +82,14 @@ function wrappedArrangement(piece,mount,d,body) {
     // towards the hem so a sleeve starts square to the upper-arm axis.
     const blend = 1 - Math.min(1,Math.max(0,((p.y-top)/height-.50)*2));
     const scooped = limb ? d.biceps*.18*blend*(1-Math.sin(angle)*Math.sign(origin.x)) : 0;
-    return origin.clone().addScaledVector(down,p.y-top+mount.y+scooped)
+    const length=p.y-top+mount.y+scooped;
+    const position=origin.clone().addScaledVector(down,length)
       .addScaledVector(side,radius*Math.sin(angle)).addScaledVector(forward,radius*Math.cos(angle))
       .addScaledVector(radial,mount.ease);
+    // Continue along the fitted forearm after the elbow when placing a cuff
+    // or a long sleeve. The wrist lies forward of the upper-arm cylinder.
+    if(limb && length>elbowDistance)position.addScaledVector(forearmBend,length-elbowDistance);
+    return position;
   }
   return {at,limb,pelvic,radial,across,down};
 }

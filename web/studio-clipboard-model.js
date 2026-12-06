@@ -3,6 +3,7 @@ import { curveControls, drawingProject, edgeCount, edgeOf, isDrawingClosed } fro
 import { draftPart, removeDraftPart } from "./studio-sketch-stroke-edit.js";
 import { removePatternSelection } from "./studio-remove.js";
 import { newPieceId } from "./studio-drafting.js";
+import { nativeLiningSource } from "./studio-native-lining.js";
 import { internalBounds, selectionBounds, transformInternal } from "./studio-transform.js";
 import { cleanSketchConstraints, remapSketchConstraints } from "./studio-sketch-constraints.js";
 import { appendPieceStroke, pieceStrokes } from "./studio-sketch-strokes.js";
@@ -122,14 +123,14 @@ export function copySketch(project, selection, pieceIds, layouts, fabricOf) {
       const explicit=pieceFabrics["lining/"+piece.id];
       fabrics.lining={explicit:Boolean(explicit),spec:fabricOf?.(project,piece.id,"lining") ?? explicit};
     }
-    const legacyHost = piece.id.slice(0,-6);
-    const nativeHost = piece.nativeLiningFor ?? (piece.paper?.materialCuts?.every(c=>c.material==="lining")
-      && ["frontLining","pocketLining"].includes(piece.id) && customPieces.some(p=>p.id===legacyHost && p.paper?.materialCuts?.some(c=>c.material==="fabric"))
-      ? legacyHost : null);
+    const nativeHost=nativeLiningSource(piece,customPieces);
     return {piece:nativeHost ? {...piece,nativeLiningFor:nativeHost} : piece, origin:originOf(piece,layouts), mount:customMounts[piece.id], fabrics, finishFabrics,
       allowance:piece.allowance ?? project.settings.allowance ?? 1};
   });
-  return clone({kind:"pieces",items,seams:customSeams.filter(s=>ids.has(s.a.pieceId) && ids.has(s.b.pieceId))});
+  const dimensionLinks=(project.settings.dimensionLinks??[]).filter(link=>
+    [link.target,...link.sources].every(ref=>ids.has(ref.pieceId)));
+  return clone({kind:"pieces",items,seams:customSeams.filter(s=>ids.has(s.a.pieceId) && ids.has(s.b.pieceId)),
+    ...(dimensionLinks.length && {dimensionLinks})});
 }
 
 function groupBounds(items) {
@@ -181,7 +182,7 @@ function pastePieces(project, payload, layouts, at, fabricOf) {
       }
     }
     for (const itemFabric of item.finishFabrics ?? []) {
-      if (!/^[a-z]+$/.test(itemFabric.material) || !/^:[A-Za-z][A-Za-z0-9-]{0,48}-(pocket|shield|facing|collar|lining)$/.test(itemFabric.suffix)) throw asTextError();
+      if (!/^[a-z]+$/.test(itemFabric.material) || !/^:[A-Za-z][A-Za-z0-9-]{0,48}-(pocket|shield|facing|collar|stand|lining)$/.test(itemFabric.suffix)) throw asTextError();
       fabrics[itemFabric.material+"/"+id+itemFabric.suffix]=clone(itemFabric.spec);
     }
     return piece;
@@ -198,10 +199,15 @@ function pastePieces(project, payload, layouts, at, fabricOf) {
     if (!ids.has(ref?.pieceId)) throw asTextError();
     return {...ref,pieceId:ids.get(ref.pieceId)};
   };
+  // Keep formulas entirely within a copied selection. An independent copy
+  // must never drive an edge of the source garment, even across projects.
+  const copiedLinks=(payload.dimensionLinks??[]).map(link=>({...link,
+    target:copiedEnd(link.target),sources:link.sources.map(copiedEnd)}));
   const joined = payload.seams.map(s=>({...s,a:copiedEnd(s.a),b:copiedEnd(s.b)}));
   // Stable origins preserve the placement of unpinned originals when the auto-layout changes column count.
   const baseline = existing.map(({piece,origin})=>piece.sheetOrigin ? piece : {...piece,sheetOrigin:[...origin]});
   const next = {...project,settings:{...settings,customPieces:[...baseline,...copies],customSeams:[...oldSeams,...joined],
+    ...(copiedLinks.length && {dimensionLinks:[...(settings.dimensionLinks??[]),...copiedLinks]}),
     ...(Object.keys(mounts).length && {customMounts:mounts}), ...(Object.keys(fabrics).length && {pieceFabrics:fabrics})}};
   const newIds = copies.map(p=>p.id);
   return {project:next,selection:{id:newIds.at(-1),kind:"body"},pieceIds:newIds};

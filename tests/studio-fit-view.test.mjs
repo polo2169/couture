@@ -69,6 +69,21 @@ test("arrangement guides pair reversed edge samples and follow the moving pieces
   assert.equal(position.count,6); near(position.getX(0),12*.18); near(position.getX(1),12*.82);
   b.mesh.position.y=8; guide.update(); near(position.getY(1),8); guide.dispose();
 });
+test("les guides de montage relient les deux rubans et suivent le déplacement de chaque pan",()=>{
+  const g=strip();
+  const side=()=>({mesh:{geometry:g,position:new Vector3()},panel:{geometry:g}});
+  const a=side(), b=side(), links=[{type:"zipper",pieceId:"a",targetId:"b",
+    points:[[12,0],[12,-12]],targetPoints:[[0,0],[0,-12]]}];
+  b.mesh.position.z=5;
+  const guide=sewingGuides({},new Map([["a",a],["b",b]]),links);
+  const positions=guide.lines.geometry.attributes.position;
+  assert.equal(positions.count,4);
+  near(positions.getX(0),12);near(positions.getX(1),0);
+  near(positions.getY(2),12);near(positions.getY(3),12);
+  near(positions.getZ(3),5);
+  b.mesh.position.z=9;guide.update();near(positions.getZ(3),9);
+  guide.dispose();g.dispose();
+});
 test("OBJ contains only the named worn panels with centimetre coordinates, UVs and offset faces",()=>{
   const group=new Group(), surfaces=new Map();
   for (const id of ["front","back"]) {

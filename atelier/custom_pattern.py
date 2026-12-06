@@ -153,9 +153,11 @@ def _cut(seam, allowance, name):
     return points
 
 
-def _line_in_piece(start, end, outline):
-    """Check each span between boundary crossings, including concave cutouts."""
+def _boundary_spans(start, end, outline):
+    """Partition a line at the outline, treating points on its boundary as inside."""
     dx, dy = end[0]-start[0], end[1]-start[1]
+    if not dx and not dy:
+        return
     segments = list(zip(outline, outline[1:] + outline[:1]))
     stops = [0, 1]
     for a, b in segments:
@@ -177,9 +179,13 @@ def _line_in_piece(start, end, outline):
             continue
         t = (lo+hi)/2
         p = [start[0]+t*dx, start[1]+t*dy]
-        if not _inside(p, outline) and not any(_distance_sq(p,a,b) < 1e-10 for a,b in segments):
-            return False
-    return True
+        inside = _inside(p, outline) or any(_distance_sq(p,a,b) < 1e-10 for a,b in segments)
+        yield lo, hi, inside
+
+
+def _line_in_piece(start, end, outline):
+    """Check each span between boundary crossings, including concave cutouts."""
+    return all(inside for _, _, inside in _boundary_spans(start, end, outline))
 
 
 def _oval_mark(line, number, name, seam):
@@ -429,13 +435,13 @@ def custom_pattern(project):
         piece = pieces.get(source["id"])
         if piece is None:
             continue
-        extras, steps, supplies = apply_finishes(source, piece, source.get("allowance", allowance))
+        extras, steps, supplies = apply_finishes(source, piece, source.get("allowance", allowance), pieces, seams, ids)
         if len(ready)+len(extras)>144:
             raise ValueError("Le patron peut contenir jusqu’à 144 gabarits de coupe avec ses finitions.")
         ready.extend(extras)
         finish_steps.extend(steps)
         finish_supplies.extend(supplies)
-    links = finish_links(raw, pieces)
+    links = finish_links(raw, pieces, seams)
     max_width = width / (2 if folded else 1)
     too_wide = next((p for p in ready if _bounds(p["points"])[2] - _bounds(p["points"])[0] > max_width + 1e-6), None)
     extra = {}

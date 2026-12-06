@@ -30,8 +30,9 @@ function skinAt(section,angle,y,clearance) {
 // The upper ring follows the actual waist and seat around both sides of the
 // pelvis. Each thigh has its own lower ring. Across the fork the two charts
 // interpolate over the upper thigh to turn the centre edges into inseams.
-export function measuredLegGuides(skin,d) {
-  const levels=mannequinLegLevels(d), charts=skinSections(skin,levels.crotch);
+export function measuredLegGuides(skin,d,charts) {
+  const levels=mannequinLegLevels(d);
+  charts ??= skinSections(skin,levels.crotch);
   const trunk=charts.get("trunk");
   const rings=new Map();
   function ring(side,y) {

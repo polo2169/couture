@@ -6,7 +6,7 @@ import { copySketch, decodeSketch, encodeSketch, pasteSketch } from "../web/stud
 import { applySketchModification } from "../web/studio-sketch-modify.js";
 import { internalLinePath, internalLineLabel } from "../web/studio-shapes.js";
 import { selectionBounds, internalBounds, mirrorTransform, sizeTransform, transformInternal, transformSelection, transformSubject } from "../web/studio-transform.js";
-import { mirrorSketchCopy } from "../web/studio-mirror-copy.js";
+import { mirrorSketchCopy, mirrorWholePanel } from "../web/studio-mirror-copy.js";
 
 const close = (x,y,tolerance=1e-5) => assert.ok(Math.abs(x-y) <= tolerance,`${x} ≠ ${y}`);
 const rect = {id:"front",vertices:[[0,0],[20,0],[20,15],[0,15]],closed:true};
@@ -142,7 +142,7 @@ test("mirror copy keeps the original and reflects the second panel about the cho
   assert.equal(piece.sheetOrigin,undefined);
 });
 
-test("vertical copies of centred panels stage on the other face, horizontal copies keep their mount",()=>{
+test("centred mirrored panels stay on the original side of the torso",()=>{
   const piece={...rect,name:"Dos"},layouts=new Map([["front",[55,8]]]);
   const mount={face:"back",zone:"torso",x:0,y:3};
   const project={settings:{customPieces:[piece],customMounts:{front:mount}}};
@@ -150,7 +150,7 @@ test("vertical copies of centred panels stage on the other face, horizontal copi
     const matrix=mirrorTransform(axis,6);
     const copy=mirrorSketchCopy(project,transformSelection(piece,null,matrix),null,matrix,layouts);
     const panel=copy.project.settings.customPieces.at(-1);
-    assert.deepEqual(copy.project.settings.customMounts[panel.id],axis==="horizontal" ? mount : {...mount,face:"front"});
+    assert.deepEqual(copy.project.settings.customMounts[panel.id],mount);
     assert.deepEqual(panel.sheetOrigin,[55,8]);
     assert.deepEqual(panel.vertices[0],axis==="horizontal" ? [0,12] : [12,0]);
   }
@@ -185,4 +185,34 @@ test("a mirrored oval stays on its reopened panel",()=>{
   const copy=mirrorSketchCopy(project,transformSelection(piece,part,matrix),part,matrix);
   assert.deepEqual(copy.selection,{id:piece.id,kind:"internal",index:1});
   assert.deepEqual(copy.project.settings.customPieces[0].internalLines[1],{type:"ellipse",center:[10,5],radii:[2,1]});
+});
+
+test('la symétrie entière reflète le gabarit et sa doublure, transfère le biais, les repères et les coutures internes',()=>{
+  const paper={vertices:rect.vertices,points:[[-1,-1],[21,-1],[21,16],[-1,16]],grain:[[8,3],[8,11]],
+    fold:false,pair:true,quantity:2,materialCuts:[{material:'fabric',quantity:2,pair:true,bias:45}],cutInstruction:'2 en miroir',
+    marks:[{type:'dart',label:'Pince',hand:'gauche',points:[[3,3],[5,7],[6,3]]}]};
+  const front={...rect,name:'Devant',paper,quantity:2,notches:[{edge:0,fraction:.3}],finishes:[
+    {id:'p',type:'pocket',position:[14,8],width:6,height:6},
+    {id:'b',type:'button',position:[5,4],target:{pieceId:'liner',position:[7,4]}}]};
+  const liner={...rect,id:'liner',name:'Doublure devant',nativeLiningFor:'front',paper:{...paper,pair:false,materialCuts:[{material:'lining',quantity:1,pair:false}]}};
+  const back={...rect,id:'back',name:'Dos'};
+  const source={settings:{customPieces:[liner,front,back],customMounts:{front:{face:'back',zone:'rightArm',x:3,rotation:22,surfaceDepth:1,flatAt:{x:4,y:2,ease:1}}},
+    pieceFabrics:{'fabric/front':{color:'#454545'},'fabric/front:p-pocket':{color:'#ae2323'},'lining/liner':{color:'#775553'}},
+    customSeams:[{a:{pieceId:'front',edge:0},b:{pieceId:'liner',edge:2},reverse:true},
+      {a:{pieceId:'front',edge:1},b:{pieceId:'back',edge:3},reverse:true}]}};
+  const before=structuredClone(source);
+  const result=mirrorWholePanel(source,'front');
+  assert.deepEqual(source,before);assert.equal(result.pieceIds.length,2);
+  assert.deepEqual(result.selection,{id:result.pieceId,kind:'body'});
+  const s=result.project.settings, f=s.customPieces.find(p=>p.id===result.pieceId),l=s.customPieces.find(p=>p.nativeLiningFor===f.id);
+  assert.equal(f.name,'Devant · miroir');assert.equal(l.name,'Doublure devant · miroir');
+  assert.equal(f.paper.materialCuts[0].bias,-45);assert.equal(f.quantity,2);assert.equal(f.paper.pair,true);
+  assert.equal(f.paper.marks[0].hand,'droite');assert.deepEqual(f.paper.marks[0].points,[[-3,3],[-5,7],[-6,3]]);
+  assert.equal(f.finishes[0].position[0],-14);assert.deepEqual(f.notches,front.notches);
+  assert.equal(f.finishes[1].target.pieceId,l.id);assert.deepEqual(f.finishes[1].target.position,[-7,4]);
+  assert.deepEqual(s.pieceFabrics['fabric/'+f.id+':p-pocket'],{color:'#ae2323'});
+  assert.deepEqual(s.pieceFabrics['lining/'+l.id],{color:'#775553'});
+  assert.deepEqual(s.customMounts[f.id],{face:'back',zone:'leftArm',x:-3,rotation:-22,surfaceDepth:1,flatAt:{x:-4,y:2,ease:1}});
+  assert.equal(s.customSeams.length,3);assert.deepEqual(s.customSeams.at(-1),{a:{pieceId:f.id,edge:0},b:{pieceId:l.id,edge:2},reverse:true});
+  assert.equal(mirrorWholePanel(result.project,'front').project.settings.customPieces.at(-1).name,'Devant · miroir 2');
 });

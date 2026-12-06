@@ -1,3 +1,4 @@
+import { resolveDimensionLinks } from "./studio-dimension-links.js";
 import { stepHistory } from "./project-history.js";
 import { modelById, modelFit, modelOf, styledTrouser } from "./models";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -273,6 +274,7 @@ export function useWorkspace() {
   }
   async function importProject(data, { restoreDeleted = false } = {}) {
     if (!restoreDeleted) await api("pattern", "POST", data);
+    if (data.settings?.dimensionLinks) data=resolveDimensionLinks(null,data);
     await flush();
     const row = await api("projects", "POST", data);
     recordList(row);

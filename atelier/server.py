@@ -19,7 +19,7 @@ from .measurements import OPTIONAL
 from .profiles import router as profiles_router
 from .garments import selected_garment
 from .pattern import _number, pattern
-from .pdf_export import export_pdf, export_guide_pdf
+from .pdf_export import export_pdf, export_guide_pdf, print_options, printed_mark_label
 from .guide import sewing_guide
 from .cloth_physics import cloth_physics
 from .piece_library import initialize_library, library_router
@@ -60,7 +60,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 5
+PDF_EDITION = 6
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -125,6 +125,7 @@ async def local_requests(request: Request, call_next):
 def project_data(data):
     if not isinstance(data, dict) or not isinstance(data.get("settings"), dict) or not isinstance(data.get("measures"), dict):
         raise HTTPException(422, "Le projet doit contenir des mensurations et des réglages.")
+    print_options(data["settings"])
     if data.get("profile") not in ("femme","homme","enfant"):
         raise HTTPException(422, "Choisis une base de mannequin.")
     if selected_garment(data) == "custom":
@@ -210,7 +211,13 @@ def remove(identity: str, revision: int):
 
 @app.post("/api/pattern")
 def draft(data: dict):
-    return pattern(project_data(data))
+    result = pattern(project_data(data))
+    for piece in result["pieces"]:
+        for mark in piece["marks"]:
+            caption = printed_mark_label(mark)
+            if caption != mark["label"]:
+                mark["printLabel"] = caption
+    return result
 
 def render_pattern_pdf(project, db=None, *, piece_ids=None):
     settings = project["settings"]
@@ -230,8 +237,10 @@ def render_pattern_pdf(project, db=None, *, piece_ids=None):
 
 @app.post("/api/export")
 def export(data: dict):
-    return Response(render_pattern_pdf(project_data(data)), media_type="application/pdf",
-                    headers={"Content-Disposition": 'attachment; filename="patron-lisiere-A4.pdf"'})
+    project = project_data(data)
+    fmt = project["settings"].get("printFormat", "A4")
+    return Response(render_pattern_pdf(project), media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="patron-lisiere-{fmt}.pdf"'})
 
 @app.post("/api/guide")
 def read_sewing_guide(data: dict):
@@ -244,14 +253,14 @@ def download_sewing_guide(data: dict):
                     headers={"Content-Disposition": 'attachment; filename="notice-couture-A4.pdf"'})
 
 
-EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created, pdf_edition"
+EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created, pdf_edition, CASE WHEN pdf_edition >= 6 AND json_extract(project_data, '$.settings.printFormat') = 'A0' THEN 'A0' ELSE 'A4' END AS print_format"
 
 
 def export_record(row):
     return {
         "id": row["id"], "projectId": row["project_id"], "revision": row["revision"],
         "patternRevision": row["pattern_revision"], "name": row["name"], "created": row["created"],
-        "hasSewingGuide": row["pdf_edition"] >= 2,
+        "hasSewingGuide": row["pdf_edition"] >= 2, "printFormat": row["print_format"],
         "url": f"/api/projects/{row['project_id']}/exports/{row['id']}",
     }
 
@@ -308,12 +317,12 @@ def list_exports(identity: str):
 @app.get("/api/projects/{identity}/exports/{snapshot_id}")
 def download_export(identity: str, snapshot_id: str):
     with database() as db:
-        row = db.execute("SELECT revision, pdf FROM exports WHERE project_id=? AND id=?",
+        row = db.execute(f"SELECT {EXPORT_FIELDS}, pdf FROM exports WHERE project_id=? AND id=?",
                          (identity, snapshot_id)).fetchone()
         if row is None:
             raise HTTPException(404, "Ce dossier de coupe est introuvable.")
         return Response(row["pdf"], media_type="application/pdf", headers={
-            "Content-Disposition": f'attachment; filename="patron-lisiere-r{row["revision"]}-A4.pdf"'
+            "Content-Disposition": f'attachment; filename="patron-lisiere-r{row["revision"]}-{row["print_format"]}.pdf"'
         })
 
 @app.post("/api/drape")

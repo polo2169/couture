@@ -11,7 +11,7 @@ import { NumberField, Toggle, IconButton } from "./panels";
 import { api, fmt } from "./project";
 import { GARMENTS, tailoredTop, upperBody } from "./catalog";
 import { MODELS, modelOf } from "./models";
-import { fabricSpecs } from "./fabrics";
+import { StudioPrintOptions } from "./studio-print";
 import { GarmentArt } from "./garment-art";
 
 export function Dialog({ title, close, children, wide = false }) {
@@ -262,6 +262,23 @@ export function NameDialog({
     </Dialog>
   );
 }
+function PdfProof({project}) {
+  const [url,setUrl]=useState(""),[error,setError]=useState("");
+  useEffect(()=>{
+    const request=new AbortController();let objectUrl;
+    setUrl("");setError("");
+    api("export","POST",project,{signal:request.signal}).then(blob=>{
+      if(request.signal.aborted)return;
+      objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);
+    }).catch(reason=>{if(!request.signal.aborted)setError(reason.message);});
+    return ()=>{request.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[project]);
+  if(error)return <p role="alert" className="inline-error">{error}</p>;
+  if(!url)return <p role="status">Génération de l’aperçu…</p>;
+  return <div className="export-proof"><iframe title="Aperçu du PDF à imprimer" src={url}/>
+    <a target="_blank" rel="noreferrer" href={url}>Ouvrir le PDF pour l’imprimer</a></div>;
+}
+
 export function ExportDialog({
   p,
   draft,
@@ -277,6 +294,8 @@ export function ExportDialog({
     [fail, setFail] = useState(""),
     [done, setDone] = useState(false);
   const [editions, setEditions] = useState([]);
+  const [proof,setProof]=useState(false);
+  const format=p.settings.printFormat ?? "A4";
   useEffect(() => {
     if (!archiveProjectId) return;
     let active = true;
@@ -301,7 +320,7 @@ export function ExportDialog({
       const url = edition?.url ?? URL.createObjectURL(await api("export", "POST", p));
       const a = document.createElement("a");
       a.href = url;
-      a.download = p.name + " – Patron A4.pdf";
+      a.download = p.name + " – Patron "+format+".pdf";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -318,12 +337,12 @@ export function ExportDialog({
     }
   }
   return (
-    <Dialog title="Exporter le patron" close={close}>
+    <Dialog title="Exporter le patron" close={close} wide={proof}>
       <div className="export-file">
         <FileText />
         <div>
           <strong>{p.name}</strong>
-          <small>PDF vectoriel · A4 · Taille réelle</small>
+          <small>PDF vectoriel · {format} · Taille réelle</small>
         </div>
       </div>
       <p>
@@ -348,13 +367,8 @@ export function ExportDialog({
           edit((o) => ({ ...o, settings: { ...o.settings, fabricFold: v } }));
         }}
       />
-      {(p.settings.color || fabricSpecs(p.settings).length > 0) && (
-        <Toggle label="Imprimer les couleurs et motifs sur les gabarits" value={!!p.settings.printFabric}
-          onChange={(printFabric) => {
-            setDone(false);
-            edit((old) => ({ ...old, settings: { ...old.settings, printFabric } }));
-          }} />
-      )}
+      <details className="export-settings"><summary>Réglages d’impression</summary>
+        <StudioPrintOptions settings={p.settings} edit={update=>{setDone(false);edit(update);}}/></details>
       <div className="export-summary">
         <span>
           Pièces de patron <b>{draft?.pieces.length ?? "—"}</b>
@@ -390,6 +404,9 @@ export function ExportDialog({
           {fail || error}
         </p>
       )}
+      <button type="button" className="outline full" aria-expanded={proof} disabled={busy || !!error || !draft}
+        onClick={()=>setProof(!proof)}><FileText size={16}/>{proof ? "Masquer l’aperçu du PDF" : "Voir le PDF avant impression"}</button>
+      {proof && draft && <PdfProof project={p}/>}
       <button
         className="primary full"
         disabled={busy || !!error || !draft}
@@ -404,7 +421,7 @@ export function ExportDialog({
           ? "Préparation du PDF…"
           : done
             ? "Télécharger à nouveau"
-            : "Valider et télécharger le PDF A4"}
+            : "Valider et télécharger le PDF "+format}
       </button>
       {done && (
         <div className="export-done" role="status">
@@ -420,7 +437,7 @@ export function ExportDialog({
           {editions.map((e) => (
             <a href={e.url} download key={e.id}>
               Révision {e.revision} ·{" "}
-              {new Date(e.created).toLocaleString("fr-FR")} · {e.hasSewingGuide ? "Avec notice" : "Ancienne édition"}{" "}
+              {new Date(e.created).toLocaleString("fr-FR")} · {e.printFormat ?? "A4"} · {e.hasSewingGuide ? "Avec notice" : "Ancienne édition"}{" "}
               <Download size={13} />
             </a>
           ))}

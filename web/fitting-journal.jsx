@@ -175,7 +175,7 @@ export function FittingJournal({ p, edit, close }) {
     try {
       const pdf = await api("fitting/print", "POST", { project: p, fittingId: entry.id });
       const url = URL.createObjectURL(pdf), link = document.createElement("a");
-      link.href = url; link.download = `${p.name} – retouches A4.pdf`;
+      link.href = url; link.download = `${p.name} – retouches ${p.settings.printFormat ?? "A4"}.pdf`;
       document.body.append(link); link.click(); link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (e) { setError(e.message); }
@@ -216,7 +216,7 @@ export function FittingJournal({ p, edit, close }) {
       {!other && <div className="fit-print">
         <span>{changed.length ? changed.map((item) => item.name).join(" · ") : "Aucune pièce à réimprimer."}</span>
         {changed.length > 0 && <button type="button" className="primary" onClick={print} disabled={!!busy}><Download size={16} />
-          {busy === "print" ? "Préparation du PDF…" : `Réimprimer ${changed.length} pièce${changed.length > 1 ? "s" : ""} en A4`}</button>}
+          {busy === "print" ? "Préparation du PDF…" : `Réimprimer ${changed.length} pièce${changed.length > 1 ? "s" : ""} en ${p.settings.printFormat ?? "A4"}`}</button>}
       </div>}
       </>}
     </>}

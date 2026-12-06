@@ -25,6 +25,7 @@ def _template(project, piece):
         raw.pop("nativeLiningFor",None)
         for finish in raw.get("finishes", []):
             finish.pop("target", None)
+            finish.pop("backNeck", None)
             finish.pop("closed", None)
         if "paper" not in raw:
             raw.setdefault("allowance", project["settings"].get("allowance", 1))
@@ -72,7 +73,7 @@ def make_drawing(project):
     draft = pattern(project)
     s = project["settings"]
     settings = {k: deepcopy(s[k]) for k in ("allowance", "fabricWidth", "reserve", "fabric", "color",
-                                            "printFabric", "materialFabrics", "clothPhysics") if k in s}
+                                            "printFabric", "printFormat", "printLayers", "materialFabrics", "clothPhysics") if k in s}
     settings.update(studio=True, fabricFold=draft["layout"]["fabricFold"], customPieces=[], customSeams=[],
                     customMounts={}, pieceFabrics={})
     for piece in draft["pieces"]:

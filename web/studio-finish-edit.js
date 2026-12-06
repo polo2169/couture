@@ -13,7 +13,7 @@ export function transformFinishes(finishes, map) {
 
 export function remapFinishEdges(finishes, edgeMap) {
   return finishes.flatMap(f => {
-    if (!["hem","collar"].includes(f.type)) return [f];
+    if (!["hem","collar","topstitch","zipper"].includes(f.type)) return [f];
     const edges=[...new Set((f.edges ?? [f.edge]).flatMap(edgeMap))];
     if (!edges.length) return [];
     const {edge,...rest}=f;
@@ -21,19 +21,105 @@ export function remapFinishEdges(finishes, edgeMap) {
   });
 }
 
+export function removeStudioFinish(project, pieceId, finishId) {
+  const pieces=project.settings.customPieces;
+  const owner=pieces.find(p=>p.id===pieceId);
+  if (!owner?.finishes?.some(f=>f.id===finishId)) return project;
+  const customPieces=pieces.map(p=>{
+    if (p.id===pieceId) return {...p,finishes:p.finishes.filter(f=>f.id!==finishId)};
+    const usesRow=f=>f.target?.pieceId===pieceId && f.target.holeId===finishId;
+    if (!p.finishes?.some(usesRow)) return p;
+    return {...p,finishes:p.finishes.map(f=>usesRow(f) ? relinkFinishes([f],()=>null)[0] : f)};
+  });
+  return {...project,settings:{...project.settings,customPieces}};
+}
+
 export function relinkFinishes(finishes, mapId) {
-  return finishes.map(f=>{
+  return finishes.flatMap(f=>{
+    if(f.backNeck) {
+      const pieceId=mapId(f.backNeck.pieceId);
+      if(pieceId)return pieceId===f.backNeck.pieceId ? f : {...f,backNeck:{...f.backNeck,pieceId}};
+      const {backNeck,...singleEdge}=f;
+      return singleEdge;
+    }
     if (!f.target) return f;
     const pieceId=mapId(f.target.pieceId);
     if (pieceId) return {...f,target:{...f.target,pieceId}};
+    if (f.type==="zipper") return [];
     const {target,closed,buttonStates,zipPosition,...plain}=f;
     return plain;
   });
 }
 
+// Both a collar and a zipper can follow a chain of edges on another panel.
+function referenceKey(f, id) {
+  if(f.backNeck?.pieceId===id)return "backNeck";
+  if(f.type==="zipper" && f.target?.pieceId===id)return "target";
+}
+
+export function remapBackNecks(pieces, backId, mapChain) {
+  return pieces.map(piece=>{
+    if(!piece.finishes?.some(f=>referenceKey(f,backId)))return piece;
+    const finishes=piece.finishes.flatMap(f=>{
+      const key=referenceKey(f,backId);
+      if(!key)return f;
+      const {edge,...reference}=f[key];
+      const edges=mapChain(reference.edges ?? [edge],key);
+      if(edges.length)return {...f,[key]:{...reference,edges}};
+      const {[key]:removed,...singleEdge}=f;
+      return key==="target" ? [] : singleEdge;
+    });
+    return {...piece,finishes};
+  });
+}
+
+export function followBackNeckVertices(pieces, prior, next) {
+  if(!next || !pieces.some(p=>p.finishes?.some(f=>referenceKey(f,prior.id))))return pieces;
+  if(next.closed===false)return remapBackNecks(pieces,prior.id,()=>[]);
+  if(next.vertices.length===prior.vertices.length && !next.paper?.fold)return pieces;
+  const index=new Map(next.vertices.map((pt,i)=>[pt.join(","),i]));
+  const retained=prior.vertices.map(pt=>index.get(pt.join(",")));
+  const count=retained.length;
+  function survivingVertex(start,step) {
+    for(let i=0;i<count;i++){
+      const found=retained[(start+step*i+count)%count];
+      if(found!==undefined)return found;
+    }
+  }
+  return remapBackNecks(pieces,prior.id,(chain,key)=>{
+    if(next.paper?.fold && key==="backNeck")return [];
+    if(next.vertices.length===prior.vertices.length)return chain;
+    const start=survivingVertex(chain[0],-1), end=survivingVertex(chain.at(-1)+1,1);
+    if(start===undefined || end===undefined)return [];
+    const n=next.vertices.length;
+    const edges=Array.from({length:(end-start+n)%n},(_,i)=>(start+i)%n);
+    return next.paper?.fold && edges.includes(n-1) ? [] : edges;
+  });
+}
+
 export function followFinishTargets(pieces, prior, next) {
-  if (!next || next.vertices===prior.vertices || next.vertices.length!==prior.vertices.length
-      || !pieces.some(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id))) return pieces;
+  if (!next || next.vertices===prior.vertices || next.vertices.length!==prior.vertices.length) return pieces;
+  // The slider must stay on the same material end when a pan is turned on the sheet.
+  function keepTapeDirection(ref) {
+    if(ref.reverse!=null)return ref;
+    const edges=ref.edges ?? [ref.edge], first=edges[0], last=(edges.at(-1)+1)%prior.vertices.length;
+    if(!prior.vertices[first] || !prior.vertices[last])return ref;
+    const reversed=({vertices})=>{
+      const a=vertices[first], b=vertices[last];
+      return b[1]===a[1] ? b[0]<a[0] : b[1]<a[1];
+    };
+    const reverse=reversed(prior);
+    return reverse===reversed(next) ? ref : {...ref,reverse};
+  }
+  pieces=pieces.map(p=>{
+    const usesTape=f=>f.type==="zipper" && (p.id===prior.id || f.target?.pieceId===prior.id);
+    if(!p.finishes?.some(usesTape))return p;
+    return {...p,finishes:p.finishes.map(f=>{
+      if(!usesTape(f))return f;
+      return p.id===prior.id ? keepTapeDirection(f) : {...f,target:keepTapeDirection(f.target)};
+    })};
+  });
+  if(!pieces.some(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id && f.target.position)))return pieces;
   const from=prior.vertices,to=next.vertices;
   // Only a whole-panel affine change moves a fastening on another piece.
   if(from.length<3) return pieces;

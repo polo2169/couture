@@ -14,7 +14,7 @@ from .custom_pattern import require_finished_drawing
 from .fabric_zones import cutting_labels, fabric_for_piece, piece_cuts
 from .motif_match_pdf import paper_matches
 from .pattern import _distance_sq, _inside, pattern
-from .pdf_export import _paper_copies
+from .pdf_export import _paper_copies, print_options
 
 MAX_FITTINGS = 12
 MAX_NOTES = 80
@@ -49,6 +49,7 @@ def _templates(project):
         require_finished_drawing(draft)
     labels = cutting_labels(draft)
     settings = project.get("settings", {})
+    fmt, print_layers = print_options(settings)
     sheets = {}
     for p in draft["pieces"]:
         cuts = piece_cuts(p)
@@ -76,13 +77,16 @@ def _templates(project):
             motif_marks.extend(guides)
             backgrounds.append(background)
         marks.extend(m["points"] for m in motif_marks)
+        sheet_info = [p["name"], p["cutInstruction"], cuts, fabrics, backgrounds,
+                      [labels.get((p["id"], cut["material"])) for cut in cuts]]
+        if fmt != "A4" or not all(print_layers.values()):
+            sheet_info.extend([fmt, print_layers])
         sheets[p["id"]] = {
             "name": p["name"],
             "points": _outline(p["points"]), "seam": _outline(p["seam"]),
             "marks": [_outline(line) for line in [p["grain"], *marks]],
             "hashes": [_hash([p["points"], p["seam"]]), _hash([p["marks"], motif_marks, p["grain"], p["fold"]]),
-                       _hash([p["name"], p["cutInstruction"], cuts, fabrics, backgrounds,
-                              [labels.get((p["id"], cut["material"])) for cut in cuts]])],
+                       _hash(sheet_info)],
         }
     return draft["revision"], sheets
 
@@ -211,6 +215,7 @@ def fitting_router(project_data, render_pdf):
         changed = [p["id"] for p in result["pieces"] if p["status"] in ("changed", "added")]
         if not changed:
             raise ValueError("Aucune pièce nouvelle ou modifiée à réimprimer.")
+        fmt = project["settings"].get("printFormat", "A4")
         return Response(render_pdf(project, piece_ids=changed), media_type="application/pdf",
-                        headers={"Content-Disposition": 'attachment; filename="retouches-A4.pdf"'})
+                        headers={"Content-Disposition": f'attachment; filename="retouches-{fmt}.pdf"'})
     return router

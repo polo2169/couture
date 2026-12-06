@@ -1,4 +1,5 @@
-import { transformFinishes, relinkFinishes } from "./studio-finish-edit.js";
+import { remapDimensionLinks } from "./studio-dimension-remap.js";
+import { transformFinishes, relinkFinishes, followBackNeckVertices } from "./studio-finish-edit.js";
 import { mapCurveControl, mapSketchExtras, measureDrawingEdge, splitDrawingEdge } from "./custom-drawing-geometry.js";
 
 export function newPieceId() {
@@ -18,7 +19,7 @@ export function mirroredPiece(piece, sheetOrigin) {
       ? {...line,center:reflect(line.center),...(line.angle && {angle:-line.angle})} : line.map(reflect))})};
 }
 
-export function splitPatternEdge(project, pieceId, edge, fraction, reverse) {
+export function splitPatternEdge(project, pieceId, edge, fraction, reverse, sourceVertexLimit) {
   if (!(fraction > 0 && fraction < 1)) throw new Error("Place la division entre les deux extrémités du bord.");
   const {customPieces, customSeams = []} = project.settings;
   const isSelected = ref => ref.pieceId === pieceId && ref.edge === edge;
@@ -39,7 +40,8 @@ export function splitPatternEdge(project, pieceId, edge, fraction, reverse) {
   const pieces = customPieces.map(piece => {
     const list = cuts.get(piece.id);
     if (!list) return piece;
-    if (piece.vertices.length + list.length > (piece.paper ? 512 : 128))
+    const limit=piece.id===pieceId && sourceVertexLimit ? sourceVertexLimit : (piece.paper ? 512 : 128);
+    if (piece.vertices.length + list.length > limit)
       throw new Error("La pièce a atteint sa limite de sommets.");
     // Work back from the highest edge. A dart can join two edges of the same piece.
     return list.sort((a,b)=>b.edge-a.edge).reduce((next, cut) => {
@@ -54,5 +56,15 @@ export function splitPatternEdge(project, pieceId, edge, fraction, reverse) {
   const seams = customSeams.flatMap(seam => seam === join
     ? [0,1].map(half => ({...seam, reverse:flipped, a:renumber(seam.a,half), b:renumber(seam.b,flipped ? 1-half : half)}))
     : [{...seam, a:renumber(seam.a), b:renumber(seam.b)}]);
-  return {...project,settings:{...project.settings, customPieces:pieces, customSeams:seams}};
+  let linked=pieces;
+  for(const [i,prior] of customPieces.entries()){
+    if(cuts.has(prior.id))linked=followBackNeckVertices(linked,prior,pieces[i]);
+  }
+  const refs=remapDimensionLinks(project.settings,ref=>{
+    if (ref.kind!=="edge" || !cuts.has(ref.pieceId)) return [ref];
+    const edge={pieceId:ref.pieceId,edge:ref.index};
+    const count=cuts.get(ref.pieceId).filter(c=>c.edge===ref.index).length;
+    return Array.from({length:count+1},(_,i)=>({...ref,index:renumber(edge,i).edge}));
+  });
+  return {...project,settings:{...project.settings,...refs,customPieces:linked,customSeams:seams}};
 }

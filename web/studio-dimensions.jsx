@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { Link2 } from "lucide-react";
 import { internalLinePath } from "./studio-shapes.js";
 import { selectionTrace, traceLength } from "./studio-trace-tools.js";
 import { mirrorThrough, selectionBounds, transformInternal } from "./studio-transform.js";
@@ -14,7 +15,7 @@ function DimLine({x,y,span,unit,vertical=false}) {
   </g>;
 }
 
-export function SketchDimensions({piece,part,origin,unit}) {
+export function SketchDimensions({piece,part,origin,unit,link}) {
   const box=selectionBounds(piece,part);
   if (!box || !origin) return null;
   const {x,y,width,height}=box, pad=23*unit;
@@ -26,7 +27,8 @@ export function SketchDimensions({piece,part,origin,unit}) {
     </g>
     <DimLine x={x} y={y-pad} span={width} unit={unit}/>
     <DimLine x={x-pad} y={y+height} span={height} unit={unit} vertical/>
-    {trace && <text x={x+width/2} y={y+height+17*unit} fontSize={11*unit}>Long. {cm(traceLength(trace))}</text>}
+    {trace && <text x={x+width/2} y={y+height+17*unit} fontSize={11*unit}
+      className={link ? "studio-linked-dimension-label" : undefined}>{link ? "ƒx "+(link.name || "Cote liée")+" · " : "Long. "}{cm(traceLength(trace))}</text>}
   </g>;
 }
 
@@ -94,11 +96,12 @@ export function SketchToolOptions({state,source,busy,onChange,onApply,onCancel,o
   </div>;
 }
 
-export function DimensionEditor({piece,part,busy,onApply}) {
+export function DimensionEditor({piece,part,busy,onApply,onLink}) {
   const trace=selectionTrace(piece,part);
   return trace && <form className="studio-xy studio-dimension-field" onSubmit={e=>{e.preventDefault();onApply(e.currentTarget.elements.lengthCm.valueAsNumber);}}>
     <label>Longueur du tracé<input name="lengthCm" aria-label="Longueur du tracé en centimètres" type="number" step="any" min=".05" required
-      key={traceLength(trace).toFixed(5)} defaultValue={Number(traceLength(trace).toFixed(3))}/> cm</label>
+      key={[piece.id,part.kind,part.stroke,part.index,traceLength(trace).toFixed(5)].join("/")} defaultValue={Number(traceLength(trace).toFixed(3))}/> cm</label>
     <button type="submit" disabled={busy}>Appliquer la longueur</button>
+    <button type="button" disabled={busy} onClick={onLink}><Link2 size={13}/>Lier à un tracé</button>
   </form>;
 }

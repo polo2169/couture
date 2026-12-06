@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, Mesh, Vector2, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, LineBasicMaterial, LineSegments, Mesh, Vector2, Vector3 } from "three";
 import { studioMesh } from "./studio-mesh.js";
 import { paperSampler, sampleAttribute } from "./studio-paper-anchor.js";
 import { foldedEdge } from "./studio-folded-edge.js";
@@ -36,6 +36,7 @@ export function patchPocket(surface, mark, bind, fabric, edge, thread, materialP
   geo.setAttribute("uv1",new BufferAttribute(new Float32Array(uv1),2));
   geo.setIndex(display.indices.slice().reverse());
   const mesh=new Mesh(geo,fabric); mesh.name="Poche plaquée"; mesh.frustumCulled=false; mesh.userData.finishPart=true;
+  mesh.userData.mountedAtOrigin=true;
   const lengths=[], bends=[], seen=new Map();
   for(let i=0;i<indices.length;i+=3) for(let j=0;j<3;j++){
     const u=indices[i+j], v=indices[i+(j+1)%3], opposite=indices[i+(j+2)%3];
@@ -49,6 +50,55 @@ export function patchPocket(surface, mark, bind, fabric, edge, thread, materialP
   }
   const opening=edges[0].map(n=>n.index);
   const stitches=edges.slice(1).flatMap((nodes,i)=>nodes.slice(i ? 1 : 0).map(n=>n.index));
+  // Keep the solver on the garment. An exploded assembly only translates
+  // the displayed pocket and draws correspondence back to its sewn sides.
+  let guides=null;
+  const acrossSurface=new Vector3(), face=new Vector3(), towardsBase=new Vector3();
+  const pocketBottom=stitches.reduce((best,n)=>locals[n][1]>locals[best][1] ? n : best,stitches[0]);
+  const supportUV=surface.attributes.uv;
+  let left=Infinity, right=-Infinity;
+  for(let i=0;i<supportUV.count;i++){
+    const x=12*supportUV.getX(i);left=Math.min(left,x);right=Math.max(right,x);
+  }
+  const lip=a.clone().lerp(b,.5), side=lip.x<(left+right)/2 ? -1 : 1;
+  const lipLeft=bind([lip.x-.5,lip.y]), lipRight=bind([lip.x+.5,lip.y]);
+  function updateGuides(){
+    if(!guides?.visible)return;
+    sampleAttribute(surface.attributes.position,lipRight,acrossSurface);
+    sampleAttribute(surface.attributes.position,lipLeft,delta);
+    acrossSurface.sub(delta).normalize();
+    face.copy(normals[opening[0]]).add(normals[opening.at(-1)]).normalize();
+    towardsBase.subVectors(support[pocketBottom],support[opening[Math.floor(opening.length/2)]])
+      .projectOnPlane(face).addScaledVector(acrossSurface,-towardsBase.dot(acrossSurface)).normalize();
+    mesh.position.copy(face).multiplyScalar(Math.min(14,width*.85))
+      .addScaledVector(acrossSurface, side*Math.min(20,width*1.1))
+      .addScaledVector(towardsBase, Math.min(9,locals[pocketBottom][1]*.45));
+    const attr=guides.geometry.attributes.position;
+    let k=0;
+    function imprint(n) {
+      delta.copy(support[n]).addScaledVector(normals[n],.09).sub(mesh.position);
+      attr.setXYZ(k++,delta.x,delta.y,delta.z);
+    }
+    for(let i=0;i<stitches.length;i++) {
+      const n=stitches[i];
+      imprint(n);
+      delta.fromBufferAttribute(pos,n).addScaledVector(normals[n],.04);
+      attr.setXYZ(k++,delta.x,delta.y,delta.z);
+      if(i) {imprint(stitches[i-1]);imprint(n);}
+    }
+    attr.needsUpdate=true;
+  }
+  function explode(enabled){
+    if(enabled && !guides) {
+      const g=new BufferGeometry(), material=new LineBasicMaterial({color:0x43d5d5,transparent:true,opacity:.9,depthWrite:false});
+      g.setAttribute("position",new BufferAttribute(new Float32Array((stitches.length*4-2)*3),3).setUsage(DynamicDrawUsage));
+      guides=new LineSegments(g,material);guides.name="Correspondances de montage de la poche";
+      guides.frustumCulled=false;guides.userData.assemblyGuide=true;mesh.add(guides);
+    }
+    if(guides)guides.visible=enabled;
+    if(enabled)updateGuides();
+    else mesh.position.set(0,0,0);
+  }
   const lines=[];
   function rail(nodes,material,name) {
     const g=new BufferGeometry(), linePos=new BufferAttribute(new Float32Array(nodes.length*3),3).setUsage(DynamicDrawUsage);
@@ -161,6 +211,10 @@ export function patchPocket(surface, mark, bind, fabric, edge, thread, materialP
       line.pos.needsUpdate=true;
     }
     turnback.update();
+    updateGuides();
   }
-  return {mesh,update,dispose(){geo.dispose();for(const line of lines)line.g.dispose();turnback.dispose();}};
+  return {mesh,update,explode,dispose(){
+    geo.dispose();for(const line of lines)line.g.dispose();turnback.dispose();
+    if(guides){guides.geometry.dispose();guides.material.dispose();}
+  }};
 }

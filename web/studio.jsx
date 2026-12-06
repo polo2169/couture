@@ -18,6 +18,7 @@ import { studioProject } from "./studio-model";
 import { StudioSplitter, useStudioLayout } from "./studio-layout";
 import { StudioStart } from "./studio-start";
 import { StudioFinishes } from "./studio-finishes";
+import { discardFinishCuts, removeStudioFinish } from "./studio-finish-edit.js";
 import { StudioObjects, seamKey } from "./studio-objects";
 import { newPieceId } from "./studio-drafting.js";
 import { removePatternSelection } from "./studio-remove.js";
@@ -27,6 +28,11 @@ import { StudioFinishGuide } from "./studio-finish-guide";
 import { ArrangementDesk, CutDesk, FabricDesk, stages } from "./studio-workflow";
 import { StudioHistory } from "./studio-history";
 import { stepHistory } from "./project-history";
+import { mirrorWholePanel } from "./studio-mirror-copy.js";
+import { fabricOf } from "./studio-clipboard";
+import { PanelOpeningDialog } from "./studio-panel-opening.jsx";
+import { finishLabel } from "./studio-finish-types.js";
+import { resolveDimensionLinks } from "./studio-dimension-links.js";
 import { StudioHeader } from "./studio-header";
 import "./studio.css";
 import "./studio-workbench.css";
@@ -56,19 +62,24 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
   const [selectionIds, setSelectionIds] = useState([]), [tool,setTool] = useState("select");
   const [wholePieceRequest, setWholePieceRequest] = useState(0);
   const [objectFocus,setObjectFocus] = useState(null);
+  const [finishEditor,setFinishEditor] = useState(null);
+  const [finishPreview,setFinishPreview] = useState(null);
+  const planPick=useRef(null);
   const [settingsHost,setSettingsHost] = useState(null);
   const [paperRequest,setPaperRequest] = useState(null);
   const [frameRequest,setFrameRequest] = useState(null);
   const [multiSelect,setMultiSelect] = useState(false);
   const [running,setRunning] = useState(false), [resetKey,reset] = useState(0), [started,setStarted] = useState(false);
   const [fabricTarget,setFabricTarget] = useState("");
+  const [cutSource,setCutSource]=useState(null);
+  const mirrorBusy=useRef(false);
   const [dialog,setDialog] = useState(""), [name,setName] = useState("");
   const [message,setMessage] = useState(""), [sceneError,setSceneError] = useState("");
   const clearError = useRef(null);
   const layout = useStudioLayout(stage.id);
   const [wideDock,setWideDock]=useState(()=>matchMedia("(min-width:1000px)").matches);
   const [desktopObjects,setDesktopObjects]=useState(true), [mobileObjects,setMobileObjects]=useState(false);
-  const showObjects=wideDock ? desktopObjects : mobileObjects;
+  const showObjects=wideDock ? desktopObjects || dialog==="editFinishes" : mobileObjects;
   const setShowObjects=wideDock ? setDesktopObjects : setMobileObjects;
   const dockButton=useRef(null), drawerClose=useRef(null);
   useEffect(()=>{
@@ -119,9 +130,9 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
   const geometryKey = JSON.stringify([flatKey,p.profile,p.measures,s.customMounts,s.clothPhysics,pieces.map(piece=>piece.reinforced)]);
   const sceneDraft = result?.flatKey === flatKey ? result.sceneDraft : null;
   const canPlay = Boolean(sceneDraft?.pieces?.length && !sceneError);
-  const fasteners = pieces.flatMap(piece=>(piece.finishes ?? []).filter(f=>f.target && (f.type==="button" || f.type==="fly")).map((f,i)=>({
-    piece,finish:f,label:(f.type==="fly" ? "Braguette" : f.count>1 ? "Rangée de boutons" : "Bouton")+" "+(i+1)+" · "+piece.name
-  })));
+  const fasteners = pieces.flatMap(piece=>(piece.finishes ?? [])
+    .filter(f=>f.target && ["button","fly","zipper"].includes(f.type))
+    .map(f=>({piece,finish:f,label:finishLabel(f)+" · "+piece.name})));
   const ready = Boolean(draft?.pieces?.length && !draft.openPieceCount && !draft.layoutError);
   const isAvatar=stage.id==="mannequin", isCut=stage.id==="coupe", isFitting=stage.id==="essayage", isArrange=stage.id==="arrangement";
   const workbench=!isAvatar && !isCut;
@@ -132,6 +143,60 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
     if(stage.id==="patron" && tool!=="select")setTool("select");
   }
   const seams=s.customSeams ?? [];
+  const selectedFinish=objectFocus?.kind==="finish" && pieces.some(piece=>piece.id===objectFocus.pieceId &&
+    piece.finishes?.some(f=>f.id===objectFocus.finishId)) ? objectFocus : null;
+  const editingFinish=dialog==="editFinishes" && !!finishEditor;
+  const preview=editingFinish && wideDock && finishEditor.base===p ? finishPreview : null;
+  const viewFinish=preview ?? selectedFinish;
+  const viewProject=preview?.project ?? p;
+  const viewPiece=preview?.pieceId ?? selected?.id;
+  function chooseFinish(pieceId,finishId) {
+    setSelectionIds([pieceId]);
+    setSelectedEdge(null);
+    setMultiSelect(false);
+    setTool("select");
+    setWholePieceRequest(n=>n+1);
+    setObjectFocus({kind:"finish",pieceId,finishId});
+  }
+  function openFinishEditor(pieceId,finishId) {
+    if(!pieceId)return;
+    const edgeIndex=selectedEdge?.id===pieceId ? selectedEdge.index : undefined;
+    if(finishId)chooseFinish(pieceId,finishId);
+    else {select(pieceId);setTool("select");setMultiSelect(false);setWholePieceRequest(n=>n+1);}
+    setRunning(false);setStarted(false);
+    if(wideDock)setDesktopObjects(true);
+    setFinishEditor({pieceId,finishId,edgeIndex,base:p});
+    setFinishPreview(null);
+    setDialog("editFinishes");
+  }
+  function closeFinishEditor() {
+    setDialog("");setFinishEditor(null);setFinishPreview(null);
+  }
+  function applyFinish(candidate,ref) {
+    if(liveProject.current!==finishEditor.base || pending)throw new Error("Le patron a changé. Rouvre la finition sur la pièce actuelle.");
+    edit(old=>old===finishEditor.base ? candidate : old);
+    if(ref)chooseFinish(ref.pieceId,ref.finishId); else setObjectFocus(null);
+    closeFinishEditor();notify("Finitions mises à jour sur le patron.");
+  }
+  function changeClosure(pieceId,finishId,patch) {
+    edit(old=>({...old,settings:{...old.settings,customPieces:old.settings.customPieces.map(piece=>
+      piece.id!==pieceId ? piece : {...piece,finishes:piece.finishes.map(f=>f.id===finishId ? {...f,...patch} : f)})}}),
+      patch.zipPosition!=null ? "glissière-"+pieceId+"-"+finishId : undefined);
+  }
+  async function removeFinish(pieceId,finishId) {
+    if(pending)return;
+    try {
+      const next=removeStudioFinish(p,pieceId,finishId);
+      if(next===p)return;
+      const before=draft ?? await api("pattern","POST",p);
+      const after=await api("pattern","POST",next);
+      if(liveProject.current!==p){notify("Le patron a changé. Sélectionne à nouveau la finition à supprimer.");return;}
+      const candidate=discardFinishCuts(next,before,after);
+      edit(old=>old===p ? candidate : old);
+      setObjectFocus(focus=>focus?.kind==="finish" && focus.pieceId===pieceId && focus.finishId===finishId ? null : focus);
+      notify("Finition supprimée.");
+    } catch(reason){notify(reason.message);}
+  }
   const inspectedSeam=objectFocus?.kind==="seam" ? seams.findIndex(seam=>seamKey(seam)===objectFocus.key) : -1;
   function chooseSeam(seam) {
     setSelectionIds([seam.a.pieceId]);
@@ -156,6 +221,36 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
   function editPiece(piece) {
     select(piece.id);
     onPaper("patron",isDrawingClosed(piece) || piece.sketchRole ? "select" : "draw",[piece.id]);
+  }
+  async function applyPanelChange(base,candidate,ids) {
+    candidate=resolveDimensionLinks(base,candidate);
+    await api("pattern","POST",candidate);
+    if(liveProject.current!==base || pending) throw new Error("Le patron a changé. Sélectionne à nouveau la pièce.");
+    edit(old=>old===base ? candidate : old);
+    setRunning(false);setStarted(false);
+    setSelectedEdge(null);select(ids[0]);onPaper("patron","select",ids);
+  }
+  async function mirrorPiece(piece) {
+    if(pending || mirrorBusy.current)return;
+    mirrorBusy.current=true;
+    try {
+      const result=mirrorWholePanel(p,piece.id,fabricOf);
+      await applyPanelChange(p,result.project,[result.pieceId]);
+      notify("Pièce miroir créée.");
+    } catch(reason){notify(reason.message);}
+    finally {mirrorBusy.current=false;}
+  }
+  function splitPiece(piece) {
+    if(pending)return;
+    setCutSource({base:p,piece});setDialog("splitPiece");
+  }
+  async function splitPanel(result) {
+    const {base}=cutSource;
+    if(base!==liveProject.current)throw new Error("Le patron a changé. Rouvre la coupe sur la pièce actuelle.");
+    await applyPanelChange(base,result.project,[result.left.pieceId,result.right.pieceId]);
+    setCutSource(null);setDialog("");
+    const message=result.releasedConstraints ? " · Contraintes libérées entre les pans ("+result.releasedConstraints+")" : "";
+    notify("Deux pans créés"+message+".");
   }
   function removePiece(id) {
     const remaining=pieces.filter(piece=>piece.id!==id);
@@ -196,6 +291,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
     setTool(stage.id==="coutures" ? "sew" : "select");
     setMultiSelect(false);
     if (stage.id!=="essayage") setRunning(false);
+    else setObjectFocus(focus=>focus ?? {kind:"fabric",key:""});
     if (stage.id==="arrangement" || stage.id==="patron" && started) restart();
   },[stage.id]);
   // Apply the explorer's tool after navigation has restored the destination's view.
@@ -216,8 +312,12 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
   }
   function edit(update, historyKey) {
     if (pending) return;
-    if (saved) return ws.edit(update, historyKey);
-    const next = update(currentBuffer.current);
+    const withDimensions=old=>{
+      try {return resolveDimensionLinks(old,update(old));}
+      catch(reason){notify(reason.message);return old;}
+    };
+    if (saved) return ws.edit(withDimensions, historyKey);
+    const next = withDimensions(currentBuffer.current);
     if (next === currentBuffer.current) return;
     history.current.past = [...history.current.past.slice(-49),currentBuffer.current];
     history.current.future = [];
@@ -269,30 +369,50 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
     setTool(id);
   }
 
-  return <main className="studio-shell" data-workbench={workbench}>
+  const editor=editingFinish && <StudioFinishes project={p} draft={draft} pieceId={finishEditor.pieceId}
+    finishId={finishEditor.finishId} edgeIndex={finishEditor.edgeIndex} docked={wideDock} planPick={planPick}
+    close={closeFinishEditor} onPreview={wideDock ? setFinishPreview : undefined} onApply={applyFinish}/>;
+  return <main className="studio-shell" data-workbench={workbench} data-finish-editor={editingFinish}>
     <StudioHeader projectName={p.name} stage={stage} navigate={navigate} site={siteNavigation}
       status={saved ? ws.status : "Brouillon sur cet appareil"} layout={workbench ? layout : null}
-      dockButton={dockButton} showObjects={showObjects} toggleObjects={()=>setShowObjects(value=>!value)}
-      undo={()=>travel(false)} redo={()=>travel(true)} canUndo={saved ? ws.canUndo : !!history.current.past.length}
-      canRedo={saved ? ws.canRedo : !!history.current.future.length}
+      dockButton={dockButton} showObjects={showObjects} toggleObjects={()=>{if(editingFinish)closeFinishEditor();else setShowObjects(value=>!value);}}
+      undo={()=>travel(false)} redo={()=>travel(true)} canUndo={!editingFinish && (saved ? ws.canUndo : !!history.current.past.length)}
+      canRedo={!editingFinish && (saved ? ws.canRedo : !!history.current.future.length)}
       newProject={()=>{setMessage("");setDialog("new");}} save={!saved && (()=>{setName(p.name);setMessage("");setDialog("save");})}
-      canSave={!pending && !!draft} running={running} started={started} canPlay={canPlay} simulate={simulate} restart={restart}/>
+      canSave={!pending && !!draft && !editingFinish} running={running} started={started} canPlay={canPlay && !editingFinish} simulate={simulate} restart={restart}/>
     {(error || sceneError || (!dialog && message) || ws.error) && <p className="studio-feedback" data-toast={!error && !sceneError && !ws.error && Boolean(message)} role="status">{error || sceneError || message || ws.error}</p>}
     <div className="studio-workarea" data-docked={showObjects}>
       {showObjects && <div className="studio-dock">
         <button className="studio-drawer-close" ref={drawerClose} onClick={closeDrawer} aria-label="Fermer le panneau du projet"><X size={16}/></button>
-    <StudioObjects project={p} draft={draft ?? sceneDraft} selected={selected} members={members} select={chooseObject} edge={selectedEdge}
+    {editingFinish && wideDock ? editor : <><StudioObjects project={p} draft={draft ?? sceneDraft} selected={selected} members={members} select={chooseObject} edge={selectedEdge}
       focus={objectFocus} selectSeam={chooseSeam} selectCloth={key=>setObjectFocus({kind:"fabric",key})}
-      settingsHost={setSettingsHost} addPiece={addPiece} editPiece={editPiece} removePiece={removePiece}
+      fabricControls={<FabricDesk p={p} edit={edit} openSwatches={()=>{setFabricTarget("");setDialog("swatches");}}/>}
+      fittingTools={isFitting && <details className="studio-sidebar-fitting" open><summary>Essayage</summary>
+      {fasteners.length>0 && <section className="studio-fastener-list"><h2>Fermetures du vêtement</h2>
+        {fasteners.map(({piece,finish,label})=><ClosureControls key={piece.id+"/"+finish.id} label={label}
+          finish={finish} change={patch=>changeClosure(piece.id,finish.id,patch)}/>)}
+      </section>}
+      <section><h2>Relevé d’essayage</h2><div className="studio-doc-actions">
+        <button className="outline" disabled={!canPlay} onClick={()=>capture.current?.()}><Camera size={15}/> Photographier la vue</button>
+        <button className="outline" disabled={!canPlay} onClick={()=>exportObj.current?.()}><Box size={15}/> Exporter le vêtement 3D</button>
+        <button className="outline" disabled={!ready} onClick={()=>setDialog("fitting")}><BookOpen size={15}/> Carnet d’essayage</button>
+        <button className="outline" onClick={()=>navigate("patron")}><PencilRuler size={15}/> Retoucher le patron</button>
+      </div></section>
+      </details>}
+      reinforce={reinforced=>edit(old=>({...old,settings:{...old.settings,customPieces:old.settings.customPieces.map(piece=>
+        piece.id===selected?.id ? {...piece,reinforced} : piece)}}))}
+      settingsHost={setSettingsHost} addPiece={addPiece} editPiece={editPiece} mirrorPiece={mirrorPiece} splitPiece={splitPiece} removePiece={removePiece}
       addSeam={()=>{setObjectFocus(null);onPaper("coutures","sew");}}
       showSeam={seam=>{chooseSeam(seam);onPaper("coutures","sew",[seam.a.pieceId,seam.b.pieceId]);}} updateSeam={updateSeam}
-      openFabric={target=>{setFabricTarget(target);setDialog("swatches");}} openFinishes={()=>setDialog("editFinishes")}
+      openFabric={target=>{setFabricTarget(target);setDialog("swatches");}}
+      selectedFinish={selectedFinish} onSelectFinish={chooseFinish} onEditFinish={openFinishEditor} onAddFinish={openFinishEditor}
+      onRemoveFinish={removeFinish} onChangeClosure={changeClosure}
       guide={()=>setDialog("finishes")} library={()=>setDialog("pieces")}>
       {(isArrange || stage.id==="patron") && <details className="object-placement" key={stage.id} open={isArrange}>
         <summary>Placement 3D</summary><ArrangementDesk pieces={pieces.filter(isDrawingClosed)} selected={isDrawingClosed(selected) ? selected : null} mount={{...DEFAULT_MOUNT,...s.customMounts?.[selected?.id]}} select={select} place={place}/>
       </details>}
     </StudioObjects>
-        <StudioHistory history={saved ? ws.history : history.current} project={p} go={goToEdit}/>
+        <StudioHistory history={saved ? ws.history : history.current} project={p} go={goToEdit}/></>}
       </div>}
       {showObjects && !wideDock && <button className="studio-drawer-scrim" tabIndex={-1} aria-label="Revenir à l’espace de travail" onClick={closeDrawer}/>}
       <div className="studio-desk" inert={!wideDock && mobileObjects ? "" : undefined}>
@@ -304,10 +424,11 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
         <h2><Box size={17}/> Essayage 3D</h2>
         <span className="studio-mode" data-running={running}>{running ? "Simulation en cours" : started ? "Simulation en pause" : "Placement initial"}</span>
       </div>
-        <StudioScene project={p} draft={sceneDraft} running={running} resetKey={resetKey} selectedPieceId={selected?.id} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
-          avatarOnly={isAvatar} fittingEnabled={isFitting} placementEnabled={initialPlacement && isDrawingClosed(selected)} onPlacePiece={place} showSeams={stage.id==="coutures" || isArrange}
+        <StudioScene project={viewProject} draft={preview?.draft ?? sceneDraft} running={running} resetKey={resetKey} selectedPieceId={viewPiece} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
+          selectedFinish={viewFinish} onSelectFinish={tool==="select" && !editingFinish ? chooseFinish : undefined}
+          avatarOnly={isAvatar} fittingEnabled={isFitting} placementEnabled={!editingFinish && initialPlacement && isDrawingClosed(selected)} onPlacePiece={place} showSeams={stage.id==="coutures" || isArrange}
           onSewingDirections={(_,guides)=>setSewingDirections({geometryKey,guides})} captureRef={capture} exportObjRef={exportObj} paperDropRef={paperDrop} onProfileOutline={setAvatarOutline}
-          onSelectPiece={id=>{select(id);setWholePieceRequest(n=>n+1);}} onError={setSceneError}/>
+          onSelectPiece={editingFinish ? undefined : id=>{select(id);setWholePieceRequest(n=>n+1);}} onError={setSceneError}/>
       </section>
       {!isCut && !isAvatar && layout.view==="both" && <StudioSplitter layout={layout}/>}
       {isAvatar && <section className="studio-body-desk"><MannequinPanel p={p} edit={edit} guide={()=>setDialog("guide")} profiles={()=>setDialog("profiles")} allMeasurements={()=>setDialog("body")}/></section>}
@@ -318,48 +439,36 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
             aria-label={paperFocus ? "Revenir à la vue partagée" : "Agrandir la table de dessin"} onClick={()=>layout.setView(paperFocus ? "both" : "2d")}>
             {paperFocus ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}</button>}
         </div>
-        {stage.id==="patron" && <button className="outline studio-finish-launch" type="button" disabled={!draft || !arranged}
-          onClick={()=>setDialog("editFinishes")}>Finitions</button>}
-        {stage.id!=="patron" && <div className="studio-tools" role="group" aria-label="Outils du patron">{sewingTools.map(([Icon,id,label]) =>
+        {stage.id==="patron" && !editingFinish && <button className="outline studio-finish-launch" type="button" disabled={!draft || !arranged}
+          onClick={()=>openFinishEditor(selectedFinish?.pieceId ?? arranged?.id,selectedFinish?.finishId)}>Finitions</button>}
+        {stage.id!=="patron" && !editingFinish && <div className="studio-tools" role="group" aria-label="Outils du patron">{sewingTools.map(([Icon,id,label]) =>
           <button key={id} title={label} aria-label={label} aria-pressed={tool===id} onClick={()=>pickTool(id)}><Icon size={15}/><span>{label}</span></button>)}</div>}
       </div>
-        {stage.id==="patron" && layout.view!=="3d" && <div ref={setRibbonHost} className="studio-ribbon-host"/>}
-        <StudioPattern key={saved ? ws.activeId : "local"} project={p} draft={draft} sewingDirections={sewingDirections?.geometryKey===geometryKey ? sewingDirections.guides : undefined} edit={edit} selectedPieceId={selected?.id} onSelectPiece={select} onEdgeSelection={setSelectedEdge} tool={tool} onTool={pickTool} ribbonHost={ribbonHost} onMessage={notify}
-          avatarOutline={avatarOutline} silhouettePlacement={initialPlacement} onAvatarDrop={initialPlacement && layout.view==="both" ? (event,id,commit)=>paperDrop.current?.(event,id,commit) : undefined}
+        {stage.id==="patron" && layout.view!=="3d" && !editingFinish && <div ref={setRibbonHost} className="studio-ribbon-host"/>}
+        <StudioPattern key={saved ? ws.activeId : "local"} project={viewProject} draft={preview?.draft ?? draft} sewingDirections={sewingDirections?.geometryKey===geometryKey ? sewingDirections.guides : undefined} edit={edit} selectedPieceId={viewPiece} onSelectPiece={select} onEdgeSelection={setSelectedEdge} onSplitPiece={splitPiece} tool={editingFinish ? "finish-preview" : tool} onTool={pickTool} ribbonHost={editingFinish ? null : ribbonHost} onMessage={notify}
+          avatarOutline={avatarOutline} silhouettePlacement={!editingFinish && initialPlacement} onAvatarDrop={!editingFinish && initialPlacement && layout.view==="both" ? (event,id,commit)=>paperDrop.current?.(event,id,commit) : undefined}
+          selectedFinish={viewFinish} onSelectFinish={editingFinish ? undefined : chooseFinish} onEditFinish={editingFinish ? undefined : openFinishEditor}
+          onFinishPoint={editingFinish ? (id,point,edge)=>planPick.current?.(id,point,edge) : undefined}
           settingsHost={settingsHost} objectsVisible={showObjects} onResumeOnPlan={()=>{setMobileObjects(false);if(layout.view==="3d")layout.setView("both");}} frameRequest={frameRequest} inspectedSeam={inspectedSeam} onSelectSeam={chooseSeam}
-          sketch={stage.id==="patron"} members={members} multiSelect={multiSelect} onMultiSelect={setMultiSelect}
+          sketch={!editingFinish && stage.id==="patron"} members={members} multiSelect={multiSelect} onMultiSelect={setMultiSelect}
           onTogglePiece={togglePiece} wholePieceRequest={wholePieceRequest}/>
       </section>
     </div>
     {isArrange && !showObjects && <div className="studio-inspector"><ArrangementDesk pieces={pieces.filter(isDrawingClosed)} selected={arranged} mount={{...DEFAULT_MOUNT,...s.customMounts?.[arranged?.id]}} select={select} place={place}/></div>}
-    {isFitting && <div className="studio-inspector studio-fitting"><FabricDesk p={p} edit={edit} selected={selected} openSwatches={()=>{setFabricTarget("");setDialog("swatches");}}/>
-      {fasteners.length>0 && <section className="studio-fastener-list"><h2>Fermetures du vêtement</h2>
-        {fasteners.map(({piece,finish,label})=><ClosureControls key={piece.id+"/"+finish.id} label={label}
-          finish={finish} change={patch=>edit(old=>({...old,settings:{...old.settings,customPieces:old.settings.customPieces.map(p=>
-            p.id!==piece.id ? p : {...p,finishes:p.finishes.map(f=>f.id===finish.id ? {...f,...patch} : f)})}}),
-            patch.zipPosition!=null ? "glissière-"+piece.id+"-"+finish.id : undefined)}/>)}
-      </section>}
-      <section><h2>Relevé d’essayage</h2><div className="studio-doc-actions">
-        <button className="outline" disabled={!canPlay} onClick={()=>capture.current?.()}><Camera size={15}/> Photographier la vue</button>
-        <button className="outline" disabled={!canPlay} onClick={()=>exportObj.current?.()}><Box size={15}/> Exporter le vêtement 3D</button>
-        <button className="outline" disabled={!ready} onClick={()=>setDialog("fitting")}><BookOpen size={15}/> Carnet d’essayage</button>
-        <button className="outline" onClick={()=>navigate("patron")}><PencilRuler size={15}/> Retoucher le patron</button>
-      </div></section></div>}
-    {isCut && <CutDesk p={p} draft={draft} ready={ready} edit={edit} onPDF={()=>setDialog("export")} onGuide={()=>setDialog("instructions")}
+    {isCut && <CutDesk p={p} draft={draft ?? (!error ? result?.draft : null)} selectedId={selected?.id} onSelectPiece={select} ready={ready} edit={edit} onPDF={()=>setDialog("export")} onGuide={()=>setDialog("instructions")}
       canExportMesh={canPlay} onOBJ={()=>exportObj.current?.()} onBackup={()=>saveProjectFile(p).catch(e=>notify(e.message))}/>}
       </div>
     </div>
+    {dialog==="splitPiece" && cutSource && <PanelOpeningDialog project={cutSource.base} piece={cutSource.piece} draft={draft}
+      sewingDirections={sewingDirections?.geometryKey===geometryKey ? sewingDirections.guides : undefined} apply={splitPanel}
+      close={()=>{setCutSource(null);setDialog("");}}/>}
     {dialog==="new" && <StudioStart source={p} active={ws.project} close={()=>setDialog("")} create={async next=>{
       await save(next);select("");restart();setTool("select");navigate("patron");
     }}/>}
     {dialog==="profiles" && <ProfilesDialog p={p} edit={edit} close={()=>setDialog("")}/>}
     {dialog==="body" && <MeasurementDialog p={p} edit={edit} close={()=>setDialog("")}/>}
     {dialog==="guide" && <Guide garment="custom" close={()=>setDialog("")}/>}
-    {dialog==="editFinishes" && <StudioFinishes project={p} draft={draft} pieceId={arranged?.id} close={()=>setDialog("")}
-      onApply={candidate=>{
-        if(liveProject.current!==p || pending) throw new Error("Le patron a changé. Vérifie la finition sur la pièce actuelle.");
-        edit(old=>old===p ? candidate : old);setDialog("");notify("Finitions mises à jour sur le patron.");
-      }}/>}
+    {!wideDock && editor}
     {dialog==="finishes" && <StudioFinishGuide close={()=>setDialog("")}/>}
     {dialog==="pieces" && <PieceLibrary p={p} draft={draft} ws={{...ws,edit}} selected={selected?.id} selectPiece={select} close={()=>setDialog("")}/>}
     {dialog==="swatches" && <Dialog title="Tissus et motifs" close={()=>setDialog("")}>

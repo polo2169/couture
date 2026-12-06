@@ -5,7 +5,7 @@ export function ClosureControls({finish, label, change}) {
   const count=Math.max(0,Math.min(16,Math.floor(finish.count ?? 1)));
   const percent=Math.round(100*zipperPosition(finish));
   return <fieldset className="studio-closure"><legend>{label}</legend>
-    {finish.type==="fly" ? <label className="studio-zip-control">Fermeture de la glissière
+    {finish.type!=="button" ? <label className="studio-zip-control">Fermeture de la glissière
       <input type="range" min="0" max="100" step="1" value={percent}
         aria-valuetext={percent+" % fermée"} onChange={event=>change({zipPosition:Number(event.target.value)/100})}/>
       <output>{percent} %</output></label> :

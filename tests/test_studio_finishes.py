@@ -1,4 +1,7 @@
 import copy
+import json
+import math
+from pathlib import Path
 import unittest
 
 from atelier.custom_pattern import custom_pattern, construction_steps
@@ -19,6 +22,82 @@ def drawing(*finishes):
 
 
 class StudioFinishTests(unittest.TestCase):
+    def test_edge_zipper_walks_opposite_contours_and_prints_each_tape(self):
+        project = drawing({"type":"zipper", "edges":[1], "target":{"pieceId":"back", "edges":[3,4]},
+                           "zipPosition":.35})
+        back = project["settings"]["customPieces"][1]
+        back["vertices"].append([0,31])
+        draft = custom_pattern(project)
+        first, second = draft["pieces"]
+        link, = draft["finishLinks"]
+        self.assertEqual(link["zipPosition"], .35)
+        self.assertEqual(link["points"][0], [32,0])
+        self.assertEqual(link["targetPoints"][-1], [0,40])
+        self.assertEqual([p[1] for p in link["points"]], [p[1] for p in link["targetPoints"]])
+        self.assertEqual(first["finishMarks"][0]["id"], "fin-0")
+        self.assertEqual(second["finishMarks"][0]["id"], "front:fin-0")
+        for panel in [first, second]:
+            self.assertTrue(any("ruban" in m["label"] for m in panel["marks"]))
+        self.assertTrue(any("40 cm" in supply for supply in draft["supplies"]))
+        self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+        project["settings"]["customPieces"][0]["finishes"][0]["target"]["reverse"] = False
+        reversed_link, = custom_pattern(project)["finishLinks"]
+        self.assertEqual(reversed_link["targetPoints"][0], [0,40])
+        back["vertices"] = [[-x,y] for x,y in back["vertices"]]
+        mirrored = custom_pattern(project)["pieces"][1]["finishMarks"][0]["paths"][1]
+        self.assertTrue(all(x<0 for x,y in mirrored["points"]))
+
+    def test_edge_zipper_rejects_missing_mismatched_closed_and_sewn_edges(self):
+        ref = {"type":"zipper", "edge":1, "target":{"pieceId":"back", "edge":3}}
+        for item in ({**ref, "target":None}, {**ref, "target":{"pieceId":"back", "edge":2}},
+                     {**ref, "edges":[0,1,2,3]}, {**ref, "zipPosition":2}):
+            with self.subTest(item=item), self.assertRaises(ValueError):
+                custom_pattern(drawing(item))
+        with self.assertRaisesRegex(ValueError, "déjà cousu ou zippé"):
+            custom_pattern(drawing(ref, ref))
+        project = drawing(ref)
+        project["settings"]["customSeams"] = [{"a":{"pieceId":"front","edge":1}, "b":{"pieceId":"back","edge":1}}]
+        with self.assertRaisesRegex(ValueError, "déjà cousu ou zippé"):
+            custom_pattern(project)
+
+    def test_double_topstitch_follows_both_orientations_without_changing_the_cut(self):
+        project = drawing({"type":"topstitch","edges":[1,2],"offset":.5,"spacing":.25,
+                           "rows":2,"color":"#56789a","name":"Bas de manche"})
+        for reflected in (False,True):
+            if reflected:
+                project["settings"]["customPieces"][0]["vertices"] = [[-x,y] for x,y in panel("front")["vertices"]]
+            result = custom_pattern(project)
+            host, _ = result["pieces"]
+            detail, = host["finishMarks"]
+            self.assertEqual((detail["spacing"], detail["color"]), (.25, "#56789a"))
+            for path, distance in zip(detail["paths"], [.5,.9], strict=True):
+                inner_x = (32-distance)*(-1 if reflected else 1)
+                self.assertEqual(path["points"], [[inner_x,0],[inner_x,40-distance],[0,40-distance]])
+            self.assertEqual(max(y for x,y in host["points"]),41)
+            self.assertTrue(any("Bas de manche" in step["title"] for step in construction_steps(result)))
+        self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+
+    def test_topstitch_ends_at_angled_outline_and_validates_thread(self):
+        project = drawing({"type":"topstitch","edge":0,"offset":1})
+        project["settings"]["customPieces"][0]["vertices"] = [[0,0],[20,0],[15,10],[5,10]]
+        host = custom_pattern(project)["pieces"][0]
+        self.assertEqual(host["finishMarks"][0]["paths"][0]["points"], [[.5,1],[19.5,1]])
+        for patch in ({"color":"orange"},{"rows":True},{"offset":0},{"spacing":2}):
+            with self.subTest(patch=patch), self.assertRaises(ValueError):
+                custom_pattern(drawing({"type":"topstitch","edge":1,**patch}))
+
+    def test_button_markings_follow_the_row_angle_and_use_its_hardware(self):
+        project = drawing({"type":"button","position":[8,7],"angle":90,"diameter":2,"holes":2,"color":"#DD8866","count":2})
+        rows = custom_pattern(project)["pieces"][0]["finishMarks"]
+        for mark in rows:
+            self.assertEqual(mark["color"],"#dd8866")
+            self.assertEqual(mark["holes"],2)
+            self.assertEqual([path["role"] for path in mark["paths"]], ["outline","perforation","perforation"])
+            self.assertEqual(mark["axis"],[mark["center"][0],mark["center"][1]+.5])
+        for patch in ({"color":"bleu"},{"holes":3},{"holes":True}):
+            with self.subTest(patch=patch), self.assertRaisesRegex(ValueError,"bouton"):
+                custom_pattern(drawing({"type":"button","position":[8,7],**patch}))
+
     def test_pairing_an_existing_row_uses_its_own_positions_and_preserves_partial_closures(self):
         project = drawing({"type":"button","position":[8,7],"count":3,"buttonStates":[True,False,True],
                            "target":{"pieceId":"back","holeId":"holes"}},
@@ -93,6 +172,85 @@ class StudioFinishTests(unittest.TestCase):
         p["settings"]["customPieces"][0]["finishes"][0]["position"]=[2,2]
         with self.assertRaisesRegex(ValueError,"dépasse"):
             custom_pattern(p)
+
+    def test_shaped_collars_share_their_sewing_line_and_fit_the_selected_neckline(self):
+        for shape in ("round", "point"):
+            p = drawing({"type":"collar","edge":0,"shape":shape,"height":3,"fallHeight":5})
+            p["settings"]["customPieces"][0]["curves"] = {"0":[16,9]}
+            p["settings"]["pieceFabrics"] = {"fabric/front:fin-0-stand":{"kind":"satin","color":"#badede"}}
+            validate_fabric(p["settings"],None)
+            host, _, stand, collar = custom_pattern(p)["pieces"]
+            mark = host["finishMarks"][0]
+            self.assertEqual((mark["standCutId"],mark["cutId"]),(stand["id"],collar["id"]))
+            self.assertEqual((stand["quantity"],collar["quantity"]),(2,2))
+            profile = mark["collarProfile"]
+            neckline = stand["seam"][:len(profile)]
+            length = lambda points: sum(math.dist(a,b) for a,b in zip(points,points[1:]))
+            self.assertAlmostEqual(length(neckline),length(host["edgePaths"][0]),places=3)
+            self.assertEqual(collar["seam"][:len(profile)],stand["seam"][len(profile):][::-1])
+            self.assertAlmostEqual(max(row[1] for row in profile),5)
+            mid = profile[len(profile)//2]
+            self.assertEqual(mid[0],.5)
+            if shape == "round":
+                self.assertLess(profile[0][1], mid[1]*.4)
+                self.assertEqual(profile[0][2],0)
+            else:
+                self.assertGreater(profile[0][1],mid[1])
+                self.assertLess(profile[0][2],0)
+            self.assertTrue(render_pattern_pdf(p).startswith(b"%PDF-"))
+
+    def test_complete_collar_starts_at_center_front_and_uses_both_tee_necklines(self):
+        project = json.loads((Path(__file__).resolve().parents[1]/"atelier/studio-starter.json").read_text())
+        front, back = project["settings"]["customPieces"][:2]
+        finish = dict(id="shirt-collar",type="collar",edge=3,shape="point",backNeck=dict(pieceId="back",edges=[3]))
+        front["finishes"] = [finish]
+        project["settings"]["pieceFabrics"] = {"fabric/front:shirt-collar-stand":{"kind":"satin","color":"#eccdda"}}
+        validate_fabric(project["settings"],None)
+        length = lambda pts: sum(math.dist(a,b) for a,b in zip(pts,pts[1:]))
+        def neckline(mark):
+            return mark["paths"][0]["points"]
+        for shape in ("point","round"):
+            finish["shape"] = shape
+            draft = custom_pattern(project)
+            host, rear, _, _, stand, collar = draft["pieces"]
+            first,last = host["finishMarks"]
+            across, = rear["finishMarks"]
+            self.assertEqual(across["id"],"front:shirt-collar")
+            self.assertEqual((first["collarSection"],across["collarSection"],last["collarSection"]),(0,1,2))
+            self.assertAlmostEqual(neckline(first)[0][0],0,places=4)
+            self.assertEqual(neckline(first)[0],neckline(last)[-1])
+            self.assertEqual(neckline(across),rear["edgePaths"][3])
+            self.assertAlmostEqual(length(neckline(first))+length(neckline(last)),length(host["edgePaths"][3]),places=4)
+            total = sum(length(neckline(m)) for m in (first,across,last))
+            self.assertAlmostEqual(length(stand["seam"][:len(stand["seam"])//2]),total,places=3)
+            self.assertEqual(first["collarProfile"][-1][1:],across["collarProfile"][0][1:])
+            self.assertEqual(across["collarProfile"][-1][1:],last["collarProfile"][0][1:])
+            for m in (first,across,last):
+                self.assertEqual(m["cutId"],collar["id"])
+                self.assertEqual(m["standCutId"],stand["id"])
+            notches = [m["label"] for m in collar["marks"] if m["type"]=="notch"]
+            self.assertEqual(notches,["Milieu dos","Épaule 1","Épaule 2"])
+            self.assertEqual({m["label"] for m in stand["marks"] if m["type"]=="notch"},
+                             set(notches)|{v+" · encolure" for v in notches})
+            self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+        finish["backNeck"]["reverse"] = True
+        rear = custom_pattern(project)["pieces"][1]
+        self.assertEqual(neckline(rear["finishMarks"][0]),rear["edgePaths"][3][::-1])
+        project["settings"]["customSeams"] = []
+        back["closed"] = False
+        self.assertFalse(any(piece.get("finishId")==finish["id"] for piece in custom_pattern(project)["pieces"]))
+        finish["backNeck"]["pieceId"]="absent"
+        with self.assertRaisesRegex(ValueError,"introuvable"):
+            custom_pattern(project)
+
+    def test_shield_pocket_matches_the_imprint_and_keeps_straight_sides(self):
+        p = drawing({"type":"pocket","position":[14,17],"width":10,"height":12,"depth":2.5,"shape":"shield","angle":90})
+        host, _, pocket = custom_pattern(p)["pieces"]
+        rim, mouth, stitches = host["finishMarks"][0]["paths"]
+        self.assertEqual(mouth["points"],rim["points"][:2])
+        self.assertEqual(stitches["points"],rim["points"][1:])
+        self.assertEqual(pocket["seam"],[[0,0],[10,0],[10,9.7],[5,12],[0,9.7]])
+        self.assertEqual(rim["points"][2],[10.3,22])
 
     def test_imported_native_lining_is_not_duplicated_or_charged_for_outer_finishes(self):
         p=make_drawing({"name":"Robe","profile":"femme","garment":"dress","patternId":"strapless-dress","settings":{},"measures":{}})

@@ -9,6 +9,7 @@
 !atelier/*.py
 !atelier/fabric_zones.json
 !atelier/cloth_profiles.json
+!atelier/studio-starter.json
 !public/
 !public/**
 !web/

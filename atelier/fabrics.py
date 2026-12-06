@@ -58,7 +58,7 @@ def validate_fabric(settings, database):
         raise HTTPException(422, "Les affectations de tissu aux pièces sont illisibles.")
     for key in pieces:
         material, _, piece = key.partition("/")
-        if material not in FABRICS or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,63}(?::(?:(?:left|right)-leg|[a-zA-Z][a-zA-Z0-9-]{0,48}-(?:pocket|shield|facing|collar|lining)))?", piece):
+        if material not in FABRICS or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9-]{0,63}(?::(?:(?:left|right)-leg|[a-zA-Z][a-zA-Z0-9-]{0,48}-(?:pocket|shield|facing|collar|stand|lining)))?", piece):
             raise HTTPException(422, "Chaque tissu doit se rapporter à une pièce et à une matière du patron.")
     photos = {}
     for spec in fabric_specs(settings):

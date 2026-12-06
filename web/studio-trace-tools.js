@@ -29,14 +29,18 @@ export function traceLength(trace) {
   return measureDrawingEdge({vertices:[a,b],closed:false,curves:{0:rest.length===1 ? rest[0] : rest.length ? rest : null}},0).length;
 }
 
-export function sizeTraceLength(piece, part, length) {
+export function sizeTraceLength(piece, part, length, pivot) {
   const trace=selectionTrace(piece,part), initial=traceLength(trace);
   if (!(initial>0 && Number.isFinite(length) && length>=.05))
     throw new Error("Indique une longueur d’au moins 0,05 cm.");
-  const anchor=trace.center ?? trace[0];
+  const anchor=pivot ?? trace.center ?? trace[0];
   let factor=length/initial, result;
   // Curve flattening can add a station as the scale grows. Refine against the length displayed in the studio.
   for(let i=0;i<5;i++){
+    if (Array.isArray(trace) && trace.some(pt=>pt.some((n,k)=>Math.abs(anchor[k]+(n-anchor[k])*factor)>250)))
+      throw new Error("Cette longueur placerait un point du tracé au-delà de 250 cm sur le plan.");
+    if (!Array.isArray(trace) && (trace.radii ?? [trace.diameter/2]).some(r=>r*factor>125 || r*factor<.05))
+      throw new Error("Les diamètres de ce tracé doivent rester entre 0,1 et 250 cm.");
     result=transformSelection(piece,part,{sx:factor,sy:factor,dx:(1-factor)*anchor[0],dy:(1-factor)*anchor[1]});
     const actual=traceLength(selectionTrace(result,part));
     if (Math.abs(actual-length)<.0005 || !actual) break;

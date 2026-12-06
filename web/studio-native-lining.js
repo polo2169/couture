@@ -22,3 +22,36 @@ export function removeNativeLining(project, panel, nativeId) {
   }
   return result;
 }
+
+export function nativeLiningSource(piece,pieces) {
+  if (piece?.nativeLiningFor) return piece.nativeLiningFor;
+  if (!['frontLining','pocketLining'].includes(piece?.id)) return null;
+  const roles=piece.paper?.materialCuts?.map(c=>c.material)??[piece.paper?.material];
+  if (!roles.length || roles.some(role=>role!=='lining')) return null;
+  const host=piece.id.slice(0,-6);
+  return pieces.some(p=>p.id===host && p.paper?.materialCuts?.some(c=>c.material==='fabric')) ? host : null;
+}
+
+// A native shell and facing-trimmed lining share seam landmarks in their source
+// paper coordinates. Fit the horizontal registration of these landmarks, so an
+// independently moved or graded drawing can still use the same opening line.
+export function registerLiningAxis(shell,lining,axis) {
+  const keyed=p=>{
+    const base=p.paper?.vertices??p.vertices;
+    return new Map(p.vertices.flatMap((xy,i)=>{
+      const station=(p.paperPositions?.[i]??i)%base.length,index=Math.round(station);
+      if (Math.abs(station-index)>1e-6) return [];
+      const master=base[index%base.length];
+      return [[master.map(n=>Math.round(n*1e4)).join(','),xy[0]]];
+    }));
+  };
+  const outer=keyed(shell),inner=keyed(lining);
+  const pairs=[...outer].filter(([key])=>inner.has(key)).map(([key,x])=>[x,inner.get(key)]).sort((a,b)=>a[0]-b[0]);
+  const first=pairs[0],last=pairs.at(-1);
+  if (!first || last[0]-first[0]<.05)
+    throw new Error('Le devant et sa doublure ont trop peu de repères communs pour reporter une coupe verticale fiable.');
+  const scale=(last[1]-first[1])/(last[0]-first[0]),at=x=>first[1]+(x-first[0])*scale;
+  if (Math.abs(scale)<1e-5 || pairs.some(([x,y])=>Math.abs(at(x)-y)>.05))
+    throw new Error('Les contours extérieur et doublure ne sont plus alignés. Aligne leurs repères ou restaure le gabarit avant de couper.');
+  return {axis:at(axis),flipped:scale<0};
+}

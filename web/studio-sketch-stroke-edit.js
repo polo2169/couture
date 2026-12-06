@@ -151,7 +151,7 @@ function splitIntoParts(s,index) {
 
 function secondary(s) {
   const {vertices,curves,closed,notches,paperPositions}=s;
-  const finishes=s.finishes?.filter(f=>["hem","collar"].includes(f.type));
+  const finishes=s.finishes?.filter(f=>["hem","collar","topstitch","zipper"].includes(f.type));
   return {vertices,curves,closed,...(notches?.length && {notches}),...(finishes?.length && {finishes}),
     ...(paperPositions && {paperPositions})};
 }

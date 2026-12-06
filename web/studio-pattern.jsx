@@ -13,16 +13,21 @@ import { applySketchModification } from "./studio-sketch-modify.js";
 import { acceptsModification, modificationHint, modificationTools, SketchModifyOptions } from "./studio-sketch-modify-options";
 import { ChevronDown, FlipHorizontal2, Focus, Layers, Magnet, Minus, Palette, Plus, Ruler, SquareDashedMousePointer, Trash2, UserRound } from "lucide-react";
 import { pieceFabricProject, pieceMaterials } from "./fabric-zones.js";
+import { finishCutLayout, moveFinishMark, relatedFinishMarks } from "./studio-finish-selection.js";
+import { FinishAssemblyPaper, FinishMarks } from "./studio-finish-paper";
+import { finishLabel } from "./studio-finish-types.js";
 import { avatarCentreX, paperPlacementAnchor } from "./studio-avatar-outline.js";
 import { StudioClipboard, fabricOf } from "./studio-clipboard";
 import { StudioTransformInspector } from "./studio-transform-inspector";
-import { mirroredMount, mirrorSketchCopy } from "./studio-mirror-copy.js";
+import { mirrorWholePanel, mirrorSketchCopy } from "./studio-mirror-copy.js";
 import { mirrorThrough, selectionBounds, transformSelection, transformSubject } from "./studio-transform.js";
 import { axisFor, mirrorTraceCopy, selectionTrace, sizeTraceLength, traceLength } from "./studio-trace-tools.js";
+import { dimensionKey, findDimensionLink, removeDimensionLink, resolveDimensionLinks, setDimensionLink } from "./studio-dimension-links.js";
+import { dimensionRef, DimensionReferencesInk, DimensionLinksMenu, LinkedLength, LinkLengthEditor } from "./studio-dimension-references";
 import { cm, DimensionEditor, SketchDimensions, SketchToolOptions, SketchToolOverlay } from "./studio-dimensions";
 import { boxCorners, cornerTransform } from "./studio-resize.js";
 import { asCubic, canCloseDrawing, curveAt, curveControls, drawingControlPoints, drawingProject, edgeCount, edgeOf, edgePath, isDrawingClosed, mapCurveControl, measureDrawingEdge, moveDrawingHandle, moveDrawingVertex, piecePath } from "./custom-drawing-geometry.js";
-import { mirroredPiece, newPieceId, splitPatternEdge } from "./studio-drafting.js";
+import { newPieceId, splitPatternEdge } from "./studio-drafting.js";
 import { circleOutline, curveThrough, internalLineLabel, internalLinePath } from "./studio-shapes.js";
 import { removePatternSelection, selectionExists } from "./studio-remove.js";
 import { api } from "./project";
@@ -53,9 +58,10 @@ function curveMiddle(piece, index) {
   return curveAt(a,c,b,.5);
 }
 
-function nearestTrace(event,straightOnly,pieces) {
+function nearestTrace(event,straightOnly,pieces,edgePiece) {
   const hits=document.elementsFromPoint(event.clientX,event.clientY)
     .filter(el=>el.matches("path.studio-edge-hit,path.studio-mark-hit[data-kind=internal]"))
+    .filter(el=>!edgePiece || el.dataset.kind==="edge" && el.dataset.piece===edgePiece)
     .filter(el=>!straightOnly || selectionTrace(pieces.find(p=>p.id===el.dataset.piece),
       partFromHit(el))?.length===2);
   if (hits.length<2) return hits[0];
@@ -208,7 +214,7 @@ function EdgeTools({piece, edge, join, busy, onSplit, onNotch}) {
   </div>;
 }
 
-function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave, onMirror, onDevelop, onRemove}) {
+function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave, onDevelop, onRemove}) {
   const menu = useRef(null);
   const [name, setName] = useState(piece.name);
   const [allowance, setAllowance] = useState("");
@@ -258,9 +264,6 @@ function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave,
           onChange={event => setAllowance(event.target.value)}/></label>
         <button type="submit" disabled={busy || numeric(allowance) === (piece.allowance ?? defaultAllowance)}>Appliquer</button>
       </form>}
-      {isDrawingClosed(piece) && !piece.paper && <button type="button" disabled={busy} className="studio-mirror" onClick={async ()=>{
-        if (await onMirror()) close();
-      }}><FlipHorizontal2 size={14}/>Dupliquer en miroir</button>}
       {(piece.paper?.fold || piece.paper?.pair) && <form className="studio-develop" onSubmit={async event=>{
         event.preventDefault();if (await onDevelop(hand)) close();
       }}>
@@ -283,9 +286,9 @@ function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave,
   </details>;
 }
 
-export function StudioPattern({project, draft, sewingDirections, edit, selectedPieceId, onSelectPiece, onEdgeSelection, onAvatarDrop, tool, onTool, ribbonHost, onMessage,
+export function StudioPattern({project, draft, sewingDirections, edit, selectedPieceId, onSelectPiece, onEdgeSelection, onSplitPiece, onAvatarDrop, tool, onTool, ribbonHost, onMessage,
   sketch, members, multiSelect, onMultiSelect, onTogglePiece, wholePieceRequest, avatarOutline, silhouettePlacement=false,
-  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest}) {
+  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest,selectedFinish,onSelectFinish,onEditFinish,onFinishPoint}) {
   const pieces = project.settings.customPieces ?? empty;
   const seams = project.settings.customSeams ?? empty;
   const constraintColors = useMemo(()=>new Map(sketch ? pieces.filter(p=>!p.sketchRole)
@@ -306,8 +309,10 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   live.current = project;
   const [size, setSize] = useState({w: 600, h: 560});
   const [view, setView] = useState(null), [drag, setDrag] = useState(null);
+  const [finishMove,setFinishMove]=useState(null);
   const [snapStep, setSnapStep] = useState(0);
   const [cutMode,setCutMode]=useState("trim");
+  const [dimensionDraft,setDimensionDraft]=useState(null);
   const [dimensions,setDimensions] = useState(true), [paperTool,setPaperTool] = useState(null);
   const [choice, setChoice] = useState(null), [sewStart, setSewStart] = useState(null);
   const [hoverEdge,setHoverEdge] = useState(null);
@@ -333,9 +338,13 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   const inspect=modifying || constraint || ["dimension","trim","split","trash","transform","project-trace"].includes(tool);
   const first = tool === "sew" && pieces.some(p => p.id === sewStart?.pieceId && sewStart.edge < edgeCount(p)) ? sewStart : null;
   const grouped = sketch && tool === "select" && members.length > 1;
-  const handle = !grouped && (tool === "select" || inspect) && choice?.id === selected?.id && choice
+  const handle = !selectedFinish && !grouped && (tool === "select" || inspect) && choice?.id === selected?.id && choice
     && exists(selected,choice) ? choice : null;
   const transformPart = transformSubject(handle);
+  const targetRef=dimensionRef(transformPart);
+  const targetKey=targetRef && dimensionKey(targetRef);
+  const activeLink=targetRef && findDimensionLink(project,targetRef);
+  const workingLink=tool==="dimension" && targetKey && dimensionDraft?.base===project && dimensionKey(dimensionDraft.target)===targetKey ? dimensionDraft : null;
   const edgeId=handle?.kind==="edge" ? handle.id : first?.pieceId, edgeIndex=handle?.kind==="edge" ? handle.index : first?.edge;
   useEffect(()=>{onEdgeSelection?.(edgeId ? {id:edgeId,index:edgeIndex} : null);},[edgeId,edgeIndex,onEdgeSelection]);
   const toolSource=paperTool?.part && pieces.find(p=>p.id===paperTool.part.id);
@@ -353,6 +362,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     svg.current?.focus({preventScroll:true});
   }
   async function escapeCommand() {
+    if(workingLink){setDimensionDraft(null);setError("");return;}
     if(drawingContour){finishStroke();return;}
     if(creation.active && (owner || creation.started)){
       if(creation.canFinish){
@@ -367,8 +377,13 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   function command(id) {
     if(busy || pending.current)return;
     if(tool!==id && !view)setView(camera);
-    creation.cancel();
+    creation.cancel();setDimensionDraft(null);
     setError("");setFirstConstraint(null);setLineStart(null);setArcDraft(null);setCursor(null);
+    if(id==="split-piece"){
+      if(!isDrawingClosed(selected) || selected.sketchRole || selected.sketchEditing){setError("Sélectionne une pièce fermée et validée à couper.");return;}
+      setPaperTool(null);onSplitPiece?.(selected);return;
+    }
+    if(id==="mirror-piece"){setPaperTool(null);duplicateMirror();return;}
     if(id==="measure" || id==="mirror"){
       onTool("select");
       if(paperTool?.mode!==id)beginPaperTool(id);
@@ -453,7 +468,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     svg.current?.focus({preventScroll:true});
   }
   useEffect(()=>{setPaperTool(null);setFirstConstraint(null);},[wholePieceRequest,project,sketch]);
-  const inkBounds = useMemo(() => {
+  const drawingBounds = useMemo(() => {
     if (!pieces.length) return layout.box;
     const points = [];
     for (const piece of pieces) {
@@ -462,13 +477,58 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     }
     return points.length ? bounds(points) : layout.box;
   }, [pieces, layout]);
+  const highlights=useMemo(()=>relatedFinishMarks(pieces,selectedFinish),[pieces,selectedFinish]);
+  const cuts=useMemo(()=>finishCutLayout(draft,layout.layouts,selectedFinish,drawingBounds),[draft,layout,selectedFinish,drawingBounds]);
+  const inkBounds=useMemo(()=>{
+    if(!cuts.length)return drawingBounds;
+    const b=drawingBounds, points=[[b.x,b.y],[b.x+b.w,b.y+b.h]];
+    for(const {box,origin:[x,y]} of cuts)points.push([box.x+x,box.y+y],[box.x+x+box.w,box.y+y+box.h]);
+    return bounds(points);
+  },[drawingBounds,cuts]);
+  const finishInteraction=Boolean(!onFinishPoint && onSelectFinish && tool==="select" && !paperTool && !multiSelect && !busy);
+  const chosenFinish=selected?.finishes?.find(f=>selected.id===selectedFinish?.pieceId && f.id===selectedFinish.finishId);
+  function chooseFinish(pieceId,id){
+    setChoice(null);setError("");onSelectFinish(pieceId,id);
+  }
+  function beginFinishDrag(event,hostId,mark,ref){
+    if(ref.pieceId!==selectedFinish?.pieceId || ref.finishId!==selectedFinish?.finishId ||
+      !["pocket","button","buttonhole","fly"].includes(mark.type))return false;
+    const toPaper=svg.current.getScreenCTM().inverse();
+    gesture.current={pointer:event.pointerId,capture:event.currentTarget,part:{kind:"finish"},world:worldPoint(event,toPaper,false),
+      toPaper,project,piece:selected,finishId:ref.finishId,hostId,markId:mark.id,moved:false};
+    setError("");event.currentTarget.setPointerCapture(event.pointerId);
+    return true;
+  }
   function fit(box) {
     return {x: box.x + box.w/2, y: box.y + box.h/2,
       unit: Math.max((Math.max(28, box.w) + 16)/size.w, (Math.max(32, box.h) + 16)/size.h)};
   }
-  function boundsWithAvatar(){
+  const pendingFrame=useRef(null);
+  const frameKey=selectedFinish ? selectedFinish.pieceId+":"+selectedFinish.finishId : null;
+  function framePattern(){
+    if(!selectedFinish){setView(fit(inkBounds));return;}
+    const points=[];
+    for(const paper of draft?.pieces ?? []){
+      const origin=layout.layouts.get(paper.id);
+      if(!origin)continue;
+      for(const mark of paper.finishMarks ?? []){
+        if(!highlights.get(paper.id)?.has(mark.id))continue;
+        for(const path of mark.paths)for(const [x,y] of path.points)points.push([x+origin[0],y+origin[1]]);
+      }
+    }
+    for(const {cut,origin} of cuts)for(const [x,y] of cut.points)points.push([x+origin[0],y+origin[1]]);
+    if(!points.length){pendingFrame.current=frameKey;return;}
+    pendingFrame.current=null;
+    setView(fit(bounds(points)));
+  }
+  useLayoutEffect(()=>{
+    if(!pendingFrame.current)return;
+    if(pendingFrame.current!==frameKey)pendingFrame.current=null;
+    else if(draft?.pieces?.length)framePattern();
+  },[draft,frameKey]);
+  function boundsWithAvatar(box=inkBounds){
     const a=avatarOutline, left=silhouetteFace==="back" ? 2*avatarCentreX-a.x-a.width : a.x;
-    const {x,y,w,h}=inkBounds;
+    const {x,y,w,h}=box;
     return bounds([[x,y],[x+w,y+h],[left,a.y],[left+a.width,a.y+a.height]]);
   }
   function frameSilhouette(){
@@ -476,7 +536,13 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     silhouetteMenu.current.open=false;
   }
   const includeAvatar = silhouettePlacement && showAvatar && avatarOutline && tool==="select" && pieces.some(isDrawingClosed);
-  const camera = view ?? fit(includeAvatar ? boundsWithAvatar() : inkBounds);
+  const camera = view ?? fit(includeAvatar ? boundsWithAvatar(drawingBounds) : drawingBounds);
+  const priorCamera=useRef(null);
+  const previewMode=Boolean(onFinishPoint);
+  useLayoutEffect(()=>{
+    if((previewMode || selectedFinish) && !view)setView(priorCamera.current ?? camera);
+    if(!previewMode && !selectedFinish)priorCamera.current=camera;
+  },[previewMode,frameKey,camera.x,camera.y,camera.unit,view]);
   const {unit} = camera, width = size.w*unit, height = size.h*unit;
   const x = camera.x-width/2, y = camera.y-height/2;
   const joins = new Map();
@@ -515,12 +581,13 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   }, []);
   useEffect(() => {
     if(!inspect && tool!=="select")setChoice(null);
+    setFinishMove(null);
     setFirstConstraint(null);setSewStart(null); setHoverEdge(null); setLineStart(null); setCursor(null); setDrag(null); setError("");
     gesture.current = null;
     setArcDraft(null);
   }, [tool]);
 
-  useEffect(() => { setChoice(null);setSewStart(null);setHoverEdge(null); }, [wholePieceRequest]);
+  useEffect(() => { setChoice(null);setSewStart(null);setHoverEdge(null);setDimensionDraft(null); }, [wholePieceRequest]);
   useEffect(()=>{
     if(!frameRequest?.ids?.length)return;
     const points=pieces.filter(p=>frameRequest.ids.includes(p.id)).flatMap(p=>{
@@ -572,13 +639,18 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   async function commit(candidate, validate = true, development = null) {
     if (pending.current) return false;
     setError("");
+    try {candidate=resolveDimensionLinks(project,candidate);}
+    catch(reason){setError(reason.message);return false;}
     if (validate) {
       const controller = new AbortController();
       pending.current = controller;
       setBusy(true);
       try {
-        if (development) candidate = await api("drawing/develop-piece","POST",{project:candidate,...development},{signal:controller.signal});
-        else await api("pattern", "POST", candidate, {signal: controller.signal});
+        if (development) {
+          const developed=await api("drawing/develop-piece","POST",{project:candidate,...development},{signal:controller.signal});
+          candidate=resolveDimensionLinks(candidate,developed);
+          if(candidate!==developed)await api("pattern","POST",candidate,{signal:controller.signal});
+        } else await api("pattern", "POST", candidate, {signal: controller.signal});
         if (controller.signal.aborted) return false;
         if (live.current !== project) { setError("Le patron a changé. Reprends le point sur le tracé actuel."); return false; }
       } catch (e) {
@@ -840,23 +912,12 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     }
   }
   async function duplicateMirror() {
-    if (pieces.length >= 24) {setError("Le dessin contient déjà 24 pièces.");return false;}
-    const box = bounds(drawingControlPoints(selected));
-    const origin = [inkBounds.x+inkBounds.w+8 + box.x+box.w, inkBounds.y-box.y];
-    const piece = mirroredPiece(selected,origin);
-    const candidate = drawingProject(project,piece,piece);
-    candidate.settings.customMounts = {...candidate.settings.customMounts,
-      [piece.id]:mirroredMount(project.settings.customMounts?.[selected.id])};
-    if (candidate.settings.pieceFabrics) {
-      const fabrics = {...candidate.settings.pieceFabrics};
-      for (const [key,value] of Object.entries(fabrics)) {
-        const [material,id] = key.split("/");
-        if (id === selected.id) fabrics[material+"/"+piece.id] = {...value};
-      }
-      candidate.settings.pieceFabrics = fabrics;
-    }
-    if (!await commit(candidate)) return false;
-    select(piece.id);setView(null);onMessage?.("La pièce miroir peut être placée et cousue séparément.");return true;
+    try {
+      const result=mirrorWholePanel(project,selected?.id,fabricOf);
+      if (!await commit(result.project)) return;
+      select(result.pieceId);setView(null);onTool("select");
+      onMessage?.("Pièce miroir ajoutée au patron.");
+    } catch (error) {setError(error.message);}
   }
   async function divide(fraction, reverse) {
     try {
@@ -956,10 +1017,40 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     if (part.kind === "internal") return line?.center ?? line?.[0];
     return null;
   }
+  function changeDimensionDraft(patch) {
+    setError("");setDimensionDraft(current=>current && {...current,...patch});
+  }
+  function addDimensionSource(ref) {
+    if(!workingLink || !ref)return;
+    const key=dimensionKey(ref);
+    if(key===targetKey){setError("Choisis un autre tracé comme référence.");return;}
+    if(workingLink.sources.some(source=>dimensionKey(source)===key)){setError("Ce tracé fait déjà partie des références.");return;}
+    changeDimensionDraft({sources:[...workingLink.sources,ref]});
+  }
+  function startDimensionLink() {
+    command("dimension");
+    setDimensionDraft({base:project,target:targetRef,sources:activeLink?.sources ?? [],name:activeLink?.name ?? "",
+      factor:String(activeLink?.factor ?? 1),offset:String(activeLink?.offset ?? 0)});
+  }
+  async function saveDimensionLink(remove=false) {
+    try {
+      const candidate=remove ? removeDimensionLink(project,targetRef) : setDimensionLink(project,{target:workingLink.target,sources:workingLink.sources,
+        factor:Number(workingLink.factor),offset:Number(workingLink.offset),name:workingLink.name.trim()});
+      if(await commit(candidate)){
+        setDimensionDraft(null);
+        onMessage?.(remove ? "Liaison supprimée. La longueur actuelle est conservée." : "Cote liée aux tracés de référence.");
+      }
+    } catch(reason){setError(reason.message);}
+  }
   async function pickGeometry(piece,part,world) {
     if(busy || pending.current)return;
     setError("");
     try {
+      if(workingLink){
+        const tracePart=transformSubject(part),source=dimensionRef(tracePart);
+        if(!source || !selectionTrace(piece,tracePart)){setError("Choisis un bord ou un tracé interne comme référence.");return;}
+        addDimensionSource(source);return;
+      }
       if(constraint){
         const result=pickSketchConstraint(tool,piece,part,firstConstraint);
         if(result.first){onSelectPiece(piece.id);setFirstConstraint(result.first);return;}
@@ -1019,6 +1110,17 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   function press(event) {
     if (event.button !== 0 || !event.isPrimary || busy) return;
     let hit=event.target.closest("[data-piece]");
+    if(onFinishPoint){
+      event.preventDefault();svg.current.focus({preventScroll:true});
+      const piece=pieces.find(p=>p.id===hit?.dataset.piece), toPaper=svg.current.getScreenCTM().inverse();
+      const world=worldPoint(event,toPaper,false), origin=layout.layouts.get(piece?.id);
+      const edge=piece && nearestTrace(event,false,pieces,piece.id);
+      const finishPoint=origin && isDrawingClosed(piece) ? {pieceId:piece.id,xy:world.map((v,k)=>round(v-origin[k])),
+        edgeIndex:edge ? Number(edge.dataset.index) : undefined} : null;
+      gesture.current={pointer:event.pointerId,world,camera,toPaper,preview:true,finishPoint,moved:false};
+      svg.current.setPointerCapture(event.pointerId);
+      return;
+    }
     if (paperTool?.mode==="mirror" && (!toolSource || paperTool.axis==="edge") ||
       (tool==="select" || inspect) && ["edge","draftEdge","internal"].includes(hit?.dataset.kind))
       hit=nearestTrace(event,Boolean(toolSource && paperTool?.axis==="edge"),pieces) ?? hit;
@@ -1125,8 +1227,12 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     const start = gesture.current;
     if (!start || event.pointerId !== start.pointer) return;
     const world = worldPoint(event, start.toPaper);
-    if (!start.moved && Math.hypot(world[0]-start.world[0], world[1]-start.world[1]) < 2*unit) return;
+    if (!start.moved && Math.hypot(world[0]-start.world[0], world[1]-start.world[1]) < (start.preview ? 4 : 2)*unit) return;
     start.moved = true;
+    if(start.part?.kind==="finish"){
+      const delta=world.map((v,k)=>round(v-start.world[k]));
+      setFinishMove({hostId:start.hostId,markId:start.markId,delta});return;
+    }
     if(start.part?.kind==="body" && isDrawingClosed(start.piece) && !grouped && onAvatarDrop?.(event,start.piece.id)){
       setDrag(null);return;
     }
@@ -1148,7 +1254,24 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     gesture.current = null;
     transferGesture.current?.abort();transferGesture.current=null;
     setDrag(null);
-    if (svg.current.hasPointerCapture(event.pointerId)) svg.current.releasePointerCapture(event.pointerId);
+    const capture=start.capture ?? svg.current;
+    if (capture.hasPointerCapture(event.pointerId)) capture.releasePointerCapture(event.pointerId);
+    if(start.preview){
+      if(!cancelled && !start.moved && start.finishPoint){
+        const {pieceId,xy,edgeIndex}=start.finishPoint;
+        onFinishPoint?.(pieceId,xy,edgeIndex);
+      }
+      return;
+    }
+    if(start.part?.kind==="finish"){
+      setFinishMove(null);
+      if(!cancelled && start.moved && start.project===live.current){
+        const delta=worldPoint(event,start.toPaper,false).map((v,k)=>v-start.world[k]);
+        const next=moveFinishMark(start.piece,start.finishId,start.hostId,delta);
+        if(next!==start.piece)save(start.piece,next);
+      }
+      return;
+    }
     if(cancelled){onAvatarDrop?.(null);return;}
     if (start.piece && start.moved) {
       if(start.part.kind==="body" && isDrawingClosed(start.piece) && !grouped && onAvatarDrop?.(event,start.piece.id,true))return;
@@ -1167,6 +1290,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); fn(); }
   }
   function paperKeys(event) {
+    if(onFinishPoint)return;
     if(event.key==="Escape" && (drawingContour || creation.active && (owner || creation.started))){event.preventDefault();escapeCommand();return;}
     if(creation.canFinish && event.key==="Enter"){event.preventDefault();creation.finish();return;}
     if(creation.active && ["Backspace","Delete"].includes(event.key)){
@@ -1180,7 +1304,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       return;
     }
     const start = gesture.current;
-    if(start?.part?.kind==="body" && event.key==="Escape"){
+    if(["body","finish"].includes(start?.part?.kind) && event.key==="Escape"){
       event.preventDefault();end({pointerId:start.pointer},true);return;
     }
     if (start?.part?.kind === "resize") {
@@ -1189,8 +1313,9 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       return;
     }
     if (event.key === "Escape") {
+      if(workingLink){event.preventDefault();setDimensionDraft(null);setError("");return;}
       setSewStart(null);setLineStart(null);setCursor(null);setChoice(null);setArcDraft(null);
-      if (grouped || multiSelect) {onSelectPiece(selected?.id);onMultiSelect(false);}
+      if (selectedFinish || grouped || multiSelect) {onSelectPiece(selected?.id);onMultiSelect(false);}
       return;
     }
     if (sketch && tool==="select" && (event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="a" && pieces.length) {
@@ -1200,6 +1325,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       document.querySelector("dialog[open]") || svg.current.closest("[hidden]") || !svg.current.getClientRects().length) return;
     event.preventDefault();
     if (event.repeat || gesture.current) return;
+    if(selectedFinish)return;
     const target = event.target.closest("[data-piece]");
     const part=partFromHit(target) ?? handle;
     if (part || grouped) removeSelection(part ?? {id:selected.id,kind:"body"});
@@ -1216,7 +1342,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   }
   const grid = sketch && snapStep ? ([1,5,10,50,100,500].find(n=>snapStep*n/unit>=4) ?? 500)*snapStep : unit > .65 ? 5 : unit > .27 ? 2 : 1;
   const scaleBar = [1,2,5,10,20,50,100].find(n => n/unit >= 33) ?? 100;
-  const bodySelected = sketch && tool==="select" && !grouped && !multiSelect && selected && (!handle || handle.kind==="body");
+  const bodySelected = sketch && tool==="select" && !selectedFinish && !grouped && !multiSelect && selected && (!handle || handle.kind==="body");
   const selectedSize = drag?.kind==="resize" ? drag.box : bodySelected || handle?.kind==="body" ? selectionBounds(selected) : null;
   const frameBox = bodySelected && selectedSize?.width>0 && selectedSize.height>0 ? selectedSize : null;
   const frameOrigin = frameBox && (drag?.kind==="body" && drag.id===selected.id ? drag.xy : layout.layouts.get(selected.id));
@@ -1233,10 +1359,12 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   const nextHandle = draft => draft?.first ? "Poignée d’arrivée" : "Poignée de départ";
   const handleHint = draft => draft?.first ? "Place la poignée qui règle la tangente à l’arrivée." : "Place la poignée qui règle la tangente au départ.";
   const hint = busy ? "Vérification du patron…"
+    : onFinishPoint ? "Clique sur la pièce ou sur son bord pour placer la finition. Glisse pour déplacer la vue."
     : creation.active ? creation.hint
     : constraint ? constraintHint(tool,firstConstraint)
     : modifying ? modificationHint(tool)
-    : tool==="dimension" ? "Choisis un bord ou un tracé interne pour modifier sa longueur."
+    : workingLink ? "Clique sur le plan pour ajouter un bord de référence, ici ou sur une autre pièce."
+    : tool==="dimension" ? "Choisis le bord dont tu veux définir la longueur."
     : tool==="trim" ? cutMode==="split" ? "Clique le bord ou la courbe au point de division." : "Clique la portion à enlever. Les intersections délimitent la coupe."
     : tool==="split" ? "Choisis un bord, puis indique la distance depuis son extrémité."
     : tool==="project-trace" ? "Choisis un bord à reporter sur le plan comme géométrie de construction."
@@ -1253,6 +1381,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       ? comparedLengths.map(p=>format(p.length)+" cm").join(" ↔ ") + " · écart " + format(Math.abs(comparedLengths[0].length-comparedLengths[1].length)) + " cm"
       : first ? "Sélectionne le deuxième bord à coudre." : "Sélectionne le premier bord à coudre."
     : tool === "draw" ? open ? "Place le point suivant. Maj guide la ligne par pas de 45°. Touche le départ pour fermer." : owner ? "Choisis un nouveau départ sur la pièce ou sur le plan." : "Place le premier point de la nouvelle pièce."
+    : chosenFinish ? finishLabel(chosenFinish)+" · "+selected.name+(chosenFinish.position ? " · Glisser le repère pour le déplacer" : "")
     : handle?.kind==="draftEdge" ? "Tracé "+(handle.stroke+1)+" · bord "+(handle.index+1)+" · "+cm(measureDrawingEdge(draftPartStroke(selected,handle),handle.index).length)
     : handle?.kind === "edge" ? "Bord " + (handle.index+1) + " · " + format(measureDrawingEdge(selected,handle.index).length) + " cm"
     : ["internal","notch","paperMark"].includes(handle?.kind) ? markName(handle.kind,handle.index,selected)
@@ -1260,9 +1389,20 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     : selectedSize ? selected.name+" · "+format(selectedSize.width)+" × "+format(selectedSize.height)+" cm"
     : "Sélectionne une pièce, un sommet ou un tracé.";
   const context=sketch && ribbonHost && (currentCommand!=="select" || (owner && !settingsHost));
-  const lengthOptions=selectionTrace(selected,transformPart) && <DimensionEditor piece={selected} part={transformPart} busy={busy} onApply={length=>{
-        try {saveTransform(sizeTraceLength(selected,transformPart,length));} catch (reason) {setError(reason.message);}
-      }}/>;
+  const selectedTrace=selectionTrace(selected,transformPart);
+  const lengthOptions=selectedTrace && (workingLink ? <LinkLengthEditor project={project} working={workingLink}
+    change={changeDimensionDraft} add={addDimensionSource} busy={busy} apply={()=>saveDimensionLink()}
+    cancel={()=>{setDimensionDraft(null);setError("");}}/> : activeLink ?
+    <LinkedLength project={project} link={activeLink} length={traceLength(selectedTrace)} busy={busy} edit={startDimensionLink} remove={()=>saveDimensionLink(true)}/> :
+    <DimensionEditor piece={selected} part={transformPart} busy={busy} onLink={startDimensionLink} onApply={length=>{
+      try {saveTransform(sizeTraceLength(selected,transformPart,length));} catch (reason) {setError(reason.message);}
+    }}/>);
+  const dimensionOptions=tool==="dimension" && <>
+    {!workingLink && <DimensionLinksMenu project={project} select={ref=>{
+      onSelectPiece(ref.pieceId);setChoice({...ref,id:ref.pieceId});setDimensionDraft(null);setError("");
+    }}/>}
+    {lengthOptions}
+  </>;
   const edgeOptions=handle?.kind === "edge" && <EdgeTools key={selected.id+"/"+handle.index} piece={selected} edge={handle.index}
       join={resolvedJoin} busy={busy} onSplit={divide} onNotch={notch}/>;
   const paperOptions=paperTool && <SketchToolOptions state={paperTool} source={toolSource} busy={busy} onChange={patch=>{setError("");updatePaperTool(patch);}}
@@ -1301,11 +1441,11 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   </>;
   const target=selected && handle ? selected.name+(handle.kind==="edge" ? " · bord "+(handle.index+1) :
     handle.kind==="vertex" ? " · sommet "+(handle.index+1) : handle.kind==="internal" ? " · tracé "+(handle.index+1) : "") : "";
-  const pieceActions=selected && !grouped && <PieceActions key={selected.id} docked={Boolean(settingsHost)} piece={selected} busy={busy} mountZone={project.settings.customMounts?.[selected.id]?.zone} defaultAllowance={project.settings.allowance ?? 1}
+  const pieceActions=selected && !onFinishPoint && !selectedFinish && !grouped && <PieceActions key={selected.id} docked={Boolean(settingsHost)} piece={selected} busy={busy} mountZone={project.settings.customMounts?.[selected.id]?.zone} defaultAllowance={project.settings.allowance ?? 1}
         onSave={async piece => {
           if (!await save(selected,piece,true)) return false;
           setChoice(null);return true;
-        }} onMirror={duplicateMirror} onDevelop={develop} onRemove={()=>removeSelection({id:selected.id,kind:"body"})}/>;
+        }} onDevelop={develop} onRemove={()=>removeSelection({id:selected.id,kind:"body"})}/>;
   const draftActions=sketch && owner && <DraftActions piece={owner} strokes={strokes} busy={busy} onValidate={validatePiece} onRemove={removeDraftTrace} onResume={index=>{
     command("draw");setStrokeCursor({id:owner.id,index});onSelectPiece(owner.id);onResumeOnPlan?.();
   }}/>;
@@ -1324,7 +1464,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
         {constraint && <SketchConstraintLegend/>}
         {drawOptions}
         {paperOptions}
-        {tool==="dimension" && lengthOptions}
+        {dimensionOptions}
         {tool==="split" && edgeOptions}
         {tool==="trim" && <label>Action des ciseaux <select value={cutMode} onChange={e=>{setCutMode(e.target.value);setError("");}}>
           <option value="trim">Retirer un tronçon</option><option value="split">Scinder au point cliqué</option>
@@ -1340,8 +1480,13 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     <div className="studio-paper-surface">
       <svg ref={svg} tabIndex={-1} aria-label="Table de patronage en centimètres" viewBox={[x,y,width,height].join(" ")}
         data-tool={tool} data-sheet-tool={paperTool?.mode} onPointerDown={press} onPointerMove={move} onPointerUp={end} onPointerCancel={e => end(e,true)}
-        onLostPointerCapture={e=>end(e,true)}
+        onLostPointerCapture={e=>{if(!transferGesture.current)end(e,true);}}
         onPointerLeave={()=>{if(creation.active)creation.move(null);if (tool === "circle") setCursor(null);}} onKeyDown={paperKeys}
+        onKeyDownCapture={onFinishPoint ? event=>{
+          if(["Enter"," ","Delete","Backspace"].includes(event.key) || (event.metaKey || event.ctrlKey) && ["x","v","z","y","a"].includes(event.key.toLowerCase())){
+            event.preventDefault();event.stopPropagation();
+          }
+        } : undefined}
         onKeyUp={e=>{const start=gesture.current;if(e.key==="Shift" && start?.part?.kind==="resize" && start.xy)resize(start,start.xy,false);}}>
         <defs>
           <pattern id={uid+"minor"} width={grid} height={grid} patternUnits="userSpaceOnUse">
@@ -1420,14 +1565,6 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
               <StrokePreview start={open.vertices.at(-1)} end={arc?.end} first={arc?.first} twoHandles={curveMode==="bezier"} cursor={cursor} unit={unit} dimensions={dimensions}/>}
             {!piece.sketchRole && box.w > 0 && box.h > 0 && <text className="studio-piece-name" x={box.x+box.w/2} y={box.y+box.h/2}
               fontSize={Math.min(14*unit,Math.max(6*unit,box.w/(piece.name.length*.57)))}>{piece.name}</text>}
-            {paper?.finishMarks?.map((finish,i)=><g key={finish.id+"-"+i} className="studio-finish-mark"
-              data-finish={finish.type} data-piece={piece.id} data-kind="body">
-              {finish.paths.map(({role,label,points},j)=><g key={j} data-role={role}>
-                <title>{label || (finish.type==="lining" ? "Contour de la doublure" : role==="stitch" ? "Piqûre" : "Ligne de pli")}</title>
-                {points.length===1 ? <circle cx={points[0][0]} cy={points[0][1]} r={2*unit}/>
-                  : <polyline points={points.map(p=>p.join(",")).join(" ")}/>}
-              </g>)}
-            </g>)}
             {Array.from({length:edgeCount(shown)}, (_,index) => {
               const key = endpoint(piece.id,index), seam = joins.get(key);
               const waiting = first?.pieceId === piece.id && first.edge === index;
@@ -1440,7 +1577,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
                   stroke={seam === undefined ? "#ac5337" : seamColors[seam%seamColors.length]}/>}
                 {tool === "sew" && seam !== undefined && <text className="studio-seam-number"
                   x={middle[0]} y={middle[1]-2*unit} fontSize={11*unit} fill={seamColors[seam%seamColors.length]}>{seam+1}</text>}
-                {(tool === "select" || tool === "sew" || inspect) && <path d={edgePath(shown,index)} className="studio-edge-hit" data-kind="edge"
+                {(tool === "select" || tool === "sew" || inspect || onFinishPoint) && <path d={edgePath(shown,index)} className="studio-edge-hit" data-kind="edge"
                   data-piece={piece.id} data-index={index} role="button" tabIndex={(tool === "sew" && isDrawingClosed(piece) || (tool === "select" && active || inspect)) ? 0 : -1}
                   onPointerEnter={()=>{if(tool === "sew")setHoverEdge({pieceId:piece.id,edge:index});}}
                   onPointerLeave={()=>{if(tool === "sew")setHoverEdge(null);}}
@@ -1458,6 +1595,8 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
               <PaperMark key={"notch"+index} {...markProps} kind="notch" index={index} mark={mark}/>)}
             {Array.isArray(piece.internalLines) && piece.internalLines.map((_,index)=>
               <PaperMark key={"internal"+index} {...markProps} kind="internal" index={index} ink={colors?.internals[index]}/>)}
+            <FinishMarks piece={piece} marks={paper?.finishMarks} highlight={highlights.get(piece.id)} unit={unit}
+              interactive={finishInteraction} onSelect={chooseFinish} onEdit={onEditFinish} onDrag={beginFinishDrag} move={finishMove}/>
             {active && tool === "select" && (handle?.kind === "edge" || handle?.kind === "control")
               && shown.curves?.[handle.index] && (() => {
                 const index = handle.index, [a,c,b] = edgeOf(shown,index);
@@ -1466,7 +1605,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
             {active && tool === "select" && ["internal","internalControl","internalVertex"].includes(handle?.kind)
               && Array.isArray(shown.internalLines?.[handle.index]) && internalLinePath(shown.internalLines[handle.index]) &&
               <ControlHandles points={shown.internalLines[handle.index]} kind="internalControl" piece={piece} index={handle.index} unit={unit} onKeyDown={nodeKeys} colors={colors?.internalVertices[handle.index]}/>}
-            {(active && tool === "select" || constraint || ["fillet","chamfer","trash"].includes(tool)) && shown.vertices.map(([px,py],index) => {
+            {(active && tool === "select" && !selectedFinish || constraint || ["fillet","chamfer","trash"].includes(tool)) && shown.vertices.map(([px,py],index) => {
               const selectedPoint = handle?.kind === "vertex" && handle.index === index;
               const part = {id:piece.id,kind:"vertex",index};
               return <g key={index}><circle cx={px} cy={py} r={(selectedPoint ? 4.3 : 3.1)*unit}
@@ -1476,16 +1615,20 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
                   aria-label={piece.name+" · sommet "+(index+1)}
                   onKeyDown={e => nodeKeys(e,piece,part,[px,py])}/></g>;
             })}
-            {(active || tool==="trim") && (shown.sketchEditing || shown.sketchLoop || shown.sketchStrokes?.length>0) && ["select","trash","trim","dimension","transform","project-trace"].includes(tool) && <DraftEditTargets piece={shown} edgesOnly={tool==="trim"}
+            {(active || workingLink || tool==="trim") && (shown.sketchEditing || shown.sketchLoop || shown.sketchStrokes?.length>0) && ["select","trash","trim","dimension","transform","project-trace"].includes(tool) && <DraftEditTargets piece={shown} edgesOnly={tool==="trim"}
               strokes={pieceStrokes(shown)} colors={colors} selected={handle} unit={unit} onSelect={select} onNodeKey={nodeKeys}/>}
             {constraint && (shown.internalLines ?? []).map((line,i)=>Array.isArray(line) && line.length>=2 &&
               <ControlHandles key={i} points={[line[0],line.at(-1)]} kind="internalControl" piece={piece} index={i} unit={unit} onKeyDown={nodeKeys} colors={colors?.internalVertices[i]}/>)}
-            {sketch && (constraint || tool==="select" && active) && <SketchConstraintMarks piece={shown} unit={unit} first={firstConstraint}
+            {sketch && (constraint || tool==="select" && active && !selectedFinish) && <SketchConstraintMarks piece={shown} unit={unit} first={firstConstraint}
               onRemove={next=>save(piece,next,true)}/>}
-            {active && dimensions && sketch && (tool==="select" || tool==="dimension") && !grouped && !paperTool &&
-              <SketchDimensions piece={shown} part={transformPart} origin={[0,0]} unit={unit}/>}
+            {sketch && dimensions && (tool==="select" || tool==="dimension") && !selectedFinish && !grouped && !paperTool &&
+              <DimensionReferencesInk piece={shown} link={workingLink || activeLink}/>}
+            {active && dimensions && sketch && (tool==="select" || tool==="dimension") && !selectedFinish && !grouped && !paperTool &&
+              <SketchDimensions piece={shown} part={transformPart} origin={[0,0]} unit={unit} link={activeLink}/>}
           </g>;
         })}
+        <FinishAssemblyPaper draft={draft} selection={selectedFinish} highlights={highlights} cuts={cuts} origins={layout.layouts}
+          unit={unit} interactive={finishInteraction} onEdit={onEditFinish} move={finishMove}/>
         {frameBox && !paperTool && <g className="studio-resize-frame" transform={'translate('+frameOrigin.join(' ')+')'}>
           <rect x={frameBox.x-10*unit} y={frameBox.y-10*unit} width={frameBox.width+20*unit} height={frameBox.height+20*unit}/>
           {boxCorners(frameBox).map(([cx,cy],i)=>{
@@ -1536,11 +1679,12 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
           aria-pressed={paperDetails} onClick={()=>{setPaperDetails(!paperDetails);if (handle?.kind==="paperMark") setChoice(null);}}><Layers size={15}/></button>
         <button type="button" title="Réduire le patron" aria-label="Réduire le patron" onClick={()=>setView({...camera,unit:Math.min(5,unit*1.25)})}><Minus size={15}/></button>
         <button type="button" title="Agrandir le patron" aria-label="Agrandir le patron" onClick={()=>setView({...camera,unit:Math.max(.016,unit/1.25)})}><Plus size={15}/></button>
-        <button type="button" title="Cadrer les pièces" aria-label="Cadrer les pièces" onClick={()=>setView(fit(inkBounds))}><Focus size={15}/></button>
+        <button type="button" title={selectedFinish ? "Cadrer la finition et ses coupes" : "Cadrer les pièces"}
+          aria-label={selectedFinish ? "Cadrer la finition et ses coupes" : "Cadrer les pièces"} onClick={framePattern}><Focus size={15}/></button>
       </div>
       <div className="studio-scale-bar"><i style={{width: scaleBar/unit}}/>{format(scaleBar)} cm</div>
     </div>
-    {sketch && tool==="select" && !paperTool && <div className="studio-sketch-actions" role="group" aria-label="Édition de l’esquisse">
+    {sketch && tool==="select" && !paperTool && !selectedFinish && <div className="studio-sketch-actions" role="group" aria-label="Édition de l’esquisse">
       <button type="button" aria-pressed={dimensions} onClick={()=>setDimensions(!dimensions)} title="Afficher les dimensions de la sélection"><Ruler size={14}/>Cotes</button>
       <button type="button" aria-pressed={paperTool?.mode==="measure"} onClick={()=>beginPaperTool("measure")}>Mesurer</button>
       <button type="button" aria-pressed={paperTool?.mode==="mirror"} disabled={busy || !pieces.length}
@@ -1558,6 +1702,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       </>}
     </div>}
     {!context && paperOptions}
+    {!context && dimensionOptions}
     {sketch && dimensions && (!context || currentCommand==="select") && !paperTool && !grouped && tool==="select" && lengthOptions}
     {!context && paperTool && error && <p className="studio-tool-error" role="alert">{error}</p>}
     {!paperTool && <>
@@ -1579,7 +1724,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       {(handle?.kind === "edge" && curveControls(selected.curves?.[handle.index]).length<2 ||
         handle?.kind === "internal" && Array.isArray(selected.internalLines[handle.index]) && selected.internalLines[handle.index].length<4) &&
         <button type="button" disabled={busy} onClick={convertToCubic}>Convertir en Bézier</button>}
-      {tool === "select" && selected && (!settingsHost || grouped || handle && handle.kind!=="body") && <button type="button" className="studio-delete-selection" disabled={busy}
+      {tool === "select" && selected && !selectedFinish && (!settingsHost || grouped || handle && handle.kind!=="body") && <button type="button" className="studio-delete-selection" disabled={busy}
         aria-keyshortcuts="Delete Backspace" title={deleteLabel+" · Suppr / Retour arrière"}
         onClick={()=>removeSelection(handle ?? {id:selected.id,kind:"body"})}><Trash2 size={13}/>{deleteLabel}</button>}
     </div>}

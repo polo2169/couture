@@ -1,0 +1,16 @@
+.studio-panel-opening figure{margin:0 0 1rem;border:1px solid #bac9cc;border-radius:6px;overflow:hidden;background:#eff3f3}
+.studio-panel-opening figcaption,.studio-panel-opening figure small{display:block;padding:.45rem .8rem;font-size:.84rem;color:#344a50}
+.studio-panel-opening figcaption{font-weight:650}
+.studio-panel-opening figure svg{display:block;width:100%;height:clamp(120px,24vh,230px);cursor:crosshair;touch-action:manipulation}
+.opening-outline{fill:white;stroke:#50636c;stroke-width:1.6;vector-effect:non-scaling-stroke}
+.opening-axis{stroke:#007389;stroke-dasharray:6 3;stroke-width:2;vector-effect:non-scaling-stroke}
+.opening-overlap{fill:#2696a5;opacity:.22}
+.opening-button{fill:#007389;stroke:white;stroke-width:1;vector-effect:non-scaling-stroke}
+.studio-panel-opening fieldset{border:0;margin:0;padding:0;display:grid;gap:.7rem;min-width:0}
+.studio-panel-opening label{display:grid;gap:.25rem;font-size:.87rem;font-weight:600}
+.studio-panel-opening fieldset small{font-size:.8rem;margin-top:-.45rem;color:#53656a}
+.opening-measures{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:.6rem}
+.studio-panel-opening select,.studio-panel-opening input{min-width:0;width:100%}
+.studio-panel-opening .dialog-actions{margin-top:1rem}
+.studio-panel-opening input,.studio-panel-opening select{background:#fff;border:1px solid #afbdc1;border-radius:4px;padding:.4rem .55rem;font:inherit;color:#223239}
+.studio-panel-opening .opening-notice,.studio-panel-opening>small{display:block;color:#46585e;font-size:.83rem;margin:.75rem 0 0}

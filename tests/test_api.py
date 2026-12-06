@@ -405,6 +405,25 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status,403)
         self.assertEqual(len(json.loads((await request("GET","/api/projects"))[1])),1)
 
+    async def test_plotter_format_survives_archiving_and_matches_the_download(self):
+        project = deepcopy(LEGACY_SKIRT)
+        project["settings"].update(printFormat="A0", printLayers={"seam":True})
+        status, body, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status,201)
+        saved = json.loads(body)
+        status, direct, headers = await request("POST", "/api/export", project)
+        self.assertEqual(status,200)
+        self.assertIn(b"A0.pdf", headers[b"content-disposition"])
+        status, body, _ = await request("POST", "/api/projects/"+saved["id"]+"/export", {"revision":saved["revision"]})
+        self.assertEqual(status,200)
+        edition = json.loads(body)
+        self.assertEqual(edition["printFormat"],"A0")
+        status, pdf, headers = await request("GET",edition["url"])
+        self.assertEqual(status,200)
+        self.assertIn(b"A0.pdf", headers[b"content-disposition"])
+        self.assertIn(b"/MediaBox [ 0 0 2383.", pdf)
+        self.assertIn(b"/MediaBox [ 0 0 2383.", direct)
+
     async def test_frozen_exports_are_idempotent_and_survive_edits(self):
         saved = json.loads((await request("GET", "/api/projects"))[1])[0]
         path = "/api/projects/" + saved["id"]

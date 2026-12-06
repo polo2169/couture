@@ -48,7 +48,7 @@ export function StudioHeader({projectName,stage,navigate,site,status,layout,dock
       </nav>}
     </div>
     <button className="studio-dock-toggle" ref={dockButton} onClick={toggleObjects} aria-expanded={showObjects}
-      aria-controls="studio-objects" aria-label="Panneau du projet" title="Pièces, coutures et tissus"><PanelLeft size={18}/></button>
+      aria-controls="studio-objects" aria-label="Panneau du projet" title="Pièces, coutures, finitions et tissus"><PanelLeft size={18}/></button>
     <h1 title={projectName}>{projectName}</h1>
     <div className="studio-header-menu studio-stage-menu">
       <button ref={stageButton} aria-label={"Étape de confection · "+stage.label} aria-controls="studio-stage-menu" aria-expanded={menu==="stage"}

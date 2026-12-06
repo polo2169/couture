@@ -7,6 +7,7 @@ import { dimensions, modelBody } from "../web/mannequin-measurements.js";
 import { createMannequinBase } from "../web/mannequin-anatomical.js";
 import { fitAnatomicalGeometry } from "../web/mannequin-fit.js";
 import { avatarCollider } from "../web/studio-collider.js";
+import { paperSampler, sampleAttribute } from "../web/studio-paper-anchor.js";
 
 function polygon(id, seam) {
   return {id,seam,edgePaths:seam.map((p,i)=>[p,seam[(i+1)%seam.length]])};
@@ -20,6 +21,28 @@ function coord(panel, paper) {
   assert.fail("missing point from paper");
 }
 function rectangle(id, width) { return polygon(id,[[0,0],[width,0],[width,20],[0,20]]); }
+
+test("la croisure boutonnée garde le pan des boutonnières au-dessus malgré un contact asymétrique",()=>{
+  const d=dimensions({profile:"femme",settings:{}}), body=modelBody(d);
+  const pieces=[rectangle("buttons",12),rectangle("holes",12)];
+  const link={id:"row",type:"button",pieceId:"buttons",targetId:"holes",points:[[11,10]],targetPoints:[[1,10]]};
+  const mounts={buttons:{x:-5,ease:1},holes:{x:5,ease:1.1}};
+  const collide=p=>p.x < -5 && p.z<19 ? p.setZ(19) : p;
+  const cloth=createStudioCloth({pieces,finishLinks:[link]},mounts,d,body,collide);
+  const depth=()=>{
+    const [below,above]=cloth.panels.map(({geometry},i)=>{
+      const xy=i ? link.targetPoints[0] : link.points[0];
+      return sampleAttribute(geometry.attributes.position,paperSampler(geometry)(xy),new Vector3()).z;
+    });
+    return above-below;
+  };
+  assert.ok(depth()>.04 && depth()<.2);
+  cloth.panels[1].previewMount(mounts.holes);
+  assert.ok(depth()>.04 && depth()<.2);
+  cloth.step();cloth.reset();
+  assert.ok(depth()>.04 && depth()<.2);
+  for(const panel of cloth.panels)panel.geometry.dispose();
+});
 
 test("free cloth falls under gravity and the arrangement can be restored exactly", () => {
   const d=dimensions({profile:"femme"}), pieces=[rectangle("a",12)];

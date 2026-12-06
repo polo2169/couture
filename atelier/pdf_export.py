@@ -1,4 +1,4 @@
-"""A4 home-printing dossier. Vector coordinates use the exact centimetre master."""
+"""Tiled A4 and A0 printing dossiers. Vector coordinates use the exact centimetre master."""
 from __future__ import annotations
 
 import io
@@ -6,7 +6,7 @@ import math
 from xml.sax.saxutils import escape
 
 from reportlab.lib.colors import HexColor, Color
-from reportlab.lib.pagesizes import A4
+from reportlab.lib.pagesizes import A4, A0
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.platypus import Paragraph
@@ -19,15 +19,29 @@ from .pdf_fabric import paint_fabric, piece_textiles
 from .motif_match_pdf import draw_matches, motif_caption, paper_matches
 from .pattern import pattern
 
-INK = HexColor("#1B2926")
-MUTED = HexColor("#4E635C")
-FAINT = HexColor("#C5D0C7")
-PAPER = HexColor("#ECF2EB")
-CLAY = HexColor("#894832")
+INK = HexColor("#202c33")
+MUTED = HexColor("#4b6069")
+FAINT = HexColor("#c5d0d5")
+PAPER = HexColor("#eef3f5")
+CLAY = HexColor("#854c22")
+SEAM = HexColor("#215b70")
+ALLOWANCE = HexColor("#e2eaec")
+LAYER_KEYS = ("allowance", "seam", "marks", "labels")
+
 PAGE_W, PAGE_H = A4
 TILE_W, TILE_H, OVERLAP = 19.0, 25.7, 1.0
 STRIDE_X, STRIDE_Y = TILE_W - OVERLAP, TILE_H - OVERLAP
 PAD = .38
+
+
+def print_options(settings):
+    fmt = settings.get("printFormat", "A4")
+    if fmt not in ("A4", "A0"):
+        raise ValueError("Choisissez le format de gabarit A4 ou A0.")
+    layers = settings.get("printLayers", {})
+    if not isinstance(layers, dict) or any(key not in LAYER_KEYS or type(v) is not bool for key, v in layers.items()):
+        raise ValueError("Les calques d’impression doivent être activés ou désactivés.")
+    return fmt, {key: layers.get(key, True) for key in LAYER_KEYS}
 
 
 def _text(value):
@@ -191,7 +205,7 @@ def _layout_page(c, r, layout, y, material="fabric"):
     c.showPage()
 
 
-def _calibration(c, r):
+def _calibration(c, r, fmt, layers, pieces):
     y = _head(c, "Vérifier l’impression", "Imprimer cette page seule en A4 portrait, en taille réelle ou à 100 %. Mesurer le carré avant d’imprimer les gabarits.")
     x, top = 40, y - 15
     c.setLineWidth(.65)
@@ -199,25 +213,20 @@ def _calibration(c, r):
     c.rect(x, top - 10 * cm, 10 * cm, 10 * cm)
     _label(c, x + 20, top - 5 * cm, "10 × 10 cm", 19, True)
     _label(c, x, top - 10 * cm - 21, "Mesurer horizontalement et verticalement sur les lignes.", 10)
-    y = top - 10 * cm - 65
+    y = top - 10 * cm - 52
+    _label(c, 40, y, "Lire le patron", 16, True)
+    y -= 18
+    _draw_legend(c, y, layers, pieces)
+    y -= 95
     _label(c, 40, y, "Assembler les feuilles", 16, True)
-    y -= 24
-    margin = f"Marge de couture courante {r['allowance']:g} cm"
-    if r["garment"] == "custom":
-        finish = margin + " sur tout le contour. Prévoir les valeurs d’ourlet et de repli selon votre dessin."
-    else:
-        finish = (margin + ". Suivre les lignes de finition propres à chaque pièce. " if r.get("sourceDesign") else
-                  margin + f" et ourlet {r['hem']:g} cm. ")
-        finish += "Les marges prévues pour les fermetures et les replis sont déjà comprises dans le contour de coupe."
+    y -= 19
     for txt in [
-        "Chaque pièce commence une nouvelle série de feuilles. Ses coordonnées identifient la rangée (A, B...) et la colonne (1, 2...).",
-        "Le rectangle fin délimite la zone imprimée. Pour joindre deux feuilles, recouper une marge blanche sur le trait du cadre. Superposer de 1 cm les zones hachurées jusqu’à faire coïncider les croix et les tracés.",
-        "Le contour continu définit la coupe. Les tirets du contour intérieur indiquent la couture ou le bord de finition. La flèche DF indique le droit-fil.",
-        *(["Sur le devant, reporter les trois lignes du pli sur les deux moitiés du tissu. A marque l’arête, B le fond et C la ligne de placement. La flèche transversale indique le sens du pli."] if r.get("pleats") else []),
-        *(["Reporter les crans de répartition sur le haut de la jupe et le bas du corsage. Froncer les zones indiquées avant de piquer la taille."] if r.get("patternId") == "gathered-dress" else []),
-        finish,
+        f"Gabarits {fmt} en taille réelle. Chaque pièce commence sur une nouvelle feuille. Les codes A1, A2, B1… identifient les feuillets à réunir.",
+        "Recouper une marge blanche le long du cadre et superposer les bandes hachurées de 1 cm. Faire coïncider les croix et les lignes du patron.",
+        f"Marge courante du projet · {r['allowance']:g} cm. Suivre le contour de coupe de chaque pièce : il tient compte de ses marges particulières, replis et ourlets.",
+        *(["Sur le devant, A est l’arête du pli, B son fond et C sa ligne de placement. La flèche indique le sens du pli."] if r.get("pleats") else []),
     ]:
-        y = _wrapped(c, 40, y, txt, PAGE_W - 80) - 10
+        y = _wrapped(c, 40, y, txt, PAGE_W - 80, 9.5, 12) - 6
     _foot(c, r["revision"])
     c.showPage()
 
@@ -251,7 +260,7 @@ def _piece_sketch(c, points, x, top, width, height):
                                 upper - (p[1] - y0) * factor), close=True, fill=True)
 
 
-def _guide_pages(c, project, r, tiles):
+def _guide_pages(c, project, r, tiles, fmt="A4"):
     guide = sewing_guide(project, r)
     width = PAGE_W - 80
     margin = 40
@@ -305,7 +314,7 @@ def _guide_pages(c, project, r, tiles):
 
     def piece_heading(y):
         y = section(y, "Pièces à couper")
-        return _put(c, _paragraph("Les numéros correspondent aux gabarits du patron A4. "
+        return _put(c, _paragraph(f"Les numéros correspondent aux gabarits du patron {fmt}. "
                                   "Les croquis servent à reconnaître les pièces.", width, 9.5,
                                   color=MUTED), margin, y) - 8
 
@@ -320,8 +329,8 @@ def _guide_pages(c, project, r, tiles):
             tile = tiles[index]
             title = _paragraph(f"{piece['number']:02d}   {piece['name']}", piece_width - 49, 10, True)
             how = _paragraph(piece["instruction"], piece_width - 49, 9.5)
-            grid_label = (f"{tile['copies']} gabarits A4 repérés par matière" if tile["copies"] > 1
-                          else f"Gabarit A4 · {tile['rows']} rang. × {tile['cols']} col.")
+            grid_label = (f"{tile['copies']} gabarits {fmt} repérés par matière" if tile["copies"] > 1
+                          else f"Gabarit {fmt} · {tile['rows']} rang. × {tile['cols']} col.")
             grid = _paragraph(grid_label, piece_width - 49,
                               8, color=MUTED)
             cards.append((r["pieces"][index]["points"], title, how, grid))
@@ -366,15 +375,18 @@ def _guide_pages(c, project, r, tiles):
     finish_page()
 
 
-def _tiling(piece):
+def _tiling(piece, fmt="A4"):
+    page = A0 if fmt == "A0" else A4
+    tile_w, tile_h = (82.1, 114.9) if fmt == "A0" else (TILE_W, TILE_H)
     xs, ys = zip(*piece["points"])
     w, h = max(xs) - min(xs) + 2 * PAD, max(ys) - min(ys) + 2 * PAD
-    cols = max(1, math.ceil((w - OVERLAP) / STRIDE_X))
-    rows = max(1, math.ceil((h - OVERLAP) / STRIDE_Y))
-    return {"xmin": min(xs) - PAD, "ymin": min(ys) - PAD, "cols": cols, "rows": rows}
+    cols = max(1, math.ceil((w - OVERLAP) / (tile_w-OVERLAP)))
+    rows = max(1, math.ceil((h - OVERLAP) / (tile_h-OVERLAP)))
+    return {"xmin": min(xs) - PAD, "ymin": min(ys) - PAD, "cols": cols, "rows": rows,
+            "page": page, "tileWidth": tile_w, "tileHeight": tile_h}
 
 
-def _draw_pleat(c, mark, coord):
+def _draw_pleat(c, mark, coord, labels=True):
     guides = mark["guides"]
     c.saveState()
     c.setStrokeColor(CLAY)
@@ -385,7 +397,8 @@ def _draw_pleat(c, mark, coord):
         c.setDash(dash)
         _path(c, guide["points"], coord)
         x, y = coord(guide["points"][0])
-        _label(c, x + 3, y - 9, guide["code"], 8, True, CLAY)
+        if labels:
+            _label(c, x + 3, y - 9, guide["code"], 8, True, CLAY)
 
     # An oblique panel division puts the three starts at different heights.
     # Place the transverse arrow in the shared vertical extent of this piece.
@@ -409,53 +422,203 @@ def _draw_pleat(c, mark, coord):
     c.restoreState()
 
 
-def _draw_piece(c, p, coord):
+# Widths and dash lengths are printer's points. The mark geometry stays in cm.
+STROKES = {
+    "cut": (INK, 1.15, ()), "seam": (SEAM, .8, (5, 3)),
+    "fold": (CLAY, .8, (8, 2, 1, 2)), "stitch": (SEAM, .8, (1.4, 2)),
+    "zipper": (CLAY, 1.05, (6, 1.8)), "dart": (CLAY, .8, (4, 1.6)),
+    "button": (CLAY, .75, ()), "buttonhole": (CLAY, .95, ()),
+    "opening": (CLAY, 1.05, ()), "placement": (CLAY, .6, (3, 1.5, 1, 1.5)),
+}
+
+
+def _line_style(c, kind):
+    color, width, dash = STROKES.get(kind, (CLAY, .7, ()))
+    c.setStrokeColor(color)
+    c.setLineWidth(width)
+    c.setDash(dash)
+
+
+def _mark_kind(mark):
+    kind = mark.get("printRole", mark["type"])
+    return {"hem": "fold", "zip": "zipper", "placket": "stitch"}.get(kind, kind)
+
+
+def _cross(c, x, y):
+    c.line(x-2.6, y, x+2.6, y)
+    c.line(x, y-2.6, x, y+2.6)
+
+
+def _bar_ends(c, a, b):
+    length = math.dist(a, b)
+    if length:
+        dx, dy = 2.4*(b[1]-a[1])/length, 2.4*(a[0]-b[0])/length
+        for x,y in (a,b):
+            c.line(x-dx, y-dy, x+dx, y+dy)
+
+
+def _draw_legend(c, top, layers, pieces):
+    kinds = {_mark_kind(m) for p in pieces for m in p["marks"]} if layers["marks"] else set()
+    entries = [("cut", "Tracé de découpe")]
+    if layers["seam"]:
+        entries.append(("seam", "Tracé de couture"))
+    if layers["allowance"]:
+        entries.append(("allowance", "Marge comprise"))
+    entries.extend((kind, title) for kind, title in (
+        ("dart", "Pince et pointe"), ("fold", "Pli / ourlet"), ("stitch", "Ligne de piqûre"),
+        ("zipper", "Pose de fermeture"), ("button", "Centre du bouton"), ("buttonhole", "Boutonnière"),
+        ("placement", "Placement"), ("notch", "Cran de montage"),
+    ) if kind in kinds)
+    for i, (kind, title) in enumerate(entries):
+        x, y = 40 + (i % 3)*(PAGE_W-80)/3, top - (i//3)*18
+        c.saveState()
+        _line_style(c, kind)
+        if kind == "allowance":
+            c.setFillColor(ALLOWANCE)
+            c.rect(x, y-2, 25, 6, stroke=0, fill=1)
+        elif kind == "dart":
+            c.line(x, y-3, x+22, y+2)
+            c.line(x+22, y+2, x, y+7)
+            c.setDash()
+            c.circle(x+22, y+2, 1.7)
+        elif kind == "button":
+            c.circle(x+12, y+2, 5)
+            _cross(c, x+12, y+2)
+        elif kind == "notch":
+            c.line(x+12, y-3, x+12, y+7)
+        else:
+            c.line(x, y+2, x+25, y+2)
+            if kind == "buttonhole":
+                _bar_ends(c, (x, y+2), (x+25, y+2))
+        _label(c, x+32, y, title, 8.5)
+        c.restoreState()
+
+
+def _cm(value):
+    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",") + " cm"
+
+
+def printed_mark_label(mark):
+    label = mark["label"]
+    points, kind = mark["points"], _mark_kind(mark)
+    if kind == "dart" and len(points) == 3:
+        a, tip, b = points
+        mid = [(x+y)/2 for x,y in zip(a,b)]
+        return f"{label} · prise {_cm(math.dist(a,b))} · longueur {_cm(math.dist(mid,tip))}"
+    if kind == "zipper" and mark.get("finishType") == "zipper":
+        return f"{label} · {_cm(sum(math.dist(a,b) for a,b in zip(points,points[1:])))}"
+    if kind == "button" and mark.get("diameter") is not None:
+        return f"{label} · Ø {_cm(mark['diameter'])}"
+    if kind == "buttonhole" and mark.get("finishType") == "buttonhole":
+        return f"{label} · {_cm(math.dist(points[0],points[-1]))}"
+    return label
+
+
+def _draw_piece(c, p, coord, layers):
     c.setLineJoin(1)
-    c.setStrokeColor(INK)
-    c.setLineWidth(.95)
+    if layers["allowance"]:
+        band = c.beginPath()
+        for boundary in (p["points"], p["seam"]):
+            band.moveTo(*coord(boundary[0]))
+            for point in boundary[1:]:
+                band.lineTo(*coord(point))
+            band.close()
+        c.setFillColor(ALLOWANCE)
+        c.drawPath(band, stroke=0, fill=1, fillMode=0)
+    _line_style(c, "cut")
     _path(c, p["points"], coord, close=True)
-    c.setStrokeColor(MUTED)
-    c.setLineWidth(.55)
-    c.setDash(3, 2)
-    _path(c, p["seam"], coord, close=True)
+    if layers["seam"]:
+        _line_style(c, "seam")
+        _path(c, p["seam"], coord, close=True)
     c.setDash()
-    for mark in p["marks"]:
-        c.setStrokeColor(CLAY)
+    labels = layers["labels"]
+    label_boxes = []
+    left_edge, right_edge = [op(coord(pt)[0] for pt in p["points"]) for op in (min, max)]
+    low, high = [op(coord(pt)[1] for pt in p["points"]) for op in (min, max)]
+    for mark in p["marks"] if layers["marks"] else []:
+        kind = _mark_kind(mark)
+        _line_style(c, kind)
         if mark["type"] == "motif-match":
             x, y = coord(mark["points"][0])
             c.circle(x, y, 2.5)
             c.line(x-4, y, x+4, y)
             c.line(x, y-4, x, y+4)
             right_side = mark["points"][0][0] > (max(p[0] for p in p["points"])+min(p[0] for p in p["points"]))/2
-            for index, label in enumerate(mark["label"].split(" / ")):
+            for index, label in enumerate(mark["label"].split(" / ") if labels else ()):
                 offset = -5-c.stringWidth(_text(label), "Helvetica-Bold", 7.5) if right_side else 5
                 _label(c, x+offset, y-10*(index+1), label, 7.5, True, CLAY)
             continue
         if mark["type"] == "pleat":
-            _draw_pleat(c, mark, coord)
+            _draw_pleat(c, mark, coord, labels)
             continue
-        if len(mark["points"]) == 1:
-            x, y = coord(mark["points"][0])
-            c.circle(x, y, 2)
+        pts = [coord(pt) for pt in mark["points"]]
+        if len(pts) == 1:
+            if kind != "button":
+                c.circle(*pts[0], 1.8)
         else:
             _path(c, mark["points"], coord)
-        x, y = coord(mark["points"][0])
-        label_x, label_y = x + 3, y + 3
+        c.setDash()
+        if kind == "button":
+            _cross(c, *coord(mark.get("center", mark["points"][0])))
+        elif kind == "buttonhole" and len(pts) >= 2:
+            _bar_ends(c, pts[0], pts[-1])
+        elif kind == "dart":
+            if len(pts) == 3:
+                c.circle(*pts[1], 1.7)
+            elif pts[0] == pts[-1]:
+                c.circle(*pts[0], 1.7)
+                c.circle(*max(pts, key=lambda pt: math.dist(pt, pts[0])), 1.7)
+        if not labels or not mark.get("label"):
+            continue
+        x, y = pts[-1] if mark.get("labelInside") else pts[0]
+        caption = printed_mark_label(mark)
+        width = c.stringWidth(_text(caption), "Helvetica", 7)
+        if kind in ("button", "buttonhole"):
+            xs = [pt[0] for pt in pts]
+            left, right = min(xs), max(xs)
+        else:
+            if mark.get("finishType") == "zipper" and len(pts) >= 2:
+                # A zip often starts on a neckline or on the hem. Annotate along
+                # its tape, clear of the intersection of several pattern lines.
+                start, end = pts[0], pts[1]
+                dist = math.dist(start, end)
+                if dist:
+                    t = min(1., 18/dist)
+                    x, y = [v+t*(w-v) for v,w in zip(start,end)]
+            clearance = .72*cm if mark.get("finishType") == "zipper" and kind == "zipper" else 0
+            left, right = x-clearance, x+clearance
+        label_x = right+4 if right+width+4 <= right_edge else left-width-4
+        label_x = min(max(left_edge, label_x), max(left_edge,right_edge-width))
         if mark.get("labelInside"):
-            # Put the label beyond the inward tip of the notch so it stays on
-            # the template after the maker cuts out its paper outline.
-            end_x, end_y = coord(mark["points"][-1])
-            width = c.stringWidth(_text(mark["label"]), "Helvetica", 7)
-            label_x = end_x - width - 2 if end_x < x - 1 else end_x + 2
-            label_y = end_y - 8 if end_y < y - 1 else end_y + 2
-        _label(c, label_x, label_y, mark["label"], 7, color=CLAY)
+            label_y = y-8 if y<pts[0][1]-1 else y+3
+        else:
+            label_y = y+3
+        label_y = max(low+1, min(high-7, label_y))
+        # Search above and below the anchor. Coordinates refer to the full master,
+        # so a label keeps exactly the same position in both A4 overlap bands.
+        for step in range(1, 25):
+            if all(label_x+width+2 <= a or b+2 <= label_x or abs(baseline-label_y) >= 9
+                   for a,b,baseline in label_boxes):
+                break
+            shift = 9*((step+1)//2)*(1 if step%2==0 else -1)
+            label_y = max(low+1, min(high-7, y+3+shift))
+        label_boxes.append((label_x, label_x+width, label_y))
+        _label(c, label_x, label_y, caption, 7, color=CLAY)
     (x, y), (xe, ye) = [coord(point) for point in p["grain"]]
     c.setStrokeColor(INK)
     c.setLineWidth(.55)
     c.line(x, y, xe, ye)
-    c.line(x, y, x - 2.3, y - 5)
-    c.line(x, y, x + 2.3, y - 5)
-    _label(c, x + 4, (y + ye) / 2, "DF", 7, color=MUTED)
+    dx, dy = xe-x, ye-y
+    run = math.hypot(dx, dy)
+    if run:
+        ux, uy = dx/run, dy/run
+        for direction in (-1, 1):
+            c.line(x, y, x + 5*ux - direction*2.3*uy, y + 5*uy + direction*2.3*ux)
+    # Keep identification on the paper after trimming off the tiled page headers.
+    if labels and run > 30:
+        _grain_label(c, p, coord, (x, y), (xe, ye), run)
+    else:
+        _label(c, (x+xe)/2 + 4, (y+ye)/2, "DF", 7, color=MUTED)
     if p["fold"]:
         xa, ya = coord(p["seam"][0])
         xb, yb = coord(p["seam"][-1])
@@ -467,20 +630,45 @@ def _draw_piece(c, p, coord):
         c.restoreState()
 
 
+def _grain_label(c, p, coord, a, b, run):
+    from .pattern import _inside
+    ux, uy = (b[0]-a[0])/run, (b[1]-a[1])/run
+    if ux < -.001 or (abs(ux) <= .001 and uy < 0):
+        ux, uy = -ux, -uy
+    mid = [(x+y)/2 for x,y in zip(a,b)]
+    polygon = [coord(pt) for pt in p["seam"]]
+    for title in ("DF · " + p["name"], "DF"):
+        width = c.stringWidth(_text(title), "Helvetica-Bold", 7)
+        if width + 5 > run:
+            continue
+        for offset in (3, -9):
+            def point(u,v):
+                return mid[0]+u*ux-v*uy, mid[1]+u*uy+v*ux
+            if all(_inside(point(u,v),polygon) for u in (-width/2,width/2) for v in (offset-1,offset+7)):
+                c.saveState()
+                c.translate(*point(-width/2,offset))
+                c.rotate(math.degrees(math.atan2(uy,ux)))
+                _label(c, 0, 0, title, 7, True, MUTED)
+                c.restoreState()
+                return
+    _label(c, mid[0]+3, mid[1], "DF", 7, color=MUTED)
+
+
 def _registration(c, left, top, row, col, spec):
     c.setStrokeColor(FAINT)
     c.setLineWidth(.5)
-    x0, x1 = left, left + TILE_W * cm
-    y0, y1 = top - TILE_H * cm, top
+    tile_w, tile_h = spec["tileWidth"], spec["tileHeight"]
+    x0, x1 = left, left + tile_w * cm
+    y0, y1 = top - tile_h * cm, top
     strips = []
     if col:
-        strips.append((x0, y0, cm, TILE_H * cm))
+        strips.append((x0, y0, cm, tile_h * cm))
     if col + 1 < spec["cols"]:
-        strips.append((x1 - cm, y0, cm, TILE_H * cm))
+        strips.append((x1 - cm, y0, cm, tile_h * cm))
     if row:
-        strips.append((x0, y1 - cm, TILE_W * cm, cm))
+        strips.append((x0, y1 - cm, tile_w * cm, cm))
     if row + 1 < spec["rows"]:
-        strips.append((x0, y0, TILE_W * cm, cm))
+        strips.append((x0, y0, tile_w * cm, cm))
     for x, y, w, h in strips:
         c.saveState()
         path = c.beginPath()
@@ -500,7 +688,7 @@ def _registration(c, left, top, row, col, spec):
             c.line(px, py - 4, px, py + 4)
         c.setStrokeColor(FAINT)
     c.setStrokeColor(MUTED)
-    c.rect(x0, y0, TILE_W * cm, TILE_H * cm)
+    c.rect(x0, y0, tile_w * cm, tile_h * cm)
 
 
 def _paper_copies(project, piece):
@@ -511,68 +699,85 @@ def _paper_copies(project, piece):
         swatches = [fabric_for_piece(project, piece["id"], cut["material"]) for cut in cuts]
         if any(spec for spec, _ in swatches) and any(s != swatches[0] for s in swatches):
             return [[cut] for cut in cuts]
+    # Some tailoring layers are cut net. Both cutting masters must reach paper,
+    # including jobs printed without a fabric background.
+    if len({bool(cut.get("net")) for cut in cuts}) > 1:
+        return [[cut] for cut in cuts]
     return [cuts]
 
 
-def _sheets(c, r, p, spec, number, textile=None, cloth_label=None, roles=None):
+def _sheets(c, r, p, spec, number, layers, allowance_note, textile=None, cloth_label=None, roles=None):
     marks, textile = paper_matches(r, p, roles or [cut["material"] for cut in piece_cuts(p)], textile)
     if marks:
         p = {**p, "marks": [*p["marks"], *marks]}
-    left, top = (PAGE_W - TILE_W * cm) / 2, PAGE_H - 2.03 * cm
+    page_w, page_h = spec["page"]
+    tile_w, tile_h = spec["tileWidth"], spec["tileHeight"]
+    left, top = (page_w - tile_w * cm) / 2, page_h - 2.03 * cm
+    c.setPageSize(spec["page"])
     for row in range(spec["rows"]):
         for col in range(spec["cols"]):
             label = f"{chr(65 + row)}{col + 1}"
-            _label(c, left, PAGE_H - 27, f"{number:02d}  {p['name']}", 13, True)
-            _label(c, left, PAGE_H - 41, p["cutInstruction"], 9, color=MUTED)
-            if cloth_label:
-                _label(c, left, PAGE_H - 52, cloth_label, 8, True, MUTED)
+            _label(c, left, page_h - 27, f"{number:02d}  {p['name']}", 13, True)
+            _label(c, left, page_h - 41, p["cutInstruction"], 9, color=MUTED)
+            detail = allowance_note + ("   ·   "+cloth_label if cloth_label else "")
+            _label(c, left, page_h - 52, detail, 8, True, MUTED)
             c.setFillColor(INK)
             c.setFont("Helvetica-Bold", 13)
-            c.drawRightString(PAGE_W - left, PAGE_H - 27, label)
+            c.drawRightString(page_w - left, page_h - 27, label)
             c.setFont("Helvetica", 8)
-            c.drawRightString(PAGE_W - left, PAGE_H - 41, f"{spec['rows']} rang. × {spec['cols']} col.")
+            c.drawRightString(page_w - left, page_h - 41, f"{spec['rows']} rang. × {spec['cols']} col.")
             path = c.beginPath()
-            path.rect(left, top - TILE_H * cm, TILE_W * cm, TILE_H * cm)
-            x0 = spec["xmin"] + STRIDE_X * col
-            y0 = spec["ymin"] + STRIDE_Y * row
+            path.rect(left, top - tile_h * cm, tile_w * cm, tile_h * cm)
+            x0 = spec["xmin"] + (tile_w-OVERLAP) * col
+            y0 = spec["ymin"] + (tile_h-OVERLAP) * row
             coord = lambda pt: (left + (pt[0] - x0) * cm, top - (pt[1] - y0) * cm)
             if textile:
                 c.saveState()
                 c.clipPath(path, stroke=0, fill=0)
-                paint_fabric(c, textile, p, coord, x0, y0, TILE_W, TILE_H)
+                paint_fabric(c, textile, p, coord, x0, y0, tile_w, tile_h)
                 c.restoreState()
             _registration(c, left, top, row, col, spec)
             c.saveState()
             c.clipPath(path, stroke=0, fill=0)
-            _draw_piece(c, p, coord)
+            _draw_piece(c, p, coord, layers)
             c.restoreState()
             _label(c, left, 23, f"Taille réelle  /  100 %     ·     Révision {r['revision']}", 8, color=MUTED)
-            if any(m["type"] == "pleat" for m in p["marks"]):
+            if spec["page"] == A0:
+                x = (page_w-10*cm)/2
+                c.setStrokeColor(INK)
+                c.setLineWidth(.65)
+                c.line(x, 20, x+10*cm, 20)
+                for tick in range(11):
+                    c.line(x+tick*cm, 20, x+tick*cm, 25 if tick in (0,10) else 22)
+                _label(c, x+10*cm+7, 18, "Contrôle · 10 cm", 8)
+            if layers["marks"] and layers["labels"] and any(m["type"] == "pleat" for m in p["marks"]):
                 c.setFillColor(CLAY)
                 c.setFont("Helvetica-Bold", 8)
-                c.drawRightString(PAGE_W - left, 23, "Pli couché · Amener A sur C, B au fond du pli.")
+                c.drawRightString(page_w - left, 23, "Pli couché · Amener A sur C, B au fond du pli.")
             c.showPage()
 
 
 def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> bytes:
+    fmt, layers = print_options(project.get("settings", {}))
     r = pattern(project)
     if r["garment"] == "custom":
         from .custom_pattern import require_finished_drawing
         require_finished_drawing(r)
     file = io.BytesIO()
     c = canvas.Canvas(file, pagesize=A4, pageCompression=1)
-    title = "Patron A4" if with_pattern else "Notice de couture"
+    title = f"Patron {fmt}" if with_pattern else "Notice de couture"
     c.setTitle(f"Atelier de couture · {title} · {r['revision']}")
     c.setAuthor("Atelier de couture")
     c.setViewerPreference("PrintScaling", "None")
     selected = None if piece_ids is None else set(piece_ids)
     if selected is not None and (not selected or selected - {p["id"] for p in r["pieces"]}):
         raise ValueError("Choisissez au moins une pièce présente dans le patron actuel.")
+    printed = [p for p in r["pieces"] if selected is None or p["id"] in selected]
     if selected is not None:
-        _calibration(c, r)
+        _calibration(c, r, fmt, layers, printed)
     elif with_pattern:
         _overview(c, r, project)
-        _calibration(c, r)
+        _calibration(c, r, fmt, layers, printed)
         for item in r.get("materialLayouts", []):
             other = item["layout"]
             y = _head(c, "Plan de coupe", item["name"])
@@ -580,12 +785,12 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
             _layout_page(c, r, other, y - 22, item["material"])
     copies = [_paper_copies(project, p) for p in r["pieces"]]
     if selected is None:
-        tiles = [{**_tiling(p), "copies": len(layers)} for p, layers in zip(r["pieces"], copies)]
-        _guide_pages(c, project, r, tiles)
+        tiles = [{**_tiling(p, fmt), "copies": len(groups)} for p, groups in zip(r["pieces"], copies)]
+        _guide_pages(c, project, r, tiles, fmt)
     if with_pattern:
-        printed = [p for p in r["pieces"] if selected is None or p["id"] in selected]
         textiles = piece_textiles(c, project, printed, jpeg)
         labels = cutting_labels(r)
+        sources = {p["id"]:p for p in project.get("settings", {}).get("customPieces", [])}
         for i, (piece, copies_for_piece) in enumerate(zip(r["pieces"], copies), start=1):
             if selected is not None and piece["id"] not in selected:
                 continue
@@ -596,8 +801,8 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
                 if len(copies_for_piece) > 1:
                     p = {**piece, "name": piece["name"] + " · " + FABRICS[role],
                          "cutInstruction": cut_instruction(piece, cut)}
-                    if cut.get("net"):
-                        p["points"] = piece["seam"]
+                if cut.get("net"):
+                    p = {**p, "points": piece["seam"]}
                 cloths = []
                 for layer in cuts:
                     material = layer["material"]
@@ -607,7 +812,14 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
                 label = " / ".join(cloths)
                 if c.stringWidth(_text(label), "Helvetica-Bold", 8) > PAGE_W - 85:
                     label = "Tissus par matière et quantités indiqués dans la notice, pièce " + str(i)
-                _sheets(c, r, p, _tiling(p), i, textiles.get((piece["id"], role)), label,
+                source = sources.get(piece.get("finishSource", piece["id"]), {})
+                if cut.get("net") or p["points"] == p["seam"]:
+                    margin = "Coupe à vif · sans marge"
+                elif (source.get("paper") and not piece.get("finishSource")) or r.get("sourceDesign"):
+                    margin = "Marges propres au gabarit"
+                else:
+                    margin = "Marge courante " + _cm(source.get("allowance", r["allowance"]))
+                _sheets(c, r, p, _tiling(p, fmt), i, layers, margin, textiles.get((piece["id"], role)), label,
                         roles=[layer["material"] for layer in cuts])
     c.save()
     return file.getvalue()

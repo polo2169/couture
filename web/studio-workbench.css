@@ -62,6 +62,9 @@
   .studio-shell[data-workbench=true] .studio-panes[data-view=both] { grid-template-columns:minmax(0,var(--avatar-share)) 7px minmax(0,var(--plan-share)); }
   .studio-panes[data-stage=patron] .studio-paper:not([hidden]) { display:grid; grid-template-columns:minmax(0,1fr) 65px; grid-template-rows:auto auto minmax(0,1fr); }
   .studio-panes[data-stage=patron][data-view="3d"] .studio-paper { display:none; }
+  .studio-shell[data-finish-editor=true] .studio-panes[data-stage=patron] .studio-paper:not([hidden]) { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .studio-shell[data-finish-editor=true] .studio-panes[data-view="3d"] .studio-paper:not([hidden]) { display:none; }
+  .studio-shell[data-finish-editor=true] .studio-paper>.studio-pattern { grid-row:2; }
   .studio-paper>.studio-pane-head { grid-area:1 / 1 / 2 / -1; }
   .studio-paper .studio-ribbon-host { display:contents; }
   .studio-paper .sketch-context { grid-column:1; grid-row:2; max-height:32vh; overflow:auto; margin:0; border-radius:0; }

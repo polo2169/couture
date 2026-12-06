@@ -103,6 +103,29 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
   const panels = [], edges = new Map(), rest = [], stretches = [], diagonals = [], stitches = [], spans = [], pairs = [], triangles = [];
   const reinforced = new Set((d.s?.customPieces ?? []).filter(piece=>piece.reinforced === true).map(piece=>piece.id));
   const stiffened = [];
+  const clearances = new Map(), closureMates = new Map();
+  for (const link of draft?.finishLinks ?? []) {
+    if (!collide || !["button","zipper"].includes(link.type) || link.pieceId===link.targetId ||
+      !link.points.length || link.points.length!==link.targetPoints?.length) continue;
+    for (const [id,mate,here,there] of [[link.pieceId,link.targetId,link.points,link.targetPoints],
+      [link.targetId,link.pieceId,link.targetPoints,link.points]]) {
+      if(!closureMates.has(id))closureMates.set(id,[]);
+      closureMates.get(id).push({mate,here,there});
+    }
+  }
+  // Front panels arranged together need one clearance from the avatar: lifting
+  // each independently can put the buttonhole placket underneath its buttons.
+  function additionalLift(id, chart, lift) {
+    if (chart.pelvic || chart.limb || chart.registered) return 0;
+    let required=lift;
+    for(const {mate,here,there} of closureMates.get(id) ?? []){
+      const peer=clearances.get(mate);
+      if(!peer || chart.radial.dot(peer.chart.radial)<.999)continue;
+      const aligned=here.every(([x,y],i)=>chart.at({x,y}).distanceToSquared(peer.chart.at({x:there[i][0],y:there[i][1]}))<1);
+      if(aligned)required=Math.max(required,peer.lift);
+    }
+    return required-lift;
+  }
   const floor = mannequinLegLevels(d).floor + .2;
   const pieces = (draft?.pieces ?? []).filter(piece=>!piece.finishSource);
   // Coarsen the mesh for very large assemblies while retaining all corners
@@ -126,7 +149,11 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
     if (!indices.length) continue;
     const offset = rest.length, uv = [];
     const pose = (chart,mount)=>arrangedVertices(points,indices,chart,mount?.ease ?? 1,d,collide);
-    for (const v of pose(placement,mounts?.[piece.id])) rest.push(v.x,v.y,v.z);
+    const placed=pose(placement,mounts?.[piece.id]);
+    const liftFrom=(chart,values)=>values[0].clone().sub(chart.at(points[0])).dot(chart.radial);
+    if(closureMates.has(piece.id) && !placement.limb && !placement.pelvic && !placement.registered)
+      clearances.set(piece.id,{chart:placement,lift:liftFrom(placement,placed),offset,end:offset+3*placed.length});
+    for (const v of placed) rest.push(v.x,v.y,v.z);
     for (const p of points) uv.push(p.x/12,-p.y/12);
     if (reinforced.has(piece.id)) stiffened.push(stiffenedPanel(rest,offset,rest.length));
     panelConstraints(points,indices,offset,stretches,diagonals);
@@ -140,6 +167,10 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
       const positions=geometry.attributes.position;
       const chart=createPanelArrangement(piece,mount,d,body,getLegGuides);
       const values=pose(chart,mount);
+      if(closureMates.has(piece.id)){
+        const extra=additionalLift(piece.id,chart,liftFrom(chart,values));
+        if(extra)for(const v of values)v.addScaledVector(chart.radial,extra);
+      }
       for (let i=0;i<values.length;i++) positions.setXYZ(i,values[i].x,values[i].y,values[i].z);
       positions.needsUpdate=true;
       geometry.computeVertexNormals();
@@ -149,7 +180,13 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
       placementAxes:{across,down}, edges:boundaryEdges});
   }
 
-  const fasteners=garmentFasteners(panels,draft?.finishLinks);
+  for(const [id,{chart,lift,offset,end}] of clearances){
+    const extra=additionalLift(id,chart,lift);
+    if(extra)for(let k=offset;k<end;k+=3){
+      rest[k]+=extra*chart.radial.x; rest[k+1]+=extra*chart.radial.y; rest[k+2]+=extra*chart.radial.z;
+    }
+  }
+  const fasteners=garmentFasteners(panels,draft?.finishLinks,rest);
   const sewingGuides = [];
   for (const seam of d.s?.customSeams ?? draft?.customSeams ?? []) {
     const reverse = sew(edges.get(seam.a.pieceId)?.[seam.a.edge], edges.get(seam.b.pieceId)?.[seam.b.edge],
@@ -305,7 +342,6 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
         applyDistances(positions,bends,bendStiffness);
         for (const panel of stiffened) panel.constrain(positions);
         applyStitches(positions,seams);
-        fasteners.constrain(positions);
         if (release < 1) {
           // Support each panel in its original vertical plane while distant
           // seams close along the arrangement normal. Release the supports
@@ -325,6 +361,7 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
         grip.apply();
         if (pass === 5) surfaceContacts();
         if (pass === 2 || pass === 5) { contacts(); closeStitches(); }
+        fasteners.constrain(positions);
       }
     }
     updateGeometry();

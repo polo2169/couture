@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Camera, Crosshair, Focus, Hand, Layers, Minus, Move, Plus, RotateCw, Scan, UserRound } from "lucide-react";
 import {
-  Box3, CanvasTexture, DirectionalLight, GridHelper, Group,
+  Box3, CanvasTexture, DirectionalLight, DynamicDrawUsage, GridHelper, Group,
   HemisphereLight, MathUtils, Mesh, MeshBasicMaterial,
   MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { makeAnatomicalMannequin } from "./mannequin-anatomical.js";
+import { skinSections } from "./mannequin-contact.js";
+import { arrangementPoints, pointFacesCamera } from "./studio-body-points.js";
 import { paperAvatar, paperBodyHit } from "./studio-avatar-outline.js";
 import { dimensions, mannequinLegLevels, modelBody } from "./mannequin-measurements.js";
 import { pieceFabricProject, pieceMaterials } from "./fabric-zones.js";
@@ -15,6 +17,8 @@ import { selectedFabric } from "./fabrics.js";
 import { createStudioCloth } from "./studio-cloth.js";
 import { avatarCollider } from "./studio-collider.js";
 import { fitPanel } from "./studio-fit-view.js";
+import { bindCollarShoulders } from "./studio-folded-edge.js";
+import { finishOwner, relatedFinishMarks } from "./studio-finish-selection.js";
 import { strainStops } from "./studio-strain.js";
 import { followPlacement, wrappedDegrees } from "./studio-placement-drag.js";
 import { axisValue, placementAnchor, placementAxes, placementFrame, projectedHandles } from "./studio-placement-gizmo.js";
@@ -57,16 +61,17 @@ function makeViewport(host, events) {
   renderer.setClearColor(0,0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const canvas = renderer.domElement;
+  const pointsLayer = host.parentElement.querySelector(".studio-body-points");
   const gizmo = host.parentElement.querySelector(".studio-placement-gizmo");
   const handles = Array.from(gizmo.querySelectorAll("button"));
   const ring = gizmo.querySelector("[data-rotation-ring]");
   canvas.tabIndex = 0;
-  canvas.setAttribute("aria-label","Essayage 3D. Glisser pour tourner, toucher une pièce pour la sélectionner.");
+  canvas.setAttribute("aria-label","Essayage 3D. Glisser pour tourner, toucher une pièce ou une finition pour la sélectionner.");
   host.appendChild(canvas);
   const controls = new OrbitControls(camera,canvas);
   controls.rotateSpeed = .72;
   controls.minPolarAngle = Math.PI*.12; controls.maxPolarAngle = Math.PI*.86;
-  controls.minZoom = .5; controls.maxZoom = 4;
+  controls.minZoom = .5; controls.maxZoom = 12;
   controls.enablePan = true;
   const key = new DirectionalLight(0xfffaf3, 2.15);
   key.position.set(-80,120,105);
@@ -84,12 +89,14 @@ function makeViewport(host, events) {
   let d, body, collider, skin, legGuides, garment, selection = "", running = false, inView = true;
   let height = 168, floor = -106, frame = 0, last = 0, elapsed = 0, disposed = false;
   let mode="cloth", guidesVisible=false, placementEnabled=false, guide, reading, mounts={};
+  let settleCollars=null;
 
   function readPoint() {
     events.reading(reading ? surfaces.get(reading.object.userData.pieceId)?.sample(reading) : null);
   }
   function redrawCloth(steps=0) {
     for (const surface of surfaces.values()) surface.update(steps);
+    settleCollars?.();
     if (guide?.lines.visible) guide.update();
     if (reading) readPoint();
   }
@@ -97,6 +104,7 @@ function makeViewport(host, events) {
   function draw() {
     if (disposed || renderer.getContext().isContextLost()) return;
     renderer.render(scene,camera);
+    drawPoints();
     drawGizmo();
   }
   function queue() {
@@ -142,12 +150,19 @@ function makeViewport(host, events) {
     camera.position.copy(controls.target).add(offset);
     camera.zoom = 1; camera.updateProjectionMatrix(); controls.update(); queue();
   }
-  function frameCloth() {
-    if (!surfaces.size) return;
+  function frameCloth(finish) {
+    if (!surfaces.size) return false;
     const box=new Box3();
-    // Include all worn panels and retain the current direction of inspection.
-    for (const {mesh} of surfaces.values()) box.expandByObject(mesh,true);
-    if (box.isEmpty()) return;
+    const marks=relatedFinishMarks(projectPieces,finish);
+    for (const [id,surface] of surfaces) {
+      if(!finish || marks.get(id)?.has(surface.liningFinishId))box.expandByObject(surface.mesh,true);
+      else if(marks.has(id)){
+        surface.mesh.updateWorldMatrix(true,true);
+        for(const part of surface.details?.pickables ?? [])
+          if(marks.get(id).has(part.userData.finishId))box.expandByObject(part,true);
+      }
+    }
+    if (box.isEmpty()) return false;
     const centre=box.getCenter(new Vector3()), offset=camera.position.clone().sub(controls.target);
     controls.target.copy(centre); camera.position.copy(centre).add(offset);
     camera.zoom=1; camera.updateProjectionMatrix(); controls.update();
@@ -158,6 +173,7 @@ function makeViewport(host, events) {
     }
     camera.zoom=MathUtils.clamp(.82/extent,controls.minZoom,controls.maxZoom);
     camera.updateProjectionMatrix(); queue();
+    return true;
   }
   function didOrbit() { events.orbit(); }
   function visibility() {
@@ -173,28 +189,114 @@ function makeViewport(host, events) {
   let press = null, drag = null, grab=null, grabEnabled=false;
   let placementTool = "move";
   let gizmoPanel, anchor, gizmoMount, gizmoFrame, axes, rotationSign=1;
-  const getLegGuides=()=>legGuides ??= measuredLegGuides(skin,d);
+  let charts, bodyPoints, dropPiece=null, dropPoint=null, focusArrow=false;
+  let fork;
+  const getSections=()=>charts ??= skinSections(skin,fork);
+  const getLegGuides=()=>legGuides ??= measuredLegGuides(skin,d,getSections());
   const grabTarget = new Vector3();
   function setRay(e) {
     const rect = canvas.getBoundingClientRect();
     ndc.set(2*(e.clientX-rect.left)/rect.width-1, 1-2*(e.clientY-rect.top)/rect.height);
     ray.setFromCamera(ndc,camera);
   }
-  function pick(e) {
+  function pick(e,withFinishes=false) {
     setRay(e);
-    const objects = fabric.visible ? fabric.children.filter(child=>child.visible) : [];
+    const objects=[];
+    const inspect=withFinishes && events.canSelectFinish();
+    ray.params.Line.threshold=(camera.top-camera.bottom)/camera.zoom/canvas.clientHeight*3;
+    if(fabric.visible)for(const surface of surfaces.values()){
+      if(!surface.mesh.visible)continue;
+      if(inspect && surface.details?.group.visible){
+        for(const part of surface.details.pickables){
+          // Finish particles move independently of the host and its bounding sphere.
+          if(part.geometry.attributes.position.usage===DynamicDrawUsage)part.geometry.computeBoundingSphere();
+          objects.push(part);
+        }
+      }
+      if(inspect && surface.inside?.visible && surface.liningFinishId)objects.push(surface.inside);
+      objects.push(surface.mesh);
+    }
     if (skin && form.visible) objects.push(skin);
     const hit=ray.intersectObjects(objects,false)[0];
     return hit?.object.userData.pieceId ? hit : null;
+  }
+  function finishHit(hit) {
+    if(!hit || !events.canSelectFinish())return null;
+    const {pieceId,finishId}=hit.object.userData;
+    const id=finishId ?? (mode==="lining" && surfaces.get(pieceId)?.liningFinishId);
+    return id ? finishOwner(pieceId,id) : null;
   }
   function screenPoint(point) {
     const p=point.clone().project(camera), rect=canvas.getBoundingClientRect();
     return {x:rect.left+(p.x+1)*rect.width/2,y:rect.top+(1-p.y)*rect.height/2};
   }
+  function drawPoints() {
+    pointsLayer.hidden=!skin || !form.visible || !fabric.visible || !placementEnabled || running ||
+      (!dropPiece && (placementTool!=="anchor" || !surfaces.has(selection)));
+    if(pointsLayer.hidden)return;
+    if(!bodyPoints){
+      bodyPoints=arrangementPoints(getSections(),d,body).map(point=>{
+        const button=document.createElement("button");
+        button.type="button"; button.setAttribute("aria-label",point.label); button.title=point.label;
+        button.dataset.point=point.id;
+        button.addEventListener("click",event=>{
+          focusArrow=event.detail===0;
+          placeAtPoint(selection,point);
+        });
+        pointsLayer.appendChild(button);
+        return {...point,button};
+      });
+    }
+    const towardCamera=camera.getWorldDirection(new Vector3()).negate();
+    const rect=canvas.getBoundingClientRect();
+    for (const point of bodyPoints) {
+      const {x,y,z}=point.position.clone().project(camera);
+      point.button.hidden=Math.abs(x)>1 || Math.abs(y)>1 || Math.abs(z)>1 ||
+        !pointFacesCamera(point,towardCamera,charts,fork,skin.geometry.boundingBox);
+      if(point.button.hidden)continue;
+      point.sx=(x+1)*rect.width/2; point.sy=(1-y)*rect.height/2;
+      point.button.style.left=point.sx+"px"; point.button.style.top=point.sy+"px";
+    }
+  }
+  function placeAtPoint(id,point) {
+    const panel=surfaces.get(id)?.panel;
+    if(!placementEnabled || !panel || running || !form.visible)return false;
+    const spot=placementAnchor(panel).paper;
+    const patch=mountAtBodyPoint(panel.piece,{...DEFAULT_MOUNT,...mounts[id]},point.position,
+      point.zone.endsWith("Arm"),d,body,getLegGuides,point.normal,{face:point.face,anchor:spot});
+    if(id!==selection)events.select(id);
+    events.place(id,patch); events.anchored(); clearDrop();
+    return true;
+  }
+  function clearDrop() {
+    if(!dropPiece && !dropPoint)return;
+    if(dropPoint)delete dropPoint.button.dataset.target;
+    dropPoint=null; dropPiece=null; queue();
+  }
+  function paperPlacement(e,id,commit) {
+    if(!placementEnabled || !skin || !form.visible || running || !surfaces.has(id)){clearDrop();return "";}
+    if(dropPiece!==id){dropPiece=id; drawPoints(); queue();}
+    const rect=canvas.getBoundingClientRect();
+    let nearest=null, distance=e.pointerType==="touch" ? 22 : 14;
+    for(const point of bodyPoints ?? []){
+      if(point.button.hidden)continue;
+      const gap=Math.hypot(e.clientX-rect.left-point.sx,e.clientY-rect.top-point.sy);
+      if(gap<=distance){nearest=point;distance=gap;}
+    }
+    if(dropPoint!==nearest){
+      if(dropPoint)delete dropPoint.button.dataset.target;
+      if(nearest)nearest.button.dataset.target="true";
+      dropPoint=nearest;
+    }
+    const placed=nearest ? !commit || placeAtPoint(id,nearest) : placeOnBody(e,id,commit);
+    if(commit)clearDrop();
+    return placed ? nearest?.label ?? "le mannequin" : "";
+  }
   function drawGizmo() {
     const surface=surfaces.get(selection);
-    gizmo.hidden=!placementEnabled || placementTool==="anchor" || running || !fabric.visible || !surface?.mesh.visible;
+    gizmo.hidden=!placementEnabled || placementTool==="anchor" || !!dropPiece || !!highlightedFinish || running || !fabric.visible || !surface?.mesh.visible;
     if (gizmo.hidden) return;
+    if(focusArrow){handles[0]?.focus({preventScroll:true});focusArrow=false;}
     const {panel}=surface;
     const mount=drag?.id===selection ? drag.value ?? drag.start : mounts[selection];
     if (gizmoPanel!==panel || gizmoMount!==mount) {
@@ -240,6 +342,7 @@ function makeViewport(host, events) {
   }
   function cancelPlacement() { finishPlacement(false); }
   function keyboard(e) {
+    if(e.key==="Escape" && placementTool==="anchor"){e.preventDefault();events.anchored();return;}
     if(e.key==="Escape" && drag) { e.preventDefault();e.stopPropagation();cancelPlacement();return; }
     const handle=e.target.closest("button[data-axis]");
     if(handle && !drag && !gizmo.hidden && (e.key==="Enter" || e.key===" ")) {
@@ -257,7 +360,8 @@ function makeViewport(host, events) {
     const hit=ray.intersectObject(skin,false)[0], panel=surfaces.get(id)?.panel;
     if (!hit || !panel) return false;
     if(!commit)return true;
-    events.place(id,mountForHit(id,panel,hit));
+    if(id!==selection)events.select(id);
+    events.place(id,mountForHit(id,panel,hit,{anchor:placementAnchor(panel).paper}));
     events.anchored();
     return true;
   }
@@ -308,17 +412,18 @@ function makeViewport(host, events) {
       events.select(id); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
       return;
     }
+    const detail=events.canSelectFinish() && finishHit(pick(e,true));
     const start={...DEFAULT_MOUNT,rotation:0,...mounts[id]};
     const paper={x:hit.uv.x*12,y:-hit.uv.y*12};
     const screenAt=offset=>screenPoint(createPanelArrangement(panel.piece,{...start,...offset},d,body,getLegGuides).at(paper));
     const centre=screenPoint(hit.object.geometry.boundingSphere.center);
     const xTip=screenAt({x:start.x+.2}), yTip=screenAt({y:start.y+.2}), base=screenAt({});
     const faceSign=(xTip.x-base.x)*(yTip.y-base.y)-(xTip.y-base.y)*(yTip.x-base.x);
-    drag={id,pointer:e.pointerId,surface:surfaces.get(id),start,screenAt,centre,rotationSign:faceSign<0 ? -1 : 1,
+    drag={id,detail,pointer:e.pointerId,surface:surfaces.get(id),start,screenAt,centre,rotationSign:faceSign<0 ? -1 : 1,
       startAngle:Math.atan2(e.clientY-centre.y,e.clientX-centre.x),
       nearCentre:Math.hypot(e.clientX-centre.x,e.clientY-centre.y)<12};
     canvas.focus({preventScroll:true});
-    events.select(id);
+    if(!detail)events.select(id);
     e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
   }
   function moved(e) {
@@ -333,6 +438,7 @@ function makeViewport(host, events) {
     if (Math.hypot(dx,dy)<=4 && !drag?.value) return;
     if (!drag) { if(e.buttons) didOrbit(); return; }
     if (drag.pointer!==e.pointerId) return;
+    if(drag.detail){drag.detail=null;events.select(drag.id);}
     if (drag.axis) {
       const {axis,axes,start}=drag, {angle,scale}=axes[axis];
       const delta=(dx*Math.cos(angle)+dy*Math.sin(angle))/scale;
@@ -360,15 +466,18 @@ function makeViewport(host, events) {
             drag.value={[drag.axis]:axisValue(drag.axis,drag.start[drag.axis],drag.sign)};
           }
         }
+        const detail=e.type==="pointerup" && drag.detail;
         finishPlacement(e.type==="pointerup");
+        if(detail)events.selectFinish(detail.pieceId,detail.finishId);
       }
       return;
     }
     if (e.type==="pointerup" && press && Math.hypot(e.clientX-press[0],e.clientY-press[1])<=4) {
       if (placementEnabled && placementTool==="anchor") placeOnBody(e);
       else {
-        const hit=pick(e);
-        if (hit) events.select(hit.object.userData.pieceId);
+        const hit=pick(e,true), detail=finishHit(hit);
+        if(detail)events.selectFinish(detail.pieceId,detail.finishId);
+        else if(hit)events.select(hit.object.userData.pieceId);
         if (mode==="strain") { reading=hit; readPoint(); }
       }
     }
@@ -376,6 +485,7 @@ function makeViewport(host, events) {
   }
 
   function clearGarment() {
+    settleCollars=null;
     cancelPlacement(); releaseGrab();
     gizmoPanel=null; gizmoFrame=null;
     for (const surface of surfaces.values()) surface.dispose();
@@ -404,15 +514,17 @@ function makeViewport(host, events) {
     for(const [id,surface] of surfaces)surface.details?.fasten(pieces?.find(p=>p.id===id)?.finishes);
     queue();
   }
-  let highlightedEdge, highlightedSeam;
-  function highlight(id,edge,seam) {
+  let highlightedEdge, highlightedSeam, highlightedFinish, explodedPocket=false, projectPieces=[];
+  function highlight(id,edge,seam,finish,exploded=false) {
     if (drag && drag.id!==id) cancelPlacement();
     selection = id;
-    highlightedEdge=edge;highlightedSeam=seam;
+    highlightedEdge=edge;highlightedSeam=seam;highlightedFinish=finish;explodedPocket=exploded;
+    const finishMarks=relatedFinishMarks(projectPieces,finish);
     for (const [piece,surface] of surfaces) {
       const indices=seam ? [seam.a,seam.b].filter(end=>end.pieceId===piece).map(end=>end.edge)
         : edge?.id===piece ? [edge.index] : [];
-      surface.select(id===piece || indices.length>0,indices,Boolean(seam));
+      surface.select(id===piece || indices.length>0,indices,Boolean(seam),finishMarks.get(piece));
+      surface.details?.explode(exploded && finish?.pieceId===piece ? finish.finishId : null);
     }
     queue();
   }
@@ -424,6 +536,7 @@ function makeViewport(host, events) {
   canvas.addEventListener("pointercancel",end); canvas.addEventListener("lostpointercapture",end);
   canvas.addEventListener("webglcontextlost",lost);
   canvas.addEventListener("pointermove",moved); canvas.addEventListener("keydown",keyboard);
+  pointsLayer.addEventListener("keydown",keyboard);
   gizmo.addEventListener("pointerdown",handleDown); gizmo.addEventListener("pointermove",moved);
   gizmo.addEventListener("pointerup",end); gizmo.addEventListener("pointercancel",end);
   gizmo.addEventListener("lostpointercapture",end); gizmo.addEventListener("click",handleClick);
@@ -438,6 +551,7 @@ function makeViewport(host, events) {
       d = dimensions(project); body = modelBody(d); floor = mannequinLegLevels(d).floor; height = d.height;
       if (skin) { skin.geometry.dispose(); form.remove(skin); }
       skin = makeAnatomicalMannequin(form, d, {body:skinMaterial}, body);
+      clearDrop(); pointsLayer.replaceChildren(); bodyPoints=null; charts=null; fork=mannequinLegLevels(d).crotch;
       const outline=paperAvatar(skin.geometry,body.neckBase);
       events.profileOutline(outline && {...outline,mountAt(id,point,face,anchor){
         const panel=surfaces.get(id)?.panel;
@@ -457,9 +571,10 @@ function makeViewport(host, events) {
       if (renderer.getContext().isContextLost()) throw new Error("La vue 3D doit être rouverte.");
       clearGarment(); last = elapsed = 0;
       mounts=project.settings?.customMounts ?? {};
+      projectPieces=project.settings?.customPieces ?? [];
       if (!draft?.pieces?.length || !body) { queue(); return; }
       garment = createStudioCloth(draft, project.settings?.customMounts, dimensions(project), body, collider,
-        ()=>legGuides ??= measuredLegGuides(skin,d));
+        getLegGuides);
       const faces = garment.panels.reduce((total,panel)=>total+panel.geometry.index.count/3,0);
       const subdivisions = faces < 3500 ? 2 : faces < 14000 ? 1 : 0;
       for (const panel of garment.panels) {
@@ -467,11 +582,13 @@ function makeViewport(host, events) {
           draft.pieces.filter(piece=>piece.finishSource===panel.id));
         surfaces.set(panel.id,surface); fabric.add(surface.mesh); surface.view(mode);
       }
+      settleCollars=bindCollarShoulders(surfaces);
+      settleCollars();
       fasten(project.settings.customPieces);
-      guide=sewingGuides(garment,surfaces);
+      guide=sewingGuides(garment,surfaces,draft.finishLinks);
       scene.add(guide.lines); guide.lines.visible=guidesVisible && fabric.visible;
       colorize(project);
-      highlight(selection,highlightedEdge,highlightedSeam);
+      highlight(selection,highlightedEdge,highlightedSeam,highlightedFinish,explodedPocket);
       events.sewingDirections(project,garment.sewingGuides ?? []);
     },
     fasten,
@@ -482,15 +599,17 @@ function makeViewport(host, events) {
       redrawCloth();
       last = elapsed = 0; queue();
     },
-    select: highlight, aim, frameBody, frameCloth, colorize, placeOnBody,
+    select: highlight, aim, frameBody, frameCloth, colorize, paperPlacement, clearDrop,
     display(next) {
       releaseGrab(); mode=next; reading=null; readPoint();
       for (const surface of surfaces.values()) surface.view(mode);
+      settleCollars?.();
       queue();
     },
     hand(enabled) { grabEnabled=enabled; if(!enabled) releaseGrab(); },
     arrangement(enabled, showSeams, tool) {
       if (!enabled || placementTool!==tool) cancelPlacement();
+      if(!enabled)clearDrop();
       placementTool=tool; placementEnabled=enabled; guidesVisible=showSeams;
       if (guide) {guide.lines.visible=guidesVisible && fabric.visible; if(guide.lines.visible) guide.update();}
       queue();
@@ -539,6 +658,7 @@ function makeViewport(host, events) {
       canvas.removeEventListener("pointerdown",down,true); canvas.removeEventListener("pointerup",end);
       canvas.removeEventListener("pointercancel",end); canvas.removeEventListener("lostpointercapture",end);
       canvas.removeEventListener("pointermove",moved); canvas.removeEventListener("keydown",keyboard);
+      pointsLayer.removeEventListener("keydown",keyboard); pointsLayer.replaceChildren();
       window.removeEventListener("blur",cancelPlacement);
       gizmo.removeEventListener("pointerdown",handleDown); gizmo.removeEventListener("pointermove",moved);
       gizmo.removeEventListener("pointerup",end); gizmo.removeEventListener("pointercancel",end);
@@ -552,12 +672,21 @@ function makeViewport(host, events) {
   };
 }
 
-export function StudioScene({project, draft, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, onSelectPiece, onError,
+export function StudioScene({project, draft, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onError,
   placementEnabled=false, onPlacePiece, showSeams=false, captureRef, exportObjRef, paperDropRef, onProfileOutline, onSewingDirections, avatarOnly=false, fittingEnabled=false}) {
   const host = useRef(null), viewport = useRef(null), callbacks = useRef({}), activeAvatar = useRef(null);
+  const pendingFrame=useRef(null);
+  const frameKey=selectedFinish ? selectedFinish.pieceId+":"+selectedFinish.finishId : null;
+  function frameGarment(){
+    pendingFrame.current=viewport.current?.frameCloth(selectedFinish) ? null : frameKey;
+  }
   const [error,setError] = useState(""), [attempt,retry] = useState(0), [angle,setAngle] = useState("perspective");
   const [mode,setMode]=useState("cloth"), [reading,setReading]=useState(null), [captureError,setCaptureError]=useState("");
   const [avatarVisible,setAvatarVisible]=useState(true);
+  const [exploded,setExploded]=useState(false);
+  const pocketSelected=project?.settings?.customPieces?.some(p=>p.id===selectedFinish?.pieceId &&
+    p.finishes?.some(f=>f.id===selectedFinish.finishId && f.type==="pocket"));
+  useEffect(()=>setExploded(false),[selectedFinish?.pieceId,selectedFinish?.finishId]);
   const [hand,setHand]=useState(false);
   const [placementTool,setPlacementTool]=useState("move"), [placementReadout,setPlacementReadout]=useState("");
   const [dropHint,setDropHint]=useState("");
@@ -566,9 +695,9 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
     paperDropRef.current=(e,id,commit=false)=>{
       const rect=host.current?.getBoundingClientRect();
       const inside=e && rect?.width && e.clientX>=rect.left && e.clientX<=rect.right && e.clientY>=rect.top && e.clientY<=rect.bottom;
-      if(!inside || running){setDropHint("");return false;}
-      const accepted=viewport.current?.placeOnBody(e,id,commit);
-      setDropHint(commit ? "" : accepted ? "Relâche pour poser la pièce ici" : "Vise une zone du mannequin");
+      if(!inside || running){viewport.current?.clearDrop();setDropHint("");return false;}
+      const target=viewport.current?.paperPlacement(e,id,commit);
+      setDropHint(commit ? "" : target ? "Déposer sur "+target : "Vise un point bleu ou la surface du mannequin.");
       return true;
     };
     return ()=>{paperDropRef.current=null;};
@@ -577,7 +706,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
   const closuresKey=JSON.stringify(project?.settings?.customPieces?.flatMap(p=>(p.finishes??[]).filter(f=>f.target).map(f=>[p.id,f.id,f.closed,f.buttonStates,f.zipPosition])));
   const hasLining=draft?.pieces?.some(p=>p.material==="lining" || p.materialCuts?.some(c=>c.material==="lining") || p.finishMarks?.some(m=>m.type==="lining"));
   const placementKey = JSON.stringify([project?.settings?.customMounts,project?.settings?.clothPhysics]);
-  callbacks.current = {onSelectPiece, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
+  callbacks.current = {onSelectPiece, onSelectFinish, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
   function report(message) { setError(message); callbacks.current.onError?.(message); }
   async function capture() {
     try {setCaptureError(""); await viewport.current?.capture(callbacks.current.project?.name);}
@@ -588,6 +717,8 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
     try {
       viewport.current = makeViewport(host.current,{
         select: id => callbacks.current.onSelectPiece?.(id),
+        canSelectFinish:()=>Boolean(callbacks.current.onSelectFinish),
+        selectFinish:(piece,id)=>callbacks.current.onSelectFinish?.(piece,id),
         profileOutline: shape=>callbacks.current.onProfileOutline?.(shape),
         place: (id,mount) => callbacks.current.onPlacePiece?.(id,mount),
         placing:setPlacementReadout, anchored:()=>setPlacementTool("move"),
@@ -616,7 +747,14 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
   useEffect(() => {viewport.current?.colorize(project);},[project?.settings?.color,project?.settings?.fabric,project?.settings?.fabricZones,project?.settings?.materialFabrics,project?.settings?.pieceFabrics,attempt]);
   useEffect(()=>{viewport.current?.fasten(project?.settings?.customPieces);},[closuresKey,attempt]);
   useEffect(()=>{if(mode==="lining" && !hasLining)setMode("cloth");},[hasLining,mode]);
-  useEffect(() => { viewport.current?.select(selectedPieceId,selectedEdge,selectedSeam); },[selectedPieceId,selectedEdge,selectedSeam,attempt]);
+  const showExploded=Boolean(exploded && pocketSelected && mode==="cloth" && !avatarOnly);
+  useEffect(() => {viewport.current?.select(selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded);},
+    [selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded,attempt]);
+  useEffect(()=>{
+    if(!pendingFrame.current)return;
+    if(pendingFrame.current!==frameKey)pendingFrame.current=null;
+    else if(draft?.pieces?.length)frameGarment();
+  },[draft,frameKey,attempt]);
   useEffect(() => { viewport.current?.run(running); },[running,attempt]);
   useEffect(() => { viewport.current?.reset(); },[resetKey,attempt]);
   useEffect(() => { viewport.current?.display(mode); },[mode,attempt]);
@@ -640,6 +778,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
 
   return <div className="studio-scene" data-placement={canPlace || canGrab} data-placement-tool={canPlace ? placementTool : undefined}>
     <div className="studio-scene-host" ref={host}/>
+    <div className="studio-body-points" role="group" aria-label="Points de placement sur le mannequin" hidden/>
     {dropHint && <div className="studio-drop-target" role="status">{dropHint}</div>}
     <div className="studio-placement-gizmo" role="group" aria-label="Déplacer et pivoter la pièce" hidden>
       <svg className="studio-placement-ring" viewBox="0 0 160 160" aria-label="Rotation de la pièce">
@@ -667,6 +806,9 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
       {fittingEnabled && <button type="button" disabled={!running} aria-pressed={canGrab} onClick={()=>setHand(value=>!value)}
         title={running ? "Saisir et tirer le tissu" : "Lancer la simulation pour saisir le tissu"} aria-label="Saisir le tissu"><Hand size={16}/></button>}
       <button type="button" onClick={capture} title="Télécharger la vue en PNG" aria-label="Télécharger la vue en PNG"><Camera size={16}/></button>
+      {pocketSelected && !avatarOnly && mode==="cloth" && <button type="button" className="studio-pocket-explode"
+        aria-pressed={showExploded} title="Écarter la poche pour voir ses coutures de montage"
+        onClick={()=>setExploded(value=>!value)}><Layers size={15}/>Vue éclatée</button>}
     </div>
     {!avatarOnly && mode==="strain" && <div className="studio-strain-legend" aria-label="Allongement dans la direction la plus étirée, par rapport au patron à plat.">
       <strong>Allongement maximal local</strong>
@@ -689,10 +831,10 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
             setPlacementTool("move");
           }}><Layers size={16}/><span>Pièce à plat</span></button>
       </div>
-      <span className="studio-drag-hint">{placementReadout || (placementTool==="anchor"
-        ? "Touche le mannequin pour y poser le centre de "+(selectedName ? "« "+selectedName+" »." : "la pièce sélectionnée.")
+      {!dropHint && <span className="studio-drag-hint">{placementReadout || (placementTool==="anchor"
+        ? "Choisis un point bleu pour placer "+(selectedName ? "« "+selectedName+" »." : "la pièce.")+" Tourne le mannequin pour accéder au dos."
         : placementTool==="rotate" ? "Fais glisser l’anneau ou le bord de la pièce. Maj règle l’angle par pas de 15°."
-        : "Glisse une flèche pour déplacer la pièce, ou l’anneau pour la pivoter.")}</span>
+        : "Glisse une flèche pour déplacer la pièce, ou l’anneau pour la pivoter.")}</span>}
     </>}
     <div className="studio-scene-controls">
       <select aria-label="Angle de vue du mannequin" value={angle} onChange={e=>{
@@ -706,7 +848,9 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         <button type="button" title="Dézoomer" aria-label="Dézoomer le mannequin" onClick={()=>viewport.current?.zoom(1/1.2)}><Minus size={16}/></button>
         <button type="button" title="Zoomer" aria-label="Zoomer sur le mannequin" onClick={()=>viewport.current?.zoom(1.2)}><Plus size={16}/></button>
         <button type="button" title="Cadrer le mannequin entier" aria-label="Cadrer le mannequin entier" onClick={()=>viewport.current?.frameBody()}><Focus size={16}/></button>
-        {!avatarOnly && <button type="button" title="Cadrer le vêtement" aria-label="Cadrer le vêtement" disabled={!draft?.pieces?.length} onClick={()=>viewport.current?.frameCloth()}><Scan size={16}/></button>}
+        {!avatarOnly && <button type="button" title={selectedFinish ? "Cadrer la finition en 3D" : "Cadrer le vêtement"}
+          aria-label={selectedFinish ? "Cadrer la finition en 3D" : "Cadrer le vêtement"} disabled={!frameKey && !draft?.pieces?.length}
+          onClick={frameGarment}><Scan size={16}/></button>}
       </div>
     </div></>}
   </div>;

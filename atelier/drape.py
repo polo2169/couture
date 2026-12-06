@@ -41,7 +41,7 @@ def _payload(project):
     # Only immutable inputs to the simulation enter a job or its cache key.
     settings = project.get("settings", {})
     visual = {"color", "colour", "fabricColor", "fabric", "fabricZones", "pieceFabrics", "materialFabrics",
-              "printFabric", "placement", "materialPlacements", "shapeEdits", "motifMatches", "clothPhysics"}
+              "printFabric", "printFormat", "printLayers", "placement", "materialPlacements", "shapeEdits", "motifMatches", "clothPhysics"}
     return {"physics": cloth_physics(settings), "profile": project.get("profile", "femme"), "measures": project.get("measures", {}),
             "settings": {k: v for k, v in settings.items() if k not in visual}}
 
