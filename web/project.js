@@ -1,3 +1,4 @@
+import { stepHistory } from "./project-history.js";
 import { modelById, modelFit, modelOf, styledTrouser } from "./models";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -198,22 +199,12 @@ export function useWorkspace() {
     h.future = [];
     apply(next);
   }
-  function undo() {
-    const h = history.current;
-    if (h.past.length) {
-      h.future.push(current.current);
-      h.key = "";
-      apply(h.past.pop());
-    }
+  function goToEdit(offset) {
+    const next=stepHistory(history.current,current.current,offset);
+    if(next!==current.current)apply(next);
   }
-  function redo() {
-    const h = history.current;
-    if (h.future.length) {
-      h.past.push(current.current);
-      h.key = "";
-      apply(h.future.pop());
-    }
-  }
+  function undo() {goToEdit(-1);}
+  function redo() {goToEdit(1);}
   useEffect(() => {
     let live = true;
     api("projects")
@@ -302,6 +293,8 @@ export function useWorkspace() {
     edit,
     undo,
     redo,
+    history: history.current,
+    goToEdit,
     canUndo: !!history.current.past.length,
     canRedo: !!history.current.future.length,
     epoch,

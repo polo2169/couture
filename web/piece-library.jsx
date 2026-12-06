@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Dialog } from "./dialogs";
 import { api, fmt } from "./project";
-import { piecePath } from "./custom-drawing-geometry.js";
+import { drawingControlPoints, piecePath } from "./custom-drawing-geometry.js";
 
 function PiecePreview({item}) {
   const piece = item.piece;
-  const shape = item.preview?.cut || [...piece.vertices, ...Object.values(piece.curves || {})];
+  const shape = item.preview?.cut || drawingControlPoints(piece);
   const xs=shape.map(p=>p[0]), ys=shape.map(p=>p[1]);
   const x=Math.min(...xs), y=Math.min(...ys), w=Math.max(...xs)-x, h=Math.max(...ys)-y;
   const pad=Math.max(1,Math.max(w,h)*.07);
@@ -56,6 +56,8 @@ export function PieceLibrary({p, draft, ws, close, selected, selectPiece, onDraw
       pieceFabrics:{...source.settings.pieceFabrics}, customMounts:{...source.settings.customMounts,[piece.id]:item.mount}};
     for (const [layer,spec] of Object.entries(item.fabrics))
       settings.pieceFabrics[layer+"/"+piece.id] = spec;
+    for (const {material,suffix,spec} of item.finishFabrics ?? [])
+      settings.pieceFabrics[material+"/"+piece.id+suffix] = spec;
     const next = {...source,settings};
     if (p.garment === "custom") {
       await api("pattern","POST",next);

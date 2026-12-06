@@ -1,6 +1,7 @@
 import React, { useRef, useState } from "react";
 import {
   Download,
+  FileText,
   Folder,
   FolderOpen,
   Plus,
@@ -14,6 +15,9 @@ import { GARMENTS, garmentOf } from "./catalog";
 import { GarmentArt } from "./garment-art";
 import { modelOf, modelPreviewUrl } from "./models";
 import { packSamples, unpackSamples } from "./fabrics";
+import { piecePath } from "./custom-drawing-geometry.js";
+import { arrange } from "./studio-sheet-layout.js";
+import { pieceStrokes } from "./studio-sketch-strokes.js";
 import "./library.css";
 
 const BACKUP_TYPE = "lisiere.projet";
@@ -57,13 +61,14 @@ function readProject(data) {
     record(measures) &&
     Object.entries(MEASURE_RANGES).every(
       ([key, [min, max]]) =>
-        Number.isFinite(measures[key]) &&
-        measures[key] >= min &&
-        measures[key] <= max,
+        !Object.hasOwn(measures, key) ||
+        (Number.isFinite(measures[key]) &&
+          measures[key] >= min &&
+          measures[key] <= max),
     );
   if (!validMeasures(project.measures))
     throw new Error(
-      "Les quatre mensurations du mannequin doivent être renseignées.",
+      "Une mensuration du mannequin est hors limites.",
     );
   if (
     project.profileMeasures !== undefined &&
@@ -84,7 +89,7 @@ function readProject(data) {
           !PROFILES.includes(key) ||
           !Number.isFinite(value) ||
           value < 15 ||
-          value > (garmentOf(project) === "dress" ? 170 : 155),
+          value > (["dress", "custom"].includes(garmentOf(project)) ? 170 : 155),
       ))
   ) {
     throw new Error(
@@ -92,15 +97,37 @@ function readProject(data) {
     );
   }
   if (
-    typeof project.settings.color !== "string" ||
-    !/^#[\da-f]{6}$/i.test(project.settings.color)
+    project.settings.color !== undefined &&
+    (typeof project.settings.color !== "string" ||
+      !/^#[\da-f]{6}$/i.test(project.settings.color))
   ) {
     throw new Error("La couleur du tissu dans la sauvegarde est invalide.");
   }
   return project;
 }
 
-async function saveFile(project) {
+export async function readStudioProjectFile(file) {
+  if (file.size > 2 * 1024 * 1024) throw new Error("Ce fichier dépasse 2 Mo.");
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    throw new Error(
+      "Le fichier sélectionné ne contient pas un document JSON lisible.",
+    );
+  }
+  const project = await unpackSamples(readProject(data), data);
+  const drawing = project.garment === "custom"
+    ? project
+    : await api("drawing/from-pattern", "POST", project);
+  return {
+    ...drawing,
+    name: project.name,
+    settings: { ...drawing.settings, studio: true },
+  };
+}
+
+export async function saveProjectFile(project) {
   const payload = {
     format: BACKUP_TYPE,
     version: 1,
@@ -123,13 +150,36 @@ async function saveFile(project) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
+function PatternThumbnail({ pieces }) {
+  const { layouts, box } = arrange(pieces);
+  const margin = Math.max(2, box.w * 0.06, box.h * 0.06);
+  const viewBox = [box.x - margin, box.y - margin, box.w + 2 * margin, box.h + 2 * margin].join(" ");
+  return (
+    <svg viewBox={viewBox} className="studio-project-preview" aria-hidden="true">
+      {pieces.map(piece => (
+        <g key={piece.id} transform={`translate(${layouts.get(piece.id).join(" ")})`}>
+          {pieceStrokes(piece).map((stroke, index) => (
+            <path key={index} d={piecePath(stroke)} fill={stroke.closed ? "var(--paper)" : "none"} />
+          ))}
+          {piece.sketchGuides?.map((guide, index) => (
+            <path key={index} d={piecePath(guide)} fill="none" strokeDasharray="3 2" />
+          ))}
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 function ProjectArt({ project }) {
+  const pieces = project.garment === "custom" && project.settings.customPieces;
   return (
     <div
       className="project-illustration graph"
       style={{ "--swatch": project.settings.color }}
     >
-      {project.garment !== "custom" && project.patternId && modelOf(project) ? (
+      {pieces?.length ? (
+        <PatternThumbnail pieces={pieces} />
+      ) : project.garment !== "custom" && project.patternId && modelOf(project) ? (
         <img
           src={modelPreviewUrl(project.patternId)}
           alt=""
@@ -150,6 +200,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
   const [pendingDelete, setPendingDelete] = useState(null),
     [removed, setRemoved] = useState([]);
   const [notice, setNotice] = useState("");
+  const [archive, setArchive] = useState(null);
 
   async function action(callback) {
     if (locked.current) return;
@@ -169,16 +220,7 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
   async function importFile(file) {
     if (!file) return;
     await action(async () => {
-      if (file.size > 2 * 1024 * 1024) throw new Error("Ce fichier dépasse 2 Mo.");
-      let data;
-      try {
-        data = JSON.parse(await file.text());
-      } catch {
-        throw new Error(
-          "Le fichier sélectionné ne contient pas un document JSON lisible.",
-        );
-      }
-      const project = await unpackSamples(readProject(data), data);
+      const project = await readStudioProjectFile(file);
       const row = await ws.importProject(project);
       setNotice("Projet importé sous le nom « " + project.name + " ».");
       if (row && onOpen) await onOpen(row);
@@ -190,10 +232,16 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
         row.id === ws.activeId && ws.project ? ws.project : row.project;
       readProject(project);
       await api("pattern", "POST", project);
-      await saveFile(project);
+      await saveProjectFile(project);
       setNotice(
         "La sauvegarde de « " + project.name + " » est prête à télécharger.",
       );
+    });
+  }
+  async function showEditions(row) {
+    await action(async () => {
+      const rows = await api("projects/" + row.id + "/exports");
+      setArchive({ name: row.project.name, rows });
     });
   }
   async function remove() {
@@ -332,6 +380,16 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
               </button>
               <button
                 type="button"
+                className="icon-btn"
+                disabled={busy}
+                title="PDF validés"
+                aria-label={"PDF validés de " + row.project.name}
+                onClick={() => showEditions(row)}
+              >
+                <FileText size={16} />
+              </button>
+              <button
+                type="button"
                 className="icon-btn remove-project"
                 title="Supprimer le projet"
                 aria-label={"Supprimer " + row.project.name}
@@ -347,6 +405,21 @@ export function Library({ ws, onOpen, onNew, onEmpty }) {
           </article>
         ))}
       </div>
+      {archive && (
+        <Dialog title="PDF validés" close={() => setArchive(null)}>
+          <p>{archive.name}</p>
+          {archive.rows.length ? (
+            <div className="editions">
+              {archive.rows.map(edition => (
+                <a key={edition.id} href={edition.url} download>
+                  Révision {edition.revision} · {new Date(edition.created).toLocaleString("fr-FR")}
+                  <Download size={14} />
+                </a>
+              ))}
+            </div>
+          ) : <p>Aucun PDF validé pour ce projet.</p>}
+        </Dialog>
+      )}
       {pendingDelete && (
         <Dialog
           title="Supprimer le projet"

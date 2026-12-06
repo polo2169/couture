@@ -14,7 +14,7 @@ from reportlab.pdfgen.canvas import Canvas
 from atelier import server
 from atelier.fitting import MAX_SNAPSHOT_BYTES, capture, comparison, validate_fittings
 from atelier.pdf_export import export_pdf
-from tests.test_api import request
+from tests.test_api import LEGACY_SKIRT, request
 
 
 def archive(project, name="Toile en coton"):
@@ -37,7 +37,7 @@ def streams(project, ids=None):
 
 class JournalTests(unittest.TestCase):
     def test_compare_two_archives_and_current_without_redrafting_old_measurements(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         first = archive(project)
         self.assertEqual(changes(project, first), {})
         project["settings"]["shapeEdits"] = {"front": [dict(u=0, v=1, dx=2, dy=4, radius=12)]}
@@ -51,7 +51,7 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(changes(project, latter)["front"]["after"], prior["front"]["before"])
 
     def test_notes_and_non_paper_edits_do_not_change_templates_and_marks_do(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         first = archive(project)
         first["notes"].append(dict(id="1", pieceId="front", x=1, y=12, text="Reprendre à la hanche", cm=-1.5))
         project["name"] = "Jupe de Léa"
@@ -64,7 +64,7 @@ class JournalTests(unittest.TestCase):
         self.assertEqual(diffs["waistband"]["before"]["points"], diffs["waistband"]["after"]["points"])
 
     def test_added_removed_and_printed_material(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         first = archive(project)
         project["settings"]["pocket"] = True
         second = archive(project)
@@ -95,7 +95,7 @@ class JournalTests(unittest.TestCase):
             archive(project)
 
     def test_only_requested_full_size_tile_streams_and_calibration(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         full = streams(project)
         cut = streams(project, ["back"])
         self.assertIn(b"283.4646 283.4646 re", cut[0])  # ten centimetres in PDF points
@@ -108,7 +108,7 @@ class JournalTests(unittest.TestCase):
                 export_pdf(project, piece_ids=selection)
 
     def test_archive_validation_caps_and_pin_consistency(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         first = archive(project)
         with self.assertRaises(ValueError):
             validate_fittings([first] * 2)
@@ -134,7 +134,7 @@ class JournalApiTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(lifespan.__aexit__, None, None, None)
 
     async def test_project_save_compare_and_reprint(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         status, body, _ = await request("POST", "/api/fitting/capture", {"project": project, "name": "Toile"})
         self.assertEqual(status, 200, body)
         first = json.loads(body)

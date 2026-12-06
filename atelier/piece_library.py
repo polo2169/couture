@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 
 from .custom_pattern import custom_pattern
+from .drawing_development import develop_piece
 from .drawing_template import reference
 from .fabric_zones import fabric_for_piece, piece_cuts
 from .pattern import pattern
@@ -21,6 +22,10 @@ def _template(project, piece):
     existing = next((p for p in project["settings"].get("customPieces", []) if p["id"] == pid), None)
     if project.get("garment") == "custom" and existing:
         raw = deepcopy(existing)
+        raw.pop("nativeLiningFor",None)
+        for finish in raw.get("finishes", []):
+            finish.pop("target", None)
+            finish.pop("closed", None)
         if "paper" not in raw:
             raw.setdefault("allowance", project["settings"].get("allowance", 1))
     else:
@@ -39,9 +44,26 @@ def _template(project, piece):
             fabrics[role] = {"kind":kind, "color":colour}
     garment = project.get("garment", "skirt")
     level = "waist" if garment in ("skirt","trousers") or "skirt" in pid else "shoulder"
-    mount = project["settings"].get("customMounts", {}).get(pid, {
-        "face":"back" if "back" in pid.lower() else "front", "level":level, "x":0, "y":0, "ease":1})
-    return {"piece":raw, "fabrics":fabrics, "mount":mount}
+    initial = {"face":"back" if "back" in pid.lower() else "front", "level":level, "x":0, "y":0, "ease":1}
+    if garment == "trousers" and pid in ("front", "back"):
+        initial["zone"] = "leftLeg" if pid == "front" else "rightLeg"
+    if garment in ("shirt", "jacket") and pid in ("sleeve", "topsleeve", "undersleeve"):
+        initial.update(zone="leftArm", face="right" if pid == "undersleeve" else "left")
+    mount = project["settings"].get("customMounts", {}).get(pid, initial)
+    item = {"piece":raw, "fabrics":fabrics, "mount":mount}
+    if existing:
+        details = []
+        for key,spec in project["settings"].get("pieceFabrics",{}).items():
+            role, _, cut = key.partition("/")
+            if cut.startswith(pid+":"):
+                details.append({"material":role,"suffix":cut[len(pid):],"spec":spec})
+        if details:
+            item["finishFabrics"] = details
+        if any(f.get("type")=="lining" for f in raw.get("finishes",[])):
+            spec, colour = fabric_for_piece(project,pid,"lining")
+            if spec:
+                fabrics["lining"] = {**spec,"color":colour}
+    return item
 
 
 def make_drawing(project):
@@ -49,9 +71,10 @@ def make_drawing(project):
         raise ValueError("Ce projet est déjà un dessin libre.")
     draft = pattern(project)
     s = project["settings"]
-    settings = {k:deepcopy(s[k]) for k in ("allowance","fabricWidth","reserve","fabric","color","printFabric",
-                                           "materialFabrics") if k in s}
-    settings.update(fabricFold=draft["layout"]["fabricFold"], customPieces=[], customSeams=[], customMounts={}, pieceFabrics={})
+    settings = {k: deepcopy(s[k]) for k in ("allowance", "fabricWidth", "reserve", "fabric", "color",
+                                            "printFabric", "materialFabrics", "clothPhysics") if k in s}
+    settings.update(studio=True, fabricFold=draft["layout"]["fabricFold"], customPieces=[], customSeams=[],
+                    customMounts={}, pieceFabrics={})
     for piece in draft["pieces"]:
         item = _template(project, piece)
         raw = item["piece"]
@@ -61,7 +84,34 @@ def make_drawing(project):
             settings["pieceFabrics"][f"{role}/{raw['id']}"] = spec
     copy = {"name":project["name"][:82]+" · dessin", "profile":project["profile"], "measures":deepcopy(project["measures"]),
             "garment":"custom", "patternId":"custom", "settings":settings}
-    custom_pattern(copy)
+    for key in ("measurementReference", "profileMeasures", "profileLengths", "fittings"):
+        if key in project:
+            copy[key] = deepcopy(project[key])
+    if "motifMatches" in s:
+        settings["motifMatches"] = deepcopy(s["motifMatches"])
+        for record in settings["motifMatches"].values():
+            for pair in record["pairs"]:
+                for key in ("reference", "target"):
+                    piece_id, separator, instance = pair[key]["id"].rpartition(":")
+                    pair[key]["id"] = piece_id.replace(":", "-") + separator + instance
+    verified = custom_pattern(copy)
+    if s.get("placement") or s.get("materialPlacements"):
+        # A fabric zone can acquire a different bolt name on the native drawing.
+        # The layout signature identifies the same set of cuts at the same width.
+        moves = {**s.get("materialPlacements", {}), "fabric": s.get("placement")}
+        for row in [{"material": "fabric", "layout": verified["layout"]}, *verified.get("materialLayouts", [])]:
+            material = row["material"]
+            matching = {k: v for k, v in moves.items() if v and v.get("base") == row["layout"]["signature"]}
+            move = matching.get(material)
+            if not move and len(matching) == 1 and material.startswith("bolt-"):
+                move = next((v for k, v in matching.items() if k.startswith("cloth-")), None)
+            if move and material == "fabric":
+                settings["placement"] = deepcopy(move)
+            elif move:
+                settings.setdefault("materialPlacements", {})[material] = deepcopy(move)
+    for result in verified["pieces"]:
+        if source_id := result.get("liningFor"):
+            next(p for p in settings["customPieces"] if p["id"]==result["id"])["nativeLiningFor"] = source_id
     return copy
 
 
@@ -70,6 +120,10 @@ def library_router(database, project_data):
     @router.post("/drawing/from-pattern")
     def derive(data: dict):
         return make_drawing(project_data(data))
+
+    @router.post("/drawing/develop-piece")
+    def develop(data: dict):
+        return develop_piece(project_data(data.get("project")), data.get("pieceId"), data.get("hand"))
 
     @router.get("/drawing/library")
     def listing():
@@ -101,5 +155,7 @@ def library_router(database, project_data):
             raise HTTPException(404, "La pièce est introuvable.")
         item = json.loads(row["data"])
         item["piece"]["id"] = "piece-"+uuid4().hex
+        # A reusable pattern gets a fresh place on the receiving drawing sheet.
+        item["piece"].pop("sheetOrigin", None)
         return item
     return router

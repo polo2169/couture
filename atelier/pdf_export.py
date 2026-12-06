@@ -95,7 +95,7 @@ def _layout_pleats(c, piece, record, folded, to_page):
         a, b, end = (g["points"] for g in mark["guides"])
         for half in (1, -1) if piece["fold"] and not folded else (1,):
             def placed(pt):
-                return to_page((tx + mirror * (half * pt[0] - px), ty + pt[1] - py))
+                return to_page((tx + mirror * half * (pt[0] - px), ty + pt[1] - py))
             c.saveState()
             c.setFillColor(HexColor("#F1E3D9"))
             c.setStrokeColor(CLAY)
@@ -460,7 +460,8 @@ def _draw_piece(c, p, coord):
         xa, ya = coord(p["seam"][0])
         xb, yb = coord(p["seam"][-1])
         c.saveState()
-        c.translate(xa + 9, (ya + yb) / 2)
+        fold_right = max(pt[0] for pt in p["seam"]) <= p["seam"][0][0] + 1e-5
+        c.translate(xa + (-3 if fold_right else 9), (ya + yb) / 2)
         c.rotate(90)
         _label(c, 0, 0, "MILIEU AU PLI", 8, True)
         c.restoreState()

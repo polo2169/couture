@@ -10,6 +10,7 @@ from atelier.motif_match_pdf import paper_matches
 from atelier.motif_matches import validate_matches
 from atelier.pattern import _too_close, pattern
 from atelier.pdf_export import export_pdf
+from atelier.piece_library import make_drawing
 
 
 def shirt(folded=True, kind="gingham", angle=0):
@@ -41,6 +42,22 @@ def match_pockets(project, x=7, y=9, axes="both"):
 
 
 class MotifMatchesTests(unittest.TestCase):
+    def test_studio_copy_keeps_pocket_matches_and_manual_placement_on_a_second_cloth(self):
+        project = shirt(folded=False)
+        project["settings"]["fabricZones"] = {"collar": {"kind": "stripe", "color": "#009955"}}
+        source = match_pockets(project)
+        collar = source["materialLayouts"][0]
+        plan = collar["layout"]
+        cut = plan["placements"][-1]
+        move = {"base": plan["signature"], "moves": {cut["id"]: {"x": cut["x"], "y": plan["lengthCm"]+2}}}
+        project["settings"]["materialPlacements"] = {collar["material"]: move}
+        new = pattern(make_drawing(project))
+        self.assertEqual(source["layout"]["motif"]["guides"], new["layout"]["motif"]["guides"])
+        self.assert_matched(new["layout"])
+        self.assertTrue(new["materialLayouts"][0]["layout"]["manual"])
+        self.assertEqual(pattern(project)["materialLayouts"][0]["layout"]["placements"],
+                         new["materialLayouts"][0]["layout"]["placements"])
+
     def assert_matched(self, plan):
         motif = plan["motif"]
         self.assertEqual(motif["warnings"], [])

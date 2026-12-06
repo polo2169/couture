@@ -64,7 +64,7 @@ def paper_matches(draft, piece, roles, textile):
                     vx, vy = (x - tx) * mirror, y - ty
                     x, y = vx * cs + vy * sn, -vx * sn + vy * cs
                     if piece["fold"] and not layout["fabricFold"]:
-                        x = abs(x) if sum(p[0] for p in source) >= 0 else -abs(x)
+                        x = px + (abs(x-px) if max(p[0] for p in source) > px+1e-5 else -abs(x-px))
                     count = copy["id"].rsplit(":", 1)[-1]
                     marks.append(
                         {

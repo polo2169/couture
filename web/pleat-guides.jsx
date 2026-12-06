@@ -77,7 +77,7 @@ export function PlacedPleats({ template, placement, folded }) {
       pointerEvents="none"
     >
       {(template.fold && !folded ? [1, -1] : [1]).map((sign) => (
-        <g key={sign} transform={`scale(${sign} 1)`}>
+        <g key={sign} transform={`translate(${(1-sign)*sx} 0) scale(${sign} 1)`}>
           {marks.map((mark, i) => (
             <PleatGuides key={i} mark={mark} />
           ))}

@@ -15,6 +15,15 @@ async function settle(project, signal) {
   return job.mesh;
 }
 
+export function ClothProperties({values,update}) {
+  const current={...profiles[values.preset], ...values};
+  return (<div className="cloth-values">
+      {[["weight","Grammage",45,600,"g/m²"],["stretch","Extensibilité",0,30,"%"],["suppleness","Souplesse",1,5,"/ 5"]].map(
+        ([k,label,min,max,unit]) => <NumberField key={k} label={label} min={min} max={max} unit={unit} value={current[k]}
+          onChange={v => {if (v !== current[k]) update({...values,[k]:v});}}/>)}
+    </div>);
+}
+
 export function ClothPhysics({p, edit, scene, disabled}) {
   const values = p.settings.clothPhysics || {preset: "cotton"};
   const current = {...profiles[values.preset], ...values};
@@ -53,11 +62,7 @@ export function ClothPhysics({p, edit, scene, disabled}) {
     <label>Matière simulée <select value={current.preset} onChange={e => update({preset:e.target.value})}>
       {Object.entries(profiles).map(([id,f]) => <option key={id} value={id}>{f.label}</option>)}
     </select></label>
-    <div className="cloth-values">
-      {[["weight","Grammage",45,600,"g/m²"],["stretch","Extensibilité",0,30,"%"],["suppleness","Souplesse",1,5,"/ 5"]].map(
-        ([k,label,min,max,unit]) => <NumberField key={k} label={label} min={min} max={max} unit={unit} value={current[k]}
-          onChange={v => {if (v !== current[k]) update({...values,[k]:v});}}/>)}
-    </div>
+    <ClothProperties values={values} update={update}/>
     <label>Comparer avec <select value={target} onChange={e=>setOther(e.target.value)}>
       {Object.entries(profiles).filter(([id])=>id !== current.preset).map(([id,f])=><option key={id} value={id}>{f.label}</option>)}
     </select></label>

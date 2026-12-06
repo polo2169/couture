@@ -1,0 +1,7 @@
+.studio-clipboard { display:flex; flex-wrap:wrap; align-items:center; gap:4px; max-width:100%; }
+.studio-clipboard button { display:inline-flex; align-items:center; justify-content:center; gap:4px; }
+.studio-clipboard .studio-precise-toggle { padding-inline:4px; }
+.studio-paste-point { flex-basis:100%; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding:4px 0; font-size:12px; }
+.studio-paste-point label { display:flex; align-items:center; gap:3px; }
+.studio-paste-point input { width:5em; border:1px solid var(--line); background:white; padding:3px 4px; border-radius:3px; }
+.studio-paste-point small { flex-basis:100%; color:var(--muted); }

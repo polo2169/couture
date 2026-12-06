@@ -10,10 +10,11 @@ import {
   Plus,
   RotateCcw,
 } from "lucide-react";
-import { CUSTOM_MODEL, MODELS, modelById, modelPreviewUrl } from "./models";
+import { MODELS, modelById, modelPreviewUrl } from "./models";
 import { api, fmt, makeProject } from "./project";
 import { createScene } from "./scene";
-import { PatternBoard } from "./workbench";
+import { PatternBoard } from "./pattern-board";
+import { StudioScene } from "./studio-scene";
 import { SewingGuideDialog } from "./sewing-guide";
 import { upperBody } from "./catalog";
 import "./pattern-gallery.css";
@@ -236,10 +237,29 @@ function PatternCard({ model, external, select }) {
   );
 }
 
-function PatternDetail({ model, external, source, back, start }) {
+function StudioPreview({model}){
+  const [preview,setPreview]=useState(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    async function prepare(){
+      const options={signal:controller.signal};
+      const project=await api("drawing/from-pattern","POST",model,options);
+      const draft=await api("pattern","POST",project,options);
+      if(!controller.signal.aborted)setPreview({model,project,draft});
+    }
+    prepare().catch(error=>{if(!controller.signal.aborted)setPreview({model,error:error.message});});
+    return ()=>controller.abort();
+  },[model]);
+  if(preview?.model!==model)return <p className="viewer-empty" role="status">Placement des pièces sur le mannequin…</p>;
+  if(preview.error)return <p className="viewer-empty" role="alert">{preview.error}</p>;
+  return <div className="model-viewport"><StudioScene project={preview.project} draft={preview.draft} running={false} resetKey={0}/></div>;
+}
+
+function PatternDetail({ model, external, source, back, openStudio, initialPiece }) {
   const [openGuide, setOpenGuide] = useState(false);
   const [previewProfile, setPreviewProfile] = useState(model.reference?.free && model.garment !== "dress" ? "homme" : "femme"),
-    [view, setView] = useState(external ? "flat" : "model"),
+    [view, setView] = useState(external || initialPiece ? "flat" : "model"),
+    [paperTarget, setPaperTarget] = useState(initialPiece ? "fabric/" + initialPiece : ""),
     [result, setResult] = useState(null),
     [error, setError] = useState("");
   const local = useMemo(
@@ -322,10 +342,10 @@ function PatternDetail({ model, external, source, back, start }) {
           ) : draft ? (
             view === "flat" ? (
               <div className="catalog-flat graph">
-                <PatternBoard draft={draft} project={local} />
+                <PatternBoard draft={draft} project={local} fabricTarget={paperTarget} setFabricTarget={setPaperTarget} />
               </div>
             ) : (
-              <PatternScene project={result.project} draft={draft} />
+              external ? <PatternScene project={result.project} draft={draft}/> : <StudioPreview model={local}/>
             )
           ) : (
             <p className="viewer-empty" role="status">
@@ -439,10 +459,11 @@ function PatternDetail({ model, external, source, back, start }) {
               <button
                 className="primary catalog-primary"
                 type="button"
-                onClick={() => start(model, local)}
+                disabled={!draft}
+                onClick={() => openStudio(model,local)}
               >
                 <Plus size={16} />
-                Créer un projet avec ce mannequin
+                Ouvrir les pièces dans le studio
               </button>
               <button type="button" className="outline catalog-guide" disabled={!draft} onClick={() => setOpenGuide(true)}>
                 Lire la notice de couture
@@ -475,7 +496,7 @@ function PatternDetail({ model, external, source, back, start }) {
   );
 }
 
-export function PatternGallery({ source, activeId, select, start }) {
+export function PatternGallery({ source, activeId, select, openStudio, initialPiece }) {
   const [filter, setFilter] = useState("all"),
     [external, setExternal] = useState(null),
     [failure, setFailure] = useState(""),
@@ -498,12 +519,13 @@ export function PatternGallery({ source, activeId, select, start }) {
   if (current)
     return (
       <PatternDetail
-        key={current.id}
+        key={current.id + "/" + (initialPiece ?? "")}
         model={current}
+        initialPiece={initialPiece}
         external={!modelById(current.id)}
         source={source}
         back={() => select("")}
-        start={start}
+        openStudio={openStudio}
       />
     );
   const visible = (list) =>
@@ -541,7 +563,7 @@ export function PatternGallery({ source, activeId, select, start }) {
           Examine les pièces à plat et la coupe sur le mannequin avant de
           choisir ton modèle.
         </p>
-        <button className="outline" onClick={() => start(CUSTOM_MODEL)}><Plus size={16}/>Dessiner à partir de zéro</button>
+        <button className="outline" onClick={() => openStudio(null)}><Plus size={16}/>Dessiner à partir de zéro</button>
       </header>
       <div className="catalog-filter" aria-label="Type de vêtement">
         {Object.entries(categories).map(([id, name]) => (

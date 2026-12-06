@@ -217,7 +217,7 @@ def apply_matches(layout, bolt, spec, records, pieces, garment):
         "guides": [],
         "warnings": [],
     }
-    suggestions = pocket_suggestions(layout["placements"], pieces) if garment == "shirt" else []
+    suggestions = pocket_suggestions(layout["placements"], pieces) if garment in ("shirt", "custom") else []
     motif["pocketPairs"] = suggestions
     layout["motif"] = motif
     if not record["pairs"]:

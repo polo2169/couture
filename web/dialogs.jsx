@@ -269,6 +269,7 @@ export function ExportDialog({
   edit,
   close,
   projectId,
+  archiveProjectId=projectId,
   flush,
   openGuide,
 }) {
@@ -277,8 +278,9 @@ export function ExportDialog({
     [done, setDone] = useState(false);
   const [editions, setEditions] = useState([]);
   useEffect(() => {
+    if (!archiveProjectId) return;
     let active = true;
-    api("projects/" + projectId + "/exports")
+    api("projects/" + archiveProjectId + "/exports")
       .then((rows) => {
         if (active) setEditions(rows);
       })
@@ -288,22 +290,23 @@ export function ExportDialog({
     return () => {
       active = false;
     };
-  }, [projectId]);
+  }, [archiveProjectId]);
   async function download() {
     setBusy(true);
     setFail("");
     try {
-      const row = await flush();
-      const edition = await api("projects/" + projectId + "/export", "POST", {
-        revision: row.revision,
-      });
+      const edition = projectId ? await api("projects/" + projectId + "/export", "POST", {
+        revision: (await flush()).revision,
+      }) : null;
+      const url = edition?.url ?? URL.createObjectURL(await api("export", "POST", p));
       const a = document.createElement("a");
-      a.href = edition.url;
+      a.href = url;
       a.download = p.name + " – Patron A4.pdf";
       document.body.appendChild(a);
       a.click();
       a.remove();
-      setEditions((items) => [
+      if (!edition) setTimeout(() => URL.revokeObjectURL(url), 60000);
+      else setEditions((items) => [
         edition,
         ...items.filter((x) => x.id !== edition.id),
       ]);
@@ -405,7 +408,7 @@ export function ExportDialog({
       </button>
       {done && (
         <div className="export-done" role="status">
-          <Check size={14} /> PDF validé et enregistré
+          <Check size={14} /> {projectId ? "PDF validé et enregistré" : "PDF prêt à imprimer"}
         </div>
       )}
       <button type="button" className="outline export-guide" disabled={busy || !!error || !draft} onClick={openGuide}>
@@ -413,7 +416,7 @@ export function ExportDialog({
       </button>
       {editions.length > 0 && (
         <details className="editions">
-          <summary>Patrons validés ({editions.length})</summary>
+          <summary>{archiveProjectId===projectId ? "Patrons validés" : "PDF du projet d’origine"} ({editions.length})</summary>
           {editions.map((e) => (
             <a href={e.url} download key={e.id}>
               Révision {e.revision} ·{" "}

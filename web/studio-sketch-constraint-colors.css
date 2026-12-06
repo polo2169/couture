@@ -1,0 +1,32 @@
+[data-constraint-state="free"] { --sketch-stroke: #2264a6; }
+[data-constraint-state="constrained"] { --sketch-stroke: #25292d; }
+[data-constraint-state="fixed"] { --sketch-stroke: #157546; }
+
+.studio-constraint-lines path {
+  fill:none;
+  stroke:var(--sketch-stroke);
+  stroke-width:1.9;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  vector-effect:non-scaling-stroke;
+}
+.studio-shell[data-workbench=true] [data-contrast-ink=true]>.studio-piece-outline:not([data-open=true]) {
+  stroke:#f5f7f8;
+  stroke-width:3.5;
+}
+.studio-pattern .studio-editable-mark:not([data-selected=true]) .studio-mark-ink[data-constraint-state] {
+  stroke:var(--sketch-stroke);
+}
+.studio-pattern .studio-point[data-constraint-state]:not(.current) { stroke:var(--sketch-stroke); }
+.studio-pattern .studio-point[data-constraint-state=fixed]:not(.current) { fill:var(--sketch-stroke); }
+.studio-pattern svg[data-tool=select] .studio-edge-hit:hover { stroke:#bc802633; }
+.sketch-ink-legend {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:4px 10px;
+  font-size:11px;
+}
+.sketch-ink-legend span { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; }
+.sketch-ink-legend i { width:13px; border-top:2px solid var(--sketch-stroke); }
+.sketch-menu .sketch-ink-legend { padding:7px; border-top:1px solid var(--line); }

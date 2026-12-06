@@ -46,7 +46,16 @@ function triangleMesh(contour) {
   return {points, indices: triangles.flat()};
 }
 
-function measuredEdge(path) {
+// Rotate material coordinates before wrapping the panel, preserving its registration at the centre.
+export function rotatePanel(at,seam,degrees) {
+  if (!degrees) return at;
+  const xs=seam.map(p=>p[0]), ys=seam.map(p=>p[1]);
+  const cx=(Math.min(...xs)+Math.max(...xs))/2, cy=(Math.min(...ys)+Math.max(...ys))/2;
+  const angle=degrees*Math.PI/180, cos=Math.cos(angle), sin=Math.sin(angle);
+  return ({x,y})=>at({x:cx+cos*(x-cx)-sin*(y-cy), y:cy+sin*(x-cx)+cos*(y-cy)});
+}
+
+export function measuredEdge(path) {
   let length = 0;
   const segments = [];
   for (let i=1; i<path.length; i++) {
@@ -73,10 +82,10 @@ function measuredEdge(path) {
     }
     return [Math.sqrt(distance),t];
   }
-  return {at,nearest};
+  return {at,nearest,length};
 }
 
-function arcRows(body) {
+export function arcRows(body) {
   const rows = new Map(), count = 64;
   return (angle, y, offset, cm) => {
     // Quantizing only the arc-length table keeps the visible surface smooth.
@@ -108,16 +117,18 @@ export function makeCustomGarment(group,d,pal,draft,body) {
   const levels={shoulder:d.top*.80, chest:d.top*.52, waist:0, hip:-d.hipDepth};
   const projectToForm=({angle,y,lift})=>body.coords(angle,Math.max(body.bottom,Math.min(d.top,y)),lift).setY(y);
   for (const piece of draft?.pieces ?? []) {
+    if (piece.finishSource) continue;
     const mount={...DEFAULT_MOUNT,...d.s.customMounts?.[piece.id]};
     const path=piece.seam;
     const xs=path.map(p=>p[0]), ys=path.map(p=>p[1]);
     const center=(Math.min(...xs)+Math.max(...xs))/2, top=Math.min(...ys);
     const origin=levels[mount.level]-mount.y;
     const lift=.35+mount.ease;
-    const at=([x,py])=>{
+    const positioned=rotatePanel(({x,y:py})=>{
       const y=origin-(py-top);
       return {angle:around(angles[mount.face],clamp(y,body.bottom,d.top),lift,x-center+mount.x),y,lift};
-    };
+    },path,mount.rotation);
+    const at=([x,y])=>positioned({x,y});
     templates.set(piece.id,{piece,at,bindings:[],edges:piece.edgePaths.map(measuredEdge)});
   }
   for (const seam of draft?.customSeams ?? []) {

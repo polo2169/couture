@@ -13,16 +13,16 @@
   margin: 18px 0 20px;
   font-size: 14px;
 }
-.sewing-guide summary { color: var(--rust); cursor: pointer; }
+.sewing-guide summary { color: var(--accent); cursor: pointer; }
 .sewing-guide details ul { padding-left: 22px; line-height: 1.55; }
 .sewing-guide details h3 { margin: 14px 0 6px; font-size: 15px; }
 .sewing-guide .guide-cut-list { padding: 0; }
 .guide-cut-list li { align-items: baseline; border-bottom: 1px solid var(--line); padding: 5px 0; }
 .guide-cut-list small { text-align: right; color: var(--muted); }
-.sewing-guide > h3 { font: normal 24px/1.2 var(--serif); }
+.sewing-guide > h3 { font: 600 19px/1.2 var(--ui-font); }
 .sewing-steps { padding-left: 28px; }
 .sewing-steps > li { margin-top: 18px; padding-left: 4px; }
-.sewing-steps > li::marker { font-weight: 600; color: var(--rust); }
+.sewing-steps > li::marker { font-weight: 600; color: var(--accent); }
 .sewing-steps h4 { font-size: 16px; margin: 0; }
 .sewing-steps p { color: var(--ink); margin: 6px 0 0; }
 .step-pieces { display: flex; flex-wrap: wrap; gap: 3px 10px; list-style: none; padding: 0; margin: 5px 0; }

@@ -99,13 +99,13 @@ function Sketch({ garment, length, config, button }) {
               cx={x}
               cy={y}
               r={Math.max(1.35, (config.diameter * scale) / 2)}
-              fill="var(--rust)"
+              fill="var(--accent)"
               stroke="var(--paper)"
               strokeWidth=".45"
             />
           ))}
         {!button && (
-          <g stroke="var(--rust)" strokeWidth="2">
+          <g stroke="var(--accent)" strokeWidth="2">
             <path
               d={`M${x0} ${top}v${config.length * scale}`}
               strokeDasharray={config.visible ? undefined : "2 1.5"}

@@ -157,8 +157,8 @@ def _divide_panel(panel, cut, allowance, center_allowance, hem):
 
 def _flat_outline(piece):
     half = piece["points"]
-    # The closing edge is the fold, so the two endpoint coordinates lie exactly on x=0.
-    return half + [_point(-x, y) for x, y in reversed(half[1:-1])]
+    axis = half[0][0]
+    return half + [_point(2*axis-x, y) for x, y in reversed(half[1:-1])]
 
 
 def _place(pieces, fabric_width, folded):
@@ -169,14 +169,15 @@ def _place(pieces, fabric_width, folded):
         paired = folded and piece["pair"]
         reps = piece["quantity"] // 2 if paired else piece["quantity"]
         for i in range(reps):
-            mirrored = piece["pair"] and i % 2 == 1
+            on_fold = folded and piece["fold"]
+            mirrored = (piece["pair"] and i % 2 == 1 or
+                        on_fold and min(p[0] for p in piece["points"]) < piece["points"][0][0]-1e-5)
             pts = _flat_outline(piece) if piece["fold"] and not folded else piece["points"]
             pts = [[-x if mirrored else x, y] for x, y in pts]
             xmin, ymin, xmax, ymax = _bounds(pts)
             width, height = xmax - xmin, ymax - ymin
             if width > work_width + 1e-6:
                 raise ValueError(f"La pièce « {piece['name']} » dépasse les {work_width:g} cm disponibles. Augmentez la laize ou choisissez la coupe à plat.")
-            on_fold = folded and piece["fold"]
             note = "Au pli" if on_fold else "Deux épaisseurs en miroir" if paired else "Une épaisseur"
             todo.append({"pieceId": piece["id"], "cutMaterial": piece.get("cutMaterial", "fabric"),
                          "id": f"{piece.get('placementId', piece['id'])}:{i + 1}", "name": piece["name"], "mirrored": mirrored,

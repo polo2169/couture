@@ -2,7 +2,7 @@ import React, {useEffect, useId, useRef, useState} from "react";
 import {Focus, Hand, Minus, Pencil, Plus, Trash2} from "lucide-react";
 import {api} from "./project";
 import {useCutSwatches} from "./pattern-cloth";
-import {drawingProject, edgeCount, edgeOf, edgePath, piecePath, removeDrawingVertex, simplifyStroke, splitDrawingEdge} from "./custom-drawing-geometry.js";
+import {canCloseDrawing, curveControls, drawingControlPoints, drawingProject, edgeCount, edgeOf, edgePath, moveDrawingHandle, moveDrawingVertex, piecePath, removeDrawingVertex, simplifyStroke, splitDrawingEdge} from "./custom-drawing-geometry.js";
 import "./custom-drawing.css";
 
 const LEFT = 36, TOP = 24, MAX_PIECES = 24, MAX_VERTICES = 128;
@@ -88,13 +88,14 @@ function DrawingSheet({project, piece, rendered, selection, select, onDrop, onAd
     const hit = e.target.closest("[data-kind]");
     const kind = pan || e.altKey || e.button === 1 ? "pan" : freehand ? "stroke" : hit?.dataset.kind || "paper";
     const index = Number(hit?.dataset.index);
-    gesture.current = {kind, index, pointer:e.pointerId, sx:e.clientX, sy:e.clientY, moved:false, view};
+    const slot = Number(hit?.dataset.slot ?? 0);
+    gesture.current = {kind, index, slot, pointer:e.pointerId, sx:e.clientX, sy:e.clientY, moved:false, view};
     if (kind === "stroke") {
       gesture.current.samples = [paperAt(e,false)];
       setInk(gesture.current.samples);
     }
     svg.current.setPointerCapture(e.pointerId);
-    if (kind === "vertex" || kind === "edge" || kind === "control") select({kind, index});
+    if (kind === "vertex" || kind === "edge" || kind === "control") select({kind, index, slot});
   }
   function move(e) {
     const start = gesture.current;
@@ -127,16 +128,16 @@ function DrawingSheet({project, piece, rendered, selection, select, onDrop, onAd
     if (start.kind === "stroke") {
       onStroke(simplifyStroke([...start.samples, paperAt(e,false)],Math.min(.6,1.25/scale)));
     } else if (start.kind === "vertex" || start.kind === "control") {
-      if (start.moved) onDrop(start.kind, start.index, paperAt(e));
-      else if (start.kind === "vertex" && start.index === 0 && !piece.closed && piece.vertices.length >= 3) onClose();
+      if (start.moved) onDrop(start.kind, start.index, paperAt(e),start.slot);
+      else if (start.kind === "vertex" && start.index === 0 && !piece.closed && canCloseDrawing(piece)) onClose();
     } else if (start.kind === "paper" && !start.moved) {
       if (!piece.closed) onAdd(paperAt(e));
       else select(null);
     }
   }
   let shown = piece;
-  if (drag?.kind === "vertex") shown = {...piece, vertices:piece.vertices.map((p,i) => i === drag.index ? drag.xy : p)};
-  if (drag?.kind === "control") shown = {...piece, curves:{...piece.curves, [drag.index]:drag.xy}};
+  if (drag?.kind === "vertex") shown = moveDrawingVertex(piece,drag.index,drag.xy);
+  if (drag?.kind === "control") shown = moveDrawingHandle(piece,drag.index,drag.slot,drag.xy);
   const control = selection?.kind === "control" || selection?.kind === "edge" ? shown.curves?.[selection.index] : null;
   const edges = Array.from({length:edgeCount(shown)}, (_,i) => i);
   const stroke = (n) => n / scale;
@@ -169,11 +170,12 @@ function DrawingSheet({project, piece, rendered, selection, select, onDrop, onAd
             <path d={edgePath(shown,i)} className="drafting-selected-edge"/>}
           <path d={edgePath(shown,i)} data-kind="edge" data-index={i} className="drafting-edge-hit"/>
         </React.Fragment>)}
-        {control && <g>
-          <polyline className="drafting-control-lines" points={edgeOf(shown, selection.index).map(p=>p.join(",")).join(" ")} />
-          <rect className="drafting-control" x={control[0]-stroke(4)} y={control[1]-stroke(4)} width={stroke(8)} height={stroke(8)} />
-          <circle cx={control[0]} cy={control[1]} r={stroke(12)} fill="transparent" data-kind="control" data-index={selection.index}/>
-        </g>}
+        {curveControls(control).map((p,slot,controls)=>{
+          const [a,,b]=edgeOf(shown,selection.index), guide=controls.length===1 ? [a,p,b] : [slot===0 ? a : b,p];
+          return <g key={slot}><polyline className="drafting-control-lines" points={guide.map(v=>v.join(",")).join(" ")}/>
+            <rect className="drafting-control" x={p[0]-stroke(4)} y={p[1]-stroke(4)} width={stroke(8)} height={stroke(8)} />
+            <circle cx={p[0]} cy={p[1]} r={stroke(12)} fill="transparent" data-kind="control" data-index={selection.index} data-slot={slot}/></g>;
+        })}
         {shown.vertices.map(([x,y],i)=><g key={i}>
           <circle className={"drafting-node"+(selection?.kind==="vertex" && selection.index===i ? " selected":"")}
             cx={x} cy={y} r={stroke(4.4)}/>
@@ -193,7 +195,7 @@ function DrawingSheet({project, piece, rendered, selection, select, onDrop, onAd
 }
 
 function initialView(piece, size) {
-  const points = [...piece.vertices, ...Object.values(piece.curves || {})];
+  const points = drawingControlPoints(piece);
   const ratio = (size.width - LEFT) / (size.height - TOP);
   if (!points.length) return {x:-3, y:-3, span:Math.max(60, 62 * ratio)};
   const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
@@ -258,9 +260,9 @@ export function CustomDrawing({p, edit, draft, selectedPieceId, onSelectPiece}) 
     if (selected !== undefined) select(selected);
     return true;
   }
-  function drop(kind, index, xy) {
-    if (kind === "vertex") save({...piece, vertices:piece.vertices.map((v,i) => i === index ? xy : v)});
-    else save({...piece, curves:{...piece.curves, [index]:xy}});
+  function drop(kind, index, xy, slot=0) {
+    if (kind === "vertex") save(moveDrawingVertex(piece,index,xy),{check:true});
+    else save(moveDrawingHandle(piece,index,slot,xy));
   }
   function add(xy) {
     if (!canAppend) return;
@@ -272,7 +274,7 @@ export function CustomDrawing({p, edit, draft, selectedPieceId, onSelectPiece}) 
     save({...piece, vertices:[...piece.vertices, xy]}, {selected:{kind:"vertex",index:piece.vertices.length}});
   }
   function toggleClosure() {
-    if (!piece.closed && piece.vertices.length < 3) return;
+    if (!piece.closed && !canCloseDrawing(piece)) return;
     const curves = {...piece.curves};
     if (piece.closed) delete curves[piece.vertices.length-1];
     save({...piece, closed:!piece.closed, curves}, {selected:null});
@@ -348,7 +350,7 @@ export function CustomDrawing({p, edit, draft, selectedPieceId, onSelectPiece}) 
       : piece.vertices.length ? "Continue autour de la pièce. Touche le premier point pour fermer la ligne de couture."
       : "Place les points de la ligne de couture dans l’ordre, au doigt, à la souris ou par coordonnées. La verticale suit le droit-fil."}</p>
     <div className="drawing-operations">
-      <button className={piece.closed ? "outline" : "primary"} disabled={busy || piece.vertices.length<3} onClick={toggleClosure} hidden={!!piece.paper}>
+      <button className={piece.closed ? "outline" : "primary"} disabled={busy || (!piece.closed && !canCloseDrawing(piece))} onClick={toggleClosure} hidden={!!piece.paper}>
         {piece.closed ? "Rouvrir le contour" : "Fermer le contour"}</button>
       {!piece.closed && <button className="outline" disabled={busy || !canAppend} onClick={()=>select({kind:"new"})}>Ajouter par coordonnées</button>}
       {vertex && <button className="outline" disabled={busy || (piece.closed && piece.vertices.length<=3)} onClick={() =>
@@ -363,7 +365,8 @@ export function CustomDrawing({p, edit, draft, selectedPieceId, onSelectPiece}) 
     <div className="drawing-inspector">
       {vertex && <CoordinateFields label={"Sommet "+(selection.index+1)} initial={vertex} action="Déplacer" disabled={busy} onSubmit={xy=>drop("vertex",selection.index,xy)}/>}
       {isEdge && (edge[1]
-        ? <CoordinateFields label={edgeLabel+" · contrôle"} initial={edge[1]} action="Déplacer" disabled={busy} onSubmit={xy=>drop("control",selection.index,xy)}/>
+        ? curveControls(edge[1]).map((point,slot)=><CoordinateFields key={slot} label={edgeLabel+" · poignée "+(slot+1)} initial={point}
+            action="Déplacer" disabled={busy} onSubmit={xy=>drop("control",selection.index,xy,slot)}/>)
         : <p className="drawing-edge-length"><strong>{edgeLabel}</strong> {fmt(Math.hypot(edge[2][0]-edge[0][0], edge[2][1]-edge[0][1]))} cm</p>)}
       {newPoint && <CoordinateFields label="Prochain sommet" action="Placer le point" disabled={busy || !canAppend} onSubmit={add}/>}
       <div className="drawing-piece-settings">

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
@@ -56,7 +57,7 @@ class FamilyProfilesTest(unittest.TestCase):
         delete_profile(first["id"],1)
         self.assertEqual([p["id"] for p in all_profiles()],[other["id"]])
         self.assertEqual(saved_project["measures"]["waist"],72)
-        with sqlite3.connect(self.path / "projets.sqlite") as db:
+        with closing(sqlite3.connect(self.path / "projets.sqlite")) as db:
             self.assertEqual(db.execute("SELECT count(*) FROM measurement_history WHERE card_id=?", (first["id"],)).fetchone()[0],0)
 
     def test_concurrent_updates_reject_stale_version(self):

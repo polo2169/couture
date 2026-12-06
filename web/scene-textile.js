@@ -1,6 +1,52 @@
 import * as THREE from "three";
 import { printTile, sampleUrl } from "./fabrics.js";
 
+// An irregular but periodic weave avoids visible texture seams at the centre back.
+export function weave(kind = "canvas") {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 128;
+  const ctx = tile.getContext("2d");
+  const pixels = ctx.createImageData(128, 128);
+  let seed = 349;
+  for (let y = 0; y < 128; y++) {
+    for (let x = 0; x < 128; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const warp = x % 4 === 0 ? -17 : x % 4 === 1 ? 8 : 0;
+      const weft = y % 3 === 0 ? -8 : 3;
+      const diagonal =
+        (x + (kind === "wool" && (x >> 3) % 2 ? -y : y) + 128) % 8;
+      const twill =
+        kind === "denim"
+          ? diagonal < 3
+            ? -46
+            : 3
+          : kind === "twill"
+            ? diagonal < 3
+              ? -24
+              : 3
+            : kind === "wool"
+              ? diagonal < 3
+                ? -17
+                : 1
+              : 0;
+      const v = THREE.MathUtils.clamp(
+        244 + (kind === "satin" ? .22 * warp + .32 * weft : warp + weft + twill) + 6 * (seed / 4294967296 - 0.5),
+        152,
+        255,
+      );
+      const i = (y * 128 + x) * 4;
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = v;
+      pixels.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const t = new THREE.CanvasTexture(tile);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(12, 7);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 // UV0 is used for picking and for the original woven materials. UV1 measures
 // distance along each sewn surface in cm, so a 5 cm print stays 5 cm on pockets.
 export function metricFabricUV(geometry, settledWidth, settledLength) {

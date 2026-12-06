@@ -29,14 +29,6 @@ from .drape import drape_status, request_drape
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get("LISIERE_DATA", ROOT / ".atelier-data"))
 PUBLIC_HOST = os.environ.get("LISIERE_PUBLIC_HOST", "").lower()
-DEFAULT = {
-    "name": "Jupe droite", "profile": "femme",
-    "measures": {"height": 168, "waist": 72, "hip": 96, "hipDepth": 20},
-    "settings": {"length": 60, "ease": 4, "hipEase": 4, "flare": 4, "hem": 3,
-                 "allowance": 1, "fabricWidth": 140, "fabricFold": True, "waistband": True,
-                 "color": "#A65F48", "pocket": False, "pleats": False, "buttons": False,
-                 "loops": False, "slit": False, "fly": False},
-}
 
 @contextmanager
 def database():
@@ -68,7 +60,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 4
+PDF_EDITION = 5
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -104,7 +96,8 @@ async def lifespan(_app):
         initialize_library(db)
         db.execute("CREATE TABLE IF NOT EXISTS initialisation(version INTEGER PRIMARY KEY)")
         if db.execute("INSERT OR IGNORE INTO initialisation VALUES (1)").rowcount:
-            insert(db, DEFAULT)
+            starter = Path(__file__).with_name("studio-starter.json")
+            insert(db, json.loads(starter.read_text(encoding="utf-8")))
     yield
 
 app = FastAPI(title="Lisière", docs_url=None, redoc_url=None, lifespan=lifespan)
@@ -139,13 +132,28 @@ def project_data(data):
         if not isinstance(mounts, dict) or len(mounts) > 24:
             raise ValueError("Le positionnement 3D doit être indiqué par pièce.")
         for mount in mounts.values():
-            if (not isinstance(mount, dict) or mount.get("face", "front") not in ("front", "back", "left", "right")
-                    or mount.get("level", "shoulder") not in ("shoulder", "chest", "waist", "hip")):
-                raise ValueError("Choisissez une face et une hauteur de départ pour la pièce.")
-            for key, lo, hi in (("x", -150, 150), ("y", -150, 150), ("ease", 0, 30)):
+            if not isinstance(mount, dict) or mount.get("face", "front") not in ("front", "back", "left", "right"):
+                raise ValueError("Choisissez une face pour placer la pièce.")
+            zone = mount.get("zone", "torso")
+            if zone not in ("torso", "leftArm", "rightArm", "leftLeg", "rightLeg"):
+                raise ValueError("Choisissez le buste, un bras ou une jambe pour placer la pièce.")
+            levels = ("waist", "hip", "crotch", "knee", "ankle") if zone in ("leftLeg", "rightLeg") else ("shoulder", "chest", "waist", "hip")
+            if mount.get("level", levels[0]) not in levels:
+                raise ValueError("Choisissez une hauteur de départ sur la zone du mannequin.")
+            for key, lo, hi in (("x", -150, 150), ("y", -150, 150), ("ease", 0, 30), ("rotation", -180, 180)):
                 value = mount.get(key, 0)
                 if type(value) not in (float, int) or not lo <= value <= hi:
                     raise ValueError("Les cotes de positionnement de la pièce sont hors limites.")
+            reference = mount.get("flatAt")
+            depth = mount.get("surfaceDepth")
+            if depth is not None and (type(depth) not in (int,float) or not -60<=depth<=60):
+                raise ValueError("Le décalage entre le patron et la surface du mannequin est hors limites.")
+            if reference is not None:
+                if not isinstance(reference,dict) or set(reference)!={"x","y","ease"}:
+                    raise ValueError("Le repère du placement à plat est incomplet.")
+                for key,low,high in (("x",-150,150),("y",-150,150),("ease",0,30)):
+                    if type(reference[key]) not in (int,float) or not low<=reference[key]<=high:
+                        raise ValueError("Le repère du placement à plat est hors limites.")
     for key, (low, high, label) in OPTIONAL.items():
         if key in data["measures"]:
             _number(data["measures"], key, None, low, high, label.capitalize(),

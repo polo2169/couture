@@ -1,0 +1,43 @@
+import { paperSampler } from "./studio-paper-anchor.js";
+import { buttonFastened, zipperPosition } from "./studio-closure-state.js";
+
+// A button joins two points on the cloth. A zipper joins a succession of such points along its two tapes.
+export function garmentFasteners(panels, links = []) {
+  const sources=new Map(panels.map(p=>[p.id,p])), samplers=new Map(), fasteners=[];
+  function sampler(panel) {
+    if (!samplers.has(panel)) samplers.set(panel,paperSampler(panel.geometry));
+    return samplers.get(panel);
+  }
+  for(const link of links) {
+    const a=sources.get(link.pieceId), b=sources.get(link.targetId);
+    if (!a || !b || !link.points.length || link.points.length!==link.targetPoints.length) continue;
+    const constraints=[];
+    for(let i=0;i<link.points.length;i++) {
+      const first=sampler(a)(link.points[i]), second=sampler(b)(link.targetPoints[i]);
+      if(!first || !second) continue;
+      const nodes=first.ids.map(j=>a.offset+3*j).concat(second.ids.map(j=>b.offset+3*j));
+      const weights=first.weights.concat(second.weights.map(w=>-w));
+      const norm=weights.reduce((sum,w)=>sum+w*w,0);
+      constraints.push({index:i,nodes,weights,inv:1/norm});
+    }
+    fasteners.push({link,constraints});
+  }
+  let active=[];
+  function configure(pieces) {
+    active=fasteners.flatMap(({link,constraints})=>{
+      const state=pieces?.find(p=>p.id===link.pieceId)?.finishes?.find(f=>f.id===link.id) ?? link;
+      if(link.type==="button") return constraints.filter(c=>buttonFastened(state,c.index));
+      const fraction=zipperPosition(state);
+      return fraction===0 ? [] : constraints.filter(c=>c.index/(link.points.length-1)>=1-fraction-1e-8);
+    });
+  }
+  configure();
+  return {configure,get closed(){return active.length>0;},constrain(positions){
+    for(const {nodes,weights,inv} of active) for(let d=0;d<3;d++) {
+      let gap=0;
+      for(let j=0;j<nodes.length;j++) gap+=positions[nodes[j]+d]*weights[j];
+      const correction=Math.max(-1.5,Math.min(1.5,.85*gap*inv));
+      for(let j=0;j<nodes.length;j++) positions[nodes[j]+d]-=weights[j]*correction;
+    }
+  }};
+}

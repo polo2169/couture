@@ -52,7 +52,9 @@ def _area(polygon):
 
 
 def _fold_edge(line):
-    return abs(line[0][0]) < 1e-5 and abs(line[-1][0]) < 1e-5 and min(p[0] for p in line) >= -1e-5
+    axis = line[0][0]
+    return abs(line[-1][0]-axis) < 1e-5 and (
+        min(p[0] for p in line) >= axis-1e-5 or max(p[0] for p in line) <= axis+1e-5)
 
 
 def validate_paper(source):
@@ -77,8 +79,8 @@ def validate_paper(source):
             not _text(source.get("cutInstruction"), 300) or
             not isinstance(source.get("material", "fabric"), str) or source.get("material", "fabric") not in FABRICS):
         raise ValueError("Les indications de coupe de la pièce de référence sont invalides.")
-    if source["fold"] and not (_fold_edge(base) and _fold_edge(cut)):
-        raise ValueError("Le bord au pli doit suivre X = 0 sur la référence de couture et de coupe.")
+    if source["fold"] and not (_fold_edge(base) and _fold_edge(cut) and abs(base[0][0]-cut[0][0]) < 1e-5):
+        raise ValueError("Les bords de coupe et de couture au pli doivent suivre le même axe vertical.")
     marks = source.get("marks")
     if not isinstance(marks, list) or len(marks) > 160:
         raise ValueError("Les repères de la pièce de référence sont invalides.")
@@ -214,7 +216,7 @@ def apply_reference(raw, out, edges):
         raise ValueError("Les sommets ne correspondent plus aux repères du patron repris.")
     seam = [p for path in edges for p in path[:-1]]
     if paper["fold"] and (not _fold_edge(seam) or str(len(edges)-1) in raw.get("curves", {})):
-        raise ValueError("Gardez les deux extrémités du bord au pli sur X = 0 et ce bord rectiligne.")
+        raise ValueError("Gardez le bord au pli droit et vertical, avec toute la pièce du même côté.")
     fixed = base == raw["vertices"] and not raw.get("curves") and times == list(range(len(base)))
     out.update({k: deepcopy(paper[k]) for k in ("points","grain","marks","fold","pair","material","materialCuts","cutInstruction") if k in paper})
     if not fixed:
@@ -242,7 +244,7 @@ def apply_reference(raw, out, edges):
                 outline = sampled
             out["points"] = [move(p) for p in outline]
         if (any(abs(v)>360 for p in out["points"] for v in p) or _area(out["points"])*_area(seam)<=0
-                or paper["fold"] and not _fold_edge(out["points"])):
+                or paper["fold"] and (not _fold_edge(out["points"]) or abs(out["points"][0][0]-seam[0][0]) > 1e-5)):
             raise ValueError("La marge de coupe dépasse les limites du dessin. Adoucissez les angles ou repositionnez le pli.")
         if "materialCuts" not in paper:
             from .custom_pattern import _validate_outline

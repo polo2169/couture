@@ -21,7 +21,7 @@
   flex: none;
 }
 .library-card-actions .remove-project:hover {
-  color: var(--rust);
+  color: var(--accent);
 }
 .library-notice,
 .library-undo {
@@ -53,7 +53,7 @@
   border-radius: 0.6rem;
 }
 .library-empty h2 {
-  font: normal 1.8rem/1.2 var(--serif);
+  font: 600 22px/1.2 var(--ui-font);
   color: var(--ink);
   margin: 0.6rem 0;
 }

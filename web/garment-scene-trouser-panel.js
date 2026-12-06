@@ -3,7 +3,7 @@ import { clamp, smooth } from "./garment-scene-geometry.js";
 
 // A horizontal cut across the stitching line includes the fork extension.
 // Centre back is not at x=0 along the whole length of a paper panel.
-function flatSpan(outline, depth) {
+export function flatSpan(outline, depth) {
   let inner = Infinity, outer = -Infinity;
   for (let i = 0; i < outline.length; i++) {
     const a = outline[i], b = outline[(i + 1) % outline.length];

@@ -8,7 +8,7 @@
 .fit-journal form .primary { margin: 0; }
 .fit-meta, .fit-actions, .fit-print { display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
 .fit-meta { font-size: 12px; color: var(--muted); justify-content: space-between; }
-.fit-link { background: transparent; padding: 0 3px; border: 0; color: var(--rust); text-decoration: underline; cursor: pointer; }
+.fit-link { background: transparent; padding: 0 3px; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; }
 .fit-canvas { background: #f5f2ea; border: 1px solid var(--line); padding: 12px; border-radius: 6px; }
 .fit-canvas svg:not(.lucide) { display: block; width: 100%; height: clamp(210px, 30vh, 360px); }
 .fit-layer :is(polygon, polyline, circle) { vector-effect: non-scaling-stroke; stroke-width: 1.8px; fill: none; }
@@ -30,11 +30,11 @@
 .fit-legend .before::before { border-bottom: 2px dashed #985b3e; }
 .fit-keypin { margin: 8px auto 0; }
 .fit-notes { display: grid; gap: 8px; }
-.fit-notes h3 { font: 24px/1.1 var(--serif); margin: 0; }
+.fit-notes h3 { font: 600 19px/1.2 var(--ui-font); margin: 0; }
 .fit-notes ol { list-style: none; padding: 0; margin: 0; }
 .fit-notes li button { text-align: left; width: 100%; display: flex; align-items: center; gap: 10px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); }
 .fit-notes li button span:nth-child(2) { overflow-wrap: anywhere; }
-.fit-note-number { border-radius: 50%; min-width: 22px; height: 22px; line-height: 22px; text-align: center; color: white; background: var(--rust); }
+.fit-note-number { border-radius: 50%; min-width: 22px; height: 22px; line-height: 22px; text-align: center; color: white; background: var(--accent); }
 .fit-notes li strong { margin-left: auto; white-space: nowrap; }
 .fit-note-form { display: grid; gap: 10px; }
 .fit-print { border-top: 1px solid var(--line); padding-top: 12px; justify-content: space-between; font-size: 13px; color: var(--muted); }

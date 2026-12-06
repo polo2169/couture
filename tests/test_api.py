@@ -11,6 +11,15 @@ from urllib.parse import unquote
 from atelier import server
 
 
+LEGACY_SKIRT = {
+    "name": "Jupe droite", "profile": "femme",
+    "measures": {"height": 168, "waist": 72, "hip": 96, "hipDepth": 20},
+    "settings": {"length": 60, "ease": 4, "hipEase": 4, "flare": 4, "hem": 3,
+                 "allowance": 1, "fabricWidth": 140, "fabricFold": True, "waistband": True,
+                 "color": "#A65F48", "pocket": False, "pleats": False, "buttons": False,
+                 "loops": False, "slit": False, "fly": False},
+}
+
 OLD_EXPORTS = """CREATE TABLE exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -63,6 +72,43 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         await self.lifespan.__aenter__()
         self.addAsyncCleanup(self.lifespan.__aexit__, None, None, None)
 
+    async def test_unvalidated_strokes_round_trip_as_one_piece_before_cutting(self):
+        project = {
+            "name": "Brouillon du dos", "profile": "femme", "garment": "custom", "measures": {},
+            "settings": {"customPieces": [{
+                "id": "dos", "name": "Dos", "closed": False, "sketchEditing": True, "sketchLoop": True,
+                "vertices": [[0, 0], [20, 0], [20, 30], [0, 30]], "curves": {"3": [[0, 18], [0, 12]]},
+                "sketchStrokes": [{"vertices": [[5, 5], [8, 8]], "curves": {"0": [8, 5]}}],
+                "sketchGuides": [{"sketchRole": "text", "vertices": [[27, 16]], "sketchText": "Milieu dos"},
+                                 {"sketchRole": "projection", "vertices": [[2, 0], [22, 30]], "curves": {"0": [15, 20]}}],
+            }]},
+        }
+        status, body, _ = await request("POST", "/api/projects", project)
+        self.assertEqual(status, 201, body)
+        row = json.loads(body)
+        _, body, _ = await request("GET", "/api/projects")
+        restored = next(r["project"] for r in json.loads(body) if r["id"] == row["id"])
+        self.assertEqual(restored, project)
+        status, body, _ = await request("POST", "/api/pattern", restored)
+        self.assertEqual(status, 200)
+        self.assertEqual((json.loads(body)["openPieceCount"], json.loads(body)["pieces"]), (1, []))
+        self.assertEqual((await request("POST", "/api/export", restored))[0], 422)
+
+        piece = restored["settings"]["customPieces"][0]
+        piece.update(closed=True, internalLines=[[[5, 5], [8, 5], [8, 8]]])
+        for key in ("sketchStrokes", "sketchEditing", "sketchLoop"):
+            del piece[key]
+        status, body, _ = await request("PUT", "/api/projects/"+row["id"], {"revision": row["revision"], "project": restored})
+        self.assertEqual(status, 200, body)
+        status, body, _ = await request("POST", "/api/pattern", restored)
+        self.assertEqual(status, 200)
+        draft = json.loads(body)
+        self.assertEqual((draft["openPieceCount"], [p["id"] for p in draft["pieces"]]), (0, ["dos"]))
+        self.assertEqual([m["type"] for m in draft["pieces"][0]["marks"]], ["internal"])
+        status, body, _ = await request("POST", "/api/export", restored)
+        self.assertEqual(status, 200)
+        self.assertTrue(body.startswith(b"%PDF-"))
+
     async def test_shelf_reuses_paper_twice_without_project_or_measurements(self):
         source = {"name":"Référence", "profile":"femme", "garment":"shirt", "patternId":"band-blouse",
                   "measures":{"neck":37}, "settings":{}}
@@ -87,8 +133,27 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
             "settings":{"customPieces":[a["piece"],b["piece"]]}})
         self.assertEqual(status,201)
 
+    async def test_library_restores_editable_circle_and_curved_internal_marks(self):
+        marks = [{"type":"circle","center":[3,4],"diameter":2}, [[3,5],[6,9],[9,5]]]
+        piece = {"id":"p","name":"Poche","closed":True,"vertices":[[0,0],[14,0],[14,18],[0,18]],
+                 "sheetOrigin":[13,27],"internalLines":marks}
+        source = {"name":"Dessin","profile":"femme","garment":"custom","measures":{},"settings":{"customPieces":[piece]}}
+        status, body, _ = await request("POST", "/api/drawing/library", {"project":source,"pieceId":"p"})
+        self.assertEqual(status,201)
+        status, body, _ = await request("GET", "/api/drawing/library/"+json.loads(body)["id"])
+        self.assertEqual(status,200)
+        restored = json.loads(body)["piece"]
+        self.assertNotIn("sheetOrigin", restored)
+        self.assertNotEqual(restored["id"],piece["id"])
+        self.assertEqual(restored["internalLines"],marks)
+        source["settings"]["customPieces"] = [restored]
+        status, body, _ = await request("POST", "/api/pattern", source)
+        self.assertEqual(status,200)
+        self.assertEqual([m["label"] for m in json.loads(body)["pieces"][0]["marks"]],
+                         ["Cercle interne 1 · Ø 2 cm","Courbe interne 2"])
+
     async def test_invalid_local_alteration_does_not_replace_saved_pattern(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         status, result, _ = await request("POST", "/api/projects", project)
         self.assertEqual(status, 201)
         saved = json.loads(result)
@@ -185,7 +250,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
             backup = dict(sample, image="data:image/jpeg;base64," + base64.b64encode(content).decode())
             self.assertEqual(json.loads((await request("POST", "/api/fabrics", backup))[1])["id"], stored["id"])
         self.assertEqual(len(json.loads((await request("GET", "/api/fabrics"))[1])), 1)
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         project["settings"]["fabric"] = {"kind": "photo", "sampleId": stored["id"], "widthCm": 8.5, "angle": 45}
         status, body, _ = await request("POST", "/api/projects", project)
         self.assertEqual(status, 201)
@@ -225,14 +290,14 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_new_garments_do_not_queue_a_skirt_simulation(self):
         for garment in ("shirt", "trousers", "dress"):
-            project = {**server.DEFAULT, "garment":garment, "settings":{"fabricWidth":140}}
+            project = {**LEGACY_SKIRT, "garment":garment, "settings":{"fabricWidth":140}}
             for path in ("/api/drape", "/api/drape/status"):
                 status, body, _ = await request("POST", path, project)
                 self.assertEqual(status, 422)
                 self.assertIn("jupe", json.loads(body)["detail"])
 
     async def test_two_windows_saving_same_revision(self):
-        data = deepcopy(server.DEFAULT)
+        data = deepcopy(LEGACY_SKIRT)
         status, body, _ = await request("POST", "/api/projects", data, origin="http://atelier.test")
         self.assertEqual(status, 201)
         record = json.loads(body)
@@ -308,13 +373,18 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         data = json.loads((await request("GET", "/api/projects"))[1])
         self.assertEqual(len(data), 1)
         initial = data[0]
+        self.assertEqual(initial["project"]["garment"], "custom")
+        settings = initial["project"]["settings"]
+        self.assertTrue(settings["studio"])
+        self.assertEqual(set(settings["customMounts"]), {"front", "back", "sleeve-left", "sleeve-right"})
+        self.assertEqual(len(settings["customSeams"]), 10)
         status, _, _ = await request("DELETE", f"/api/projects/{initial['id']}?revision={initial['revision']}")
         self.assertEqual(status, 204)
         async with server.lifespan(server.app):
             self.assertEqual(json.loads((await request("GET", "/api/projects"))[1]), [])
 
     async def test_pattern_and_vector_pdf_agree_on_revision_input(self):
-        data = deepcopy(server.DEFAULT)
+        data = deepcopy(LEGACY_SKIRT)
         data["settings"]["pocket"] = True
         status, body, _ = await request("POST", "/api/pattern", data)
         self.assertEqual(status,200)
@@ -331,7 +401,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await request("POST","/api/export",data))[0],422)
 
     async def test_foreign_origin_does_not_create_a_project(self):
-        status, _, _ = await request("POST","/api/projects",server.DEFAULT,origin="https://example.org")
+        status, _, _ = await request("POST","/api/projects",LEGACY_SKIRT,origin="https://example.org")
         self.assertEqual(status,403)
         self.assertEqual(len(json.loads((await request("GET","/api/projects"))[1])),1)
 
@@ -349,7 +419,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(archive["patternRevision"].encode(), original)
 
         changed = deepcopy(saved["project"])
-        changed["settings"]["ease"] += 2
+        changed["settings"]["allowance"] += 0.5
         updated = json.loads((await request("PUT", path, {**version, "project":changed}))[1])
         second_version = {"revision": updated["revision"]}
         newer = json.loads((await request("POST", path + "/export", second_version))[1])
@@ -370,7 +440,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM exports").fetchone()[0], 0)
 
     async def test_old_pleated_pdf_survives_new_drawing_for_same_saved_project(self):
-        project = deepcopy(server.DEFAULT)
+        project = deepcopy(LEGACY_SKIRT)
         project["settings"]["pleats"] = True
         saved = json.loads((await request("POST", "/api/projects", project))[1])
         path = "/api/projects/" + saved["id"]
@@ -425,7 +495,7 @@ class AtelierApiTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_preview_and_standalone_guide_do_not_save_a_project(self):
         before = (await request("GET", "/api/projects"))[1]
-        project = dict(server.DEFAULT, garment="shirt", patternId="band-blouse", settings={})
+        project = dict(LEGACY_SKIRT, garment="shirt", patternId="band-blouse", settings={})
         status, body, _ = await request("POST", "/api/guide", project)
         self.assertEqual(status, 200)
         guide = json.loads(body)
