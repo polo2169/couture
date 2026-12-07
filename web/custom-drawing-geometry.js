@@ -221,7 +221,7 @@ export function drawingProject(project, prior, next) {
   if (settings.customSeams && (!next || isDrawingClosed(prior) !== isDrawingClosed(next) || prior.vertices.length !== next.vertices.length))
     settings.customSeams = settings.customSeams.filter(s => s.a.pieceId !== prior.id && s.b.pieceId !== prior.id);
   if (!next) {
-    settings.customPieces = settings.customPieces.map(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id || f.backNeck?.pieceId===prior.id)
+    settings.customPieces = settings.customPieces.map(p=>p.finishes?.some(f=>f.target?.pieceId===prior.id || f.backNeck?.pieceId===prior.id || f.otherFront?.pieceId===prior.id)
       ? {...p,finishes:relinkFinishes(p.finishes,id=>id===prior.id ? null : id)} : p);
     // A cut instance is "piece:1" or "lining/piece:1" on a shared bolt.
     const belongsToPiece = key => key.split("/").at(-1).split(":")[0] === prior.id;

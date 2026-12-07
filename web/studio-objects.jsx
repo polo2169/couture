@@ -54,7 +54,8 @@ function FinishProperties({piece,finish,pieces,draft,selectFinish,edit,remove,ch
   const support=draft?.pieces.find(p=>p.id===piece.id);
   const cuts=draft?.pieces.filter(p=>p.finishSource===piece.id && p.finishId===finish.id) ?? [];
   const mate=finish.target && pieces.find(p=>p.id===finish.target.pieceId);
-  const back=finish.backNeck && pieces.find(p=>p.id===finish.backNeck.pieceId);
+  const back=finish.backNeck && draft?.pieces.find(p=>p.id===finish.backNeck.pieceId);
+  const otherFront=finish.otherFront && draft?.pieces.find(p=>p.id===finish.otherFront.pieceId);
   let pairedPiece=mate, pairedFinish=mate?.finishes?.find(f=>f.id===finish.target.holeId);
   if (finish.type==="buttonhole") {
     const linked=f=>f.type==="button" && f.target?.pieceId===piece.id && f.target.holeId===finish.id;
@@ -65,15 +66,16 @@ function FinishProperties({piece,finish,pieces,draft,selectFinish,edit,remove,ch
     <strong>{finishLabel(finish)}</strong>
     <dl><dt>Pièce support</dt><dd>{piece.name}</dd>
       {pairedPiece && <><dt>Pièce en regard</dt><dd>{pairedPiece.name}</dd></>}
-      {finishProperties(finish,support,back && draft?.pieces.find(p=>p.id===back.id)).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}
+      {finishProperties(finish,support,back,otherFront).map(([k,v])=><React.Fragment key={k}><dt>{k}</dt><dd>{v}</dd></React.Fragment>)}
       {back && <><dt>Pièce dos</dt><dd>{back.name}</dd><dt>Bords du dos</dt><dd>{(finish.backNeck.edges ?? [finish.backNeck.edge]).map(i=>i+1).join(", ")}</dd></>}
+      {otherFront && <><dt>Autre pan devant</dt><dd>{otherFront.name}</dd><dt>Bords de l’autre pan</dt><dd>{(finish.otherFront.edges ?? [finish.otherFront.edge]).map(i=>i+1).join(", ")}</dd></>}
       {finish.type==="topstitch" && <><dt>Couleur du fil</dt><dd><i className="object-thread" style={{background:finish.color ?? "#a76b38"}}/></dd></>}
       {finish.type==="button" && <><dt>Couleur du bouton</dt><dd><i className="object-thread" style={{background:finish.color ?? classicButtonColor}}/> {finish.color ?? classicButtonColor}</dd></>}
     </dl>
     {mate && changeClosure && <ClosureControls label="Fermeture" finish={finish} change={patch=>changeClosure(piece.id,finish.id,patch)}/>}
     <div className="object-actions">
       {pairedFinish && <button type="button" onClick={()=>selectFinish(pairedPiece.id,pairedFinish.id)}><Link2 size={14}/>{finishLabel(pairedFinish)} · {pairedPiece.name}</button>}
-      <button type="button" onClick={()=>edit(piece.id,finish.id)}><Pencil size={14}/>Modifier la finition</button>
+      <button type="button" onClick={()=>edit(piece.id,finish.id)}><Pencil size={14}/>{finish.type==="collar" ? "Modifier le patron du col" : "Modifier la finition"}</button>
       <button type="button" onClick={()=>remove(piece.id,finish.id)}><Trash2 size={14}/>Supprimer la finition</button>
     </div>
     {cuts.length>0 && <div className="object-finish-cuts"><h3>Gabarits de coupe</h3>

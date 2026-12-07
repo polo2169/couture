@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BufferAttribute, BufferGeometry } from "three";
-import { finishCutLayout, finishOwner, moveFinishMark, relatedFinishMarks } from "../web/studio-finish-selection.js";
+import { finishCutLayout, finishOwner, moveFinishMark, relatedFinishMarks, visibleFinishCuts } from "../web/studio-finish-selection.js";
 import { finishSurface } from "../web/studio-finish-surface.js";
 
 test("les repères en regard retrouvent leur propriétaire même si deux pièces réutilisent le même identifiant de finition",()=>{
@@ -58,6 +58,24 @@ test("les coupes du pied et du tombant occupent une place libre autour du patron
   assert.deepEqual(result.map(c=>c.cut.id),["stand","fall"]);
   assert.ok(result[0].origin[0]>35);
   assert.ok(result[1].origin[1]>result[0].origin[1]+3);
+});
+
+test("les cols restent sur le plan quand la sélection change, sans doubler leur coupe",()=>{
+  const rect=(w,h)=>[[0,0],[w,0],[w,h],[0,h]];
+  const panel={id:"front",points:rect(35,60)};
+  const part=(id,finishId)=>({id,finishSource:"front",finishId,points:rect(32,5)});
+  const draft={pieces:[panel,{...part("front:c-stand","c"),collarPaper:{role:"stand"}},
+    {...part("front:c-collar","c"),collarPaper:{role:"leaf"}},part("front:p-pocket","p")]};
+  const layouts=new Map([["front",[0,0]]]), box={x:0,y:0,w:35,h:60};
+  const group=visibleFinishCuts(draft,layouts,null,box);
+  assert.equal(group.length,1);
+  assert.equal(group[0].cuts.length,2);
+  const select=finishId=>visibleFinishCuts(draft,layouts,{pieceId:"front",finishId},box);
+  assert.deepEqual(group,select("c"));
+  const [collar,pocket]=select("p");
+  assert.deepEqual(collar,group[0]);
+  assert.equal(pocket.cuts[0].cut.id,"front:p-pocket");
+  assert.notDeepEqual(pocket.cuts[0].origin,collar.cuts[0].origin);
 });
 
 test("glisser le second ruban modifie seulement son ancrage et conserve le curseur",()=>{

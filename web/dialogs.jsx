@@ -4,6 +4,7 @@ import {
   Download,
   FileText,
   LoaderCircle,
+  Printer,
   Scissors,
   X,
 } from "lucide-react";
@@ -262,21 +263,42 @@ export function NameDialog({
     </Dialog>
   );
 }
-function PdfProof({project}) {
+function PdfProof({project,format=project.settings.printFormat ?? "A4"}) {
   const [url,setUrl]=useState(""),[error,setError]=useState("");
+  const [loaded,setLoaded]=useState(false);
+  const frame=useRef(null);
   useEffect(()=>{
     const request=new AbortController();let objectUrl;
-    setUrl("");setError("");
-    api("export","POST",project,{signal:request.signal}).then(blob=>{
+    setUrl("");setError("");setLoaded(false);
+    const paper={...project,settings:{...project.settings,printFormat:format}};
+    api("export","POST",paper,{signal:request.signal}).then(blob=>{
       if(request.signal.aborted)return;
       objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);
     }).catch(reason=>{if(!request.signal.aborted)setError(reason.message);});
     return ()=>{request.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
-  },[project]);
-  if(error)return <p role="alert" className="inline-error">{error}</p>;
+  },[project,format]);
+  function print() {
+    try {
+      frame.current.contentWindow.focus();
+      frame.current.contentWindow.print();
+    } catch {
+      setError("Ouvre le PDF dans un onglet pour utiliser la commande Imprimer de ton navigateur.");
+    }
+  }
+  if(error && !url)return <p role="alert" className="inline-error">{error}</p>;
   if(!url)return <p role="status">Génération de l’aperçu…</p>;
-  return <div className="export-proof"><iframe title="Aperçu du PDF à imprimer" src={url}/>
-    <a target="_blank" rel="noreferrer" href={url}>Ouvrir le PDF pour l’imprimer</a></div>;
+  return <div className="export-proof"><div className="print-proof-actions">
+    <button type="button" className="primary" disabled={!loaded} onClick={print}><Printer size={16}/>Imprimer le PDF</button>
+    <a target="_blank" rel="noreferrer" href={url}>Ouvrir dans un onglet</a></div>
+    {error && <p role="alert" className="inline-error">{error}</p>}
+    <iframe ref={frame} title="Aperçu du PDF à imprimer" src={url} onLoad={()=>setLoaded(true)}/></div>;
+}
+
+export function PrintA4Dialog({project,close}) {
+  return <Dialog title="Imprimer tout le patron en A4" close={close} wide>
+    <p>Choisis le papier A4 et l’échelle 100 % dans la fenêtre d’impression. Mesure le carré de 10 × 10 cm en page 2 avant d’assembler les feuilles.</p>
+    <PdfProof project={project} format="A4"/>
+  </Dialog>;
 }
 
 export function ExportDialog({
@@ -296,6 +318,7 @@ export function ExportDialog({
   const [editions, setEditions] = useState([]);
   const [proof,setProof]=useState(false);
   const format=p.settings.printFormat ?? "A4";
+  const paperName=format==="planche" ? "Planche unique" : format;
   useEffect(() => {
     if (!archiveProjectId) return;
     let active = true;
@@ -320,7 +343,7 @@ export function ExportDialog({
       const url = edition?.url ?? URL.createObjectURL(await api("export", "POST", p));
       const a = document.createElement("a");
       a.href = url;
-      a.download = p.name + " – Patron "+format+".pdf";
+      a.download = p.name + " – Patron "+paperName+".pdf";
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -342,12 +365,12 @@ export function ExportDialog({
         <FileText />
         <div>
           <strong>{p.name}</strong>
-          <small>PDF vectoriel · {format} · Taille réelle</small>
+          <small>PDF vectoriel · {paperName} · Taille réelle</small>
         </div>
       </div>
       <p>
-        Le PDF réunit le patron à taille réelle, le plan de coupe avec son métrage
-        et la notice de couture de ce modèle.
+        {format==="planche" ? "Toutes les pièces sont réunies sur une seule page à taille réelle pour le traceur."
+          : "Le PDF réunit toutes les pièces à taille réelle, le plan de coupe avec son métrage et la notice de couture."}
       </p>
       <NumberField
         label="Largeur utile du tissu"
@@ -396,8 +419,8 @@ export function ExportDialog({
         </p>
       )}
       <p className="print-note">
-        Imprime d’abord le carré de contrôle à 100 %. Il doit mesurer 10 cm sur
-        chaque côté.
+        {format==="planche" ? "Imprime à 100 %. La règle au bas de la planche doit mesurer 10 cm."
+          : "Imprime d’abord le carré de contrôle à 100 %. Il doit mesurer 10 cm sur chaque côté."}
       </p>
       {(fail || error) && (
         <p className="inline-error" role="alert">
@@ -421,7 +444,7 @@ export function ExportDialog({
           ? "Préparation du PDF…"
           : done
             ? "Télécharger à nouveau"
-            : "Valider et télécharger le PDF "+format}
+            : "Valider et télécharger · "+paperName}
       </button>
       {done && (
         <div className="export-done" role="status">
@@ -437,7 +460,7 @@ export function ExportDialog({
           {editions.map((e) => (
             <a href={e.url} download key={e.id}>
               Révision {e.revision} ·{" "}
-              {new Date(e.created).toLocaleString("fr-FR")} · {e.printFormat ?? "A4"} · {e.hasSewingGuide ? "Avec notice" : "Ancienne édition"}{" "}
+              {new Date(e.created).toLocaleString("fr-FR")} · {e.printFormat==="planche" ? "Planche unique" : (e.printFormat ?? "A4")+" · "+(e.hasSewingGuide ? "Avec notice" : "Ancienne édition")}{" "}
               <Download size={13} />
             </a>
           ))}

@@ -4,6 +4,7 @@ import { BufferAttribute, BufferGeometry, Vector3 } from "three";
 import { garmentFasteners } from "../web/studio-fasteners.js";
 import { paperSampler, sampleAttribute } from "../web/studio-paper-anchor.js";
 import { finishSurface } from "../web/studio-finish-surface.js";
+import { studioMesh } from "../web/studio-mesh.js";
 
 function cloth() {
   const g=new BufferGeometry();
@@ -12,6 +13,37 @@ function cloth() {
   g.setIndex([0,2,1,1,2,3]);g.computeVertexNormals();
   return g;
 }
+
+test("les pans boutonnés gardent leur ordre entre boutons et se libèrent à l’ouverture",()=>{
+  const initial=[];
+  function pan(id,left,right,z){
+    const seam=[[left,0],[right,0],[right,24],[left,24]],offset=initial.length;
+    const piece={id,seam,edgePaths:seam.map((p,i)=>[p,seam[(i+1)%4]])};
+    const {points,indices}=studioMesh(piece,2);
+    const geometry=new BufferGeometry();
+    geometry.setAttribute("uv",new BufferAttribute(Float32Array.from(points.flatMap(p=>[p.x/12,-p.y/12])),2));
+    geometry.setIndex(indices.reverse());
+    for(const p of points)initial.push(p.x,-p.y,z);
+    return {id,piece,geometry,offset};
+  }
+  const lower=pan("boutons",-14,1.5,0), upper=pan("boutonnieres",-1.5,14,.12);
+  const row=[[0,3],[0,13],[0,23]], link={type:"button",id:"b",pieceId:lower.id,targetId:upper.id,points:row,targetPoints:row};
+  const solver=garmentFasteners([lower,upper],[link],initial);
+  const closed=new Float32Array(initial);
+  for(let i=upper.offset+2;i<closed.length;i+=3)closed[i]-=.7;
+  const open=closed.slice(), anchor=panel=>paperSampler(panel.geometry)([-1.45,8]);
+  function height(panel,positions){
+    const {ids,weights}=anchor(panel);
+    return ids.reduce((z,id,i)=>z+weights[i]*positions[panel.offset+id*3+2],0);
+  }
+  for(let pass=0;pass<30;pass++)solver.constrain(closed);
+  assert.ok(height(upper,closed)-height(lower,closed)>.03);
+  // Away from the overlap the fabric has no additional positional restraint.
+  for(let i=upper.offset;i<closed.length;i+=3)if(initial[i]>7)assert.equal(closed[i+2],open[i+2]);
+  solver.configure([{id:lower.id,finishes:[{...link,buttonStates:[false,false,false]}]}]);
+  const before=open.slice();solver.constrain(open);assert.deepEqual(open,before);
+  lower.geometry.dispose();upper.geometry.dispose();
+});
 
 test("les détails suivent la déformation locale de la poche, du bouton et du col",()=>{
   const geometry=cloth(), pick=paperSampler(geometry), anchor=pick([9,6]);

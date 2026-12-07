@@ -60,7 +60,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 6
+PDF_EDITION = 7
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,
@@ -253,14 +253,17 @@ def download_sewing_guide(data: dict):
                     headers={"Content-Disposition": 'attachment; filename="notice-couture-A4.pdf"'})
 
 
-EXPORT_FIELDS = "id, project_id, revision, pattern_revision, name, created, pdf_edition, CASE WHEN pdf_edition >= 6 AND json_extract(project_data, '$.settings.printFormat') = 'A0' THEN 'A0' ELSE 'A4' END AS print_format"
+EXPORT_FIELDS = """id, project_id, revision, pattern_revision, name, created, pdf_edition,
+    CASE WHEN pdf_edition >= 7 AND json_extract(project_data, '$.settings.printFormat') = 'planche' THEN 'planche'
+         WHEN pdf_edition >= 6 AND json_extract(project_data, '$.settings.printFormat') = 'A0' THEN 'A0'
+         ELSE 'A4' END AS print_format"""
 
 
 def export_record(row):
     return {
         "id": row["id"], "projectId": row["project_id"], "revision": row["revision"],
         "patternRevision": row["pattern_revision"], "name": row["name"], "created": row["created"],
-        "hasSewingGuide": row["pdf_edition"] >= 2, "printFormat": row["print_format"],
+        "hasSewingGuide": row["pdf_edition"] >= 2 and row["print_format"] != "planche", "printFormat": row["print_format"],
         "url": f"/api/projects/{row['project_id']}/exports/{row['id']}",
     }
 

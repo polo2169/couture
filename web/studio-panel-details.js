@@ -77,7 +77,8 @@ export function edgeFragments(piece,originalEdges,side,axis,marks) {
     const edges=f.edges??[f.edge];
     const mapped=edges.filter(edge=>originalEdges.has(edge)).map(edge=>originalEdges.get(edge));
     if (!mapped.length) continue;
-    if (['collar','zipper'].includes(f.type) && mapped.length!==edges.length) throw new Error('La coupe traverse « '+finishLabel(f)+' ». Déplace l’axe ou retire la finition avant de couper.');
+    if ((f.type==='zipper' || f.type==='collar' && f.otherFront) && mapped.length!==edges.length)
+      throw new Error('La coupe traverse « '+finishLabel(f)+' ». Déplace l’axe ou retire la finition avant de couper.');
     const {edge,...props}=f;
     if (f.type==='hem' || f.type==='topstitch') {
       const runs=[];

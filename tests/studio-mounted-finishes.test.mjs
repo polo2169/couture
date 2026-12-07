@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BufferAttribute, BufferGeometry, Mesh, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, Mesh, Raycaster, Vector3 } from "three";
 import { finishSurface } from "../web/studio-finish-surface.js";
 import { paperSampler, sampleAttribute } from "../web/studio-paper-anchor.js";
 import { garmentObj } from "../web/studio-garment-obj.js";
@@ -20,10 +20,34 @@ test("chaque pan porte son ruban et un seul curseur parcourt la glissière",()=>
   assert.equal(trims.group.children.filter(o=>o.name==="Ruban de fermeture").length,2);
   const sliders=trims.group.children.filter(o=>o.name==="Curseur de fermeture");
   assert.equal(sliders.length,1);
+  const [first,second]=trims.group.children.filter(o=>o.name==="Dents de la glissière");
+  assert.ok(first.geometry.index.count>50 && first.geometry.attributes.position.getZ(8)>.16);
+  assert.ok(Math.abs(first.geometry.attributes.position.getY(8)-second.geometry.attributes.position.getY(8))>.18);
+  const original=first.material,trimming=trims.group.getObjectByName("Ruban de fermeture").material;
+  trims.select(new Set(["zip"]));
+  assert.notEqual(first.material,original);
+  assert.notEqual(first.material,trims.group.getObjectByName("Ruban de fermeture").material);
+  trims.select(null);assert.equal(trims.group.getObjectByName("Ruban de fermeture").material,trimming);
   trims.fasten([{id:"zip",zipPosition:.25}]);
   assert.ok(Math.abs(sliders[0].position.y+9)<.001);
   trims.fasten([{id:"zip",zipPosition:1}]);
   assert.ok(Math.abs(sliders[0].position.y)<.001);
+  trims.dispose();cloth.dispose();
+});
+
+test("les lèvres de la boutonnière encadrent la fente cotée sur le tissu déformé",()=>{
+  const cloth=panel(), trims=finishSurface(cloth,[{type:"buttonhole",id:"hole",
+    paths:[{role:"slit",points:[[5,4],[5,7]]}]}],"front");
+  const hole=trims.group.getObjectByName("Boutonnière brodée");
+  const positions=hole.geometry.attributes.position;
+  hole.geometry.computeBoundingBox();
+  const {min,max}=hole.geometry.boundingBox;
+  assert.ok(max.x-min.x>.24 && Math.abs(max.y-min.y-3.11)<.001 && max.z>min.z+.05);
+  const shadow=hole.material[1];
+  trims.select(new Set(["hole"]));
+  assert.equal(hole.material[1],shadow);
+  for(let i=0;i<4;i++)cloth.attributes.position.setZ(i,4);
+  trims.update();assert.ok(positions.getZ(0)>4.02);
   trims.dispose();cloth.dispose();
 });
 
@@ -75,6 +99,19 @@ test("le col sur pied suit le profil du patron et conserve deux tissus distincts
   trims.dispose();cloth.dispose();
 });
 
+test("la hauteur du pied retouchée change la cassure en 3D et respecte le contact du mannequin",()=>{
+  const cloth=panel(), mark={id:"col",type:"collar",height:2,foldAngle:0,
+    inside:[[1,3],[11,3]],paths:[{role:"neckline",points:[[1,2],[11,2]]}],
+    collarProfile:[[0,1,0,1.5],[.5,3,0,4],[1,1,0,2]]};
+  const heldAway=p=>{p.z=Math.max(.35,p.z);return p;};
+  const trims=finishSurface(cloth,[mark],"front",heldAway);
+  const rim=trims.group.getObjectByName("Bord du tombant").geometry.attributes.position;
+  const middle=Array.from({length:rim.count},(_,i)=>i).find(i=>Math.abs(rim.getX(i)-6)<.001);
+  assert.ok(Math.abs(rim.getY(middle)-5)<.001 && Math.abs(rim.getY(0)-.5)<.001);
+  assert.ok(rim.getZ(middle)>.34);
+  trims.dispose();cloth.dispose();
+});
+
 test("les épaules du col complet se rejoignent sur le vêtement et restent séparées pendant le placement",()=>{
   const cloth=panel(), backCloth=panel(), shoulders=[[1,2],[11,2]];
   const mark=(id,collarSection,pts)=>({id,type:"collar",shoulders,collarSection,
@@ -94,6 +131,34 @@ test("les épaules du col complet se rejoignent sur le vêtement et restent sép
     assert.ok(join.read(row,p).distanceTo(rear[join.key].read(row,q))<.0001);
   }
   front.dispose();back.dispose();cloth.dispose();backCloth.dispose();
+});
+
+test("les pointes du col restent sur l'endroit quand les pattes se replient au premier bouton",()=>{
+  const surfaces=new Map(), tips=[];
+  const sections=[[[6,7],[1,2]],[[1,2],[6,1],[11,2]],[[11,2],[6,7]]];
+  for(const [section,points] of sections.entries()) {
+    const cloth=panel(), back=section===1;
+    const {position,normal}=cloth.attributes;
+    for(let i=0;i<position.count;i++) {
+      position.setZ(i,-position.getY(i)*.8);
+      normal.setXYZ(i,0,0,-1);
+    }
+    const mark={id:"col",type:"collar",cutId:"col-collar",collarSection:section,splitFront:!back,
+      shoulders:[points[0],points.at(-1)],height:2.6,foldAngle:145,collarProfile:[[0,5,0],[1,5,0]],
+      inside:points.map(([x,y])=>[x,y+1]),paths:[{role:"neckline",points}]};
+    const details=finishSurface(cloth,[mark],String(section));
+    surfaces.set(section,{details,cloth});
+    if(!back)tips.push([section,details.group.getObjectByName("Col et tombant").geometry]);
+  }
+  const sew=bindCollarShoulders(surfaces);
+  for(const {details} of surfaces.values())details.update();
+  sew();
+  for(const [section,mesh] of tips) {
+    const {position}=mesh.attributes, first=section===0 ? 0 : position.count-10;
+    assert.ok(Math.abs(position.getZ(first)-5.6)<.001,"Le pied reste cousu à la croisure.");
+    assert.ok(position.getZ(first+9)>position.getZ(first)+.5,"Le tombant se rabat sur le devant.");
+  }
+  for(const {details,cloth} of surfaces.values()){details.dispose();cloth.dispose();}
 });
 
 test("les côtés et le fond de la poche suivent leurs points de couture pendant que la bouche reste libre",()=>{
@@ -149,20 +214,44 @@ test("les rangées conservent leurs couleurs et perçages individuels après la 
     {id:"ancien",type:"button",center:[9,7],diameter:1.5},
   ]);
   const [blue,brown]=trims.group.children;
-  assert.equal(blue.children.length,3);
-  assert.equal(brown.children.length,5);
+  const boreAt=(button,x,z)=>{
+    const cap=button.children[0];
+    cap.updateWorldMatrix(true,false);
+    const top=cap.localToWorld(new Vector3(x,1,z));
+    const ray=new Raycaster(top,cap.localToWorld(new Vector3(x,0,z)).sub(top).normalize());
+    return ray.intersectObject(cap).length===0;
+  };
+  for(const z of [-.135,.135])for(const x of [-.135,.135])assert.ok(boreAt(brown,x,z));
+  assert.ok(boreAt(blue,-.135,0) && boreAt(blue,.135,0));
+  assert.ok(!boreAt(blue,0,0) && !boreAt(brown,.135,0));
   assert.equal(blue.children[0].material.color.getHexString(),"4386c8");
   assert.equal(brown.children[0].material.color.getHexString(),"655346");
-  const drill=blue.children[1], world=drill.getWorldPosition(new Vector3());
+  const world=blue.children[0].localToWorld(new Vector3(-.135,0,0));
   assert.ok(Math.abs(world.x-5)<1e-4 && world.y>-5);
-  const disk=blue.children[0].material, dark=drill.material;
+  const disk=blue.children[0].material, strand=blue.getObjectByName("Fil du bouton"), thread=strand.material;
   trims.select(new Set(["bleu"]));
   assert.notEqual(blue.children[0].material,disk);
   assert.equal(blue.children[0].material.color.getHexString(),"4386c8");
-  assert.equal(drill.material,dark);
+  assert.equal(strand.material,thread);
   trims.select(new Set());
   assert.equal(blue.children[0].material,disk);
   trims.dispose();cloth.dispose();
+});
+
+test("seuls les boutons fermés passent sur la patte de boutonnières quand les deux pans se rejoignent",()=>{
+  const under=panel(),over=panel(),points=[[4,4],[4,8]];
+  const row=finishSurface(under,[{id:"row",type:"button",centers:points,diameter:2}],"under");
+  const holes=finishSurface(over,[],"over");
+  const [first,second]=row.group.children,base=first.position.z;
+  for(let i=0;i<4;i++)over.attributes.position.setZ(i,.4);
+  row.bindButtonholes({id:"row",targetPoints:points,buttonStates:[true,false]},holes);
+  row.updateButtons();
+  assert.ok(Math.abs(first.position.z-base-.4)<1e-5 && second.position.z===base);
+  row.fasten([{id:"row",buttonStates:[false,true]}]);row.updateButtons();
+  assert.ok(first.position.z===base && Math.abs(second.position.z-base-.4)<1e-5);
+  for(let i=0;i<4;i++)over.attributes.position.setZ(i,8);
+  row.updateButtons();assert.equal(second.position.z,base);
+  row.dispose();holes.dispose();under.dispose();over.dispose();
 });
 
 test("la poche épouse la courbure du support entre les particules de couture",()=>{

@@ -5,7 +5,10 @@
 .studio-output-head nav button,.studio-output-files button,.print-board-foot button{display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:4px;padding:7px 10px;font-size:12px}
 .studio-output-head nav button{color:#e1e9ec}
 .studio-output-head nav button[aria-pressed=true]{background:#48565d;box-shadow:inset 0 -2px #8cd8e1;color:#fff}
-.studio-output-head .primary{padding:7px 10px;font-size:12px;min-height:30px}
+.print-output-actions,.print-proof-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.print-output-actions button{padding:7px 10px;font-size:12px;min-height:30px}
+.print-output-actions .outline{color:#e1edf0;border-color:#95a7ae;background:transparent}
+.print-proof-actions{justify-content:space-between}
 .studio-print-desk{display:grid;grid-template-columns:minmax(0,1fr) clamp(215px,19vw,286px);flex:1;min-width:0}
 .print-board{min-width:0;display:flex;flex-direction:column;position:relative;background:#d8dddf}
 .print-board-head{padding:6px 12px;background:#f2f4f4;color:#38474f;border-bottom:1px solid #b9c3c6}

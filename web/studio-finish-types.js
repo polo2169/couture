@@ -14,7 +14,7 @@ export function finishLabel(f) {
   return finishTypes[f.type] ?? f.type;
 }
 
-export function finishProperties(f, panel, backPanel) {
+export function finishProperties(f, panel, backPanel, otherFront) {
   const cm=n=>n.toLocaleString("fr-FR",{maximumFractionDigits:2})+" cm";
   const size=(n,m)=>cm(n).replace(" cm","")+" × "+cm(m);
   const rows=[];
@@ -23,13 +23,17 @@ export function finishProperties(f, panel, backPanel) {
     rows.push([edges.length===1 ? "Bord" : "Bords",edges.map(i=>i+1).join(", ")]);
     if (edges.every(i=>Number.isFinite(panel?.edgeLengths?.[i]))) {
       const length=edges.reduce((n,i)=>n+panel.edgeLengths[i],0);
-      rows.push([f.backNeck ? "Encolure devant" : "Longueur de bord",cm(length)]);
+      rows.push([f.backNeck ? f.otherFront ? "Encolure du pan support" : "Encolure devant" : "Longueur de bord",cm(length)]);
       if(f.backNeck && backPanel) {
-        const backEdges=f.backNeck.edges ?? [f.backNeck.edge];
-        if(backEdges.every(i=>Number.isFinite(backPanel.edgeLengths?.[i]))) {
-          const backLength=backEdges.reduce((n,i)=>n+backPanel.edgeLengths[i],0);
-          rows.push(["Encolure dos",cm(backLength)],["Tour d’encolure",cm(length+backLength)]);
+        const mounts=[[f.backNeck,backPanel,"Encolure dos"]];
+        if(f.otherFront)mounts.push([f.otherFront,otherFront,"Encolure de l’autre pan"]);
+        let total=length;
+        for(const [ref,part,label] of mounts){
+          const run=(ref.edges ?? [ref.edge]).reduce((sum,i)=>sum+part?.edgeLengths?.[i],0);
+          if(Number.isFinite(run))rows.push([label,cm(run)]);
+          total+=run;
         }
+        if(Number.isFinite(total))rows.push(["Tour d’encolure",cm(total)]);
       }
     }
   }

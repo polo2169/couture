@@ -37,10 +37,11 @@ export function removeStudioFinish(project, pieceId, finishId) {
 export function relinkFinishes(finishes, mapId) {
   return finishes.flatMap(f=>{
     if(f.backNeck) {
-      const pieceId=mapId(f.backNeck.pieceId);
-      if(pieceId)return pieceId===f.backNeck.pieceId ? f : {...f,backNeck:{...f.backNeck,pieceId}};
-      const {backNeck,...singleEdge}=f;
-      return singleEdge;
+      const {backNeck,otherFront,...singleEdge}=f;
+      const backId=mapId(backNeck.pieceId), otherId=otherFront && mapId(otherFront.pieceId);
+      if(!backId || otherFront && !otherId)return singleEdge;
+      if(backId===backNeck.pieceId && otherId===otherFront?.pieceId)return f;
+      return {...f,backNeck:{...backNeck,pieceId:backId},...(otherFront && {otherFront:{...otherFront,pieceId:otherId}})};
     }
     if (!f.target) return f;
     const pieceId=mapId(f.target.pieceId);
@@ -54,6 +55,7 @@ export function relinkFinishes(finishes, mapId) {
 // Both a collar and a zipper can follow a chain of edges on another panel.
 function referenceKey(f, id) {
   if(f.backNeck?.pieceId===id)return "backNeck";
+  if(f.otherFront?.pieceId===id)return "otherFront";
   if(f.type==="zipper" && f.target?.pieceId===id)return "target";
 }
 
@@ -66,7 +68,7 @@ export function remapBackNecks(pieces, backId, mapChain) {
       const {edge,...reference}=f[key];
       const edges=mapChain(reference.edges ?? [edge],key);
       if(edges.length)return {...f,[key]:{...reference,edges}};
-      const {[key]:removed,...singleEdge}=f;
+      const {backNeck,otherFront,...singleEdge}=f;
       return key==="target" ? [] : singleEdge;
     });
     return {...piece,finishes};
@@ -87,7 +89,7 @@ export function followBackNeckVertices(pieces, prior, next) {
     }
   }
   return remapBackNecks(pieces,prior.id,(chain,key)=>{
-    if(next.paper?.fold && key==="backNeck")return [];
+    if(next.paper?.fold && key!=="target")return [];
     if(next.vertices.length===prior.vertices.length)return chain;
     const start=survivingVertex(chain[0],-1), end=survivingVertex(chain.at(-1)+1,1);
     if(start===undefined || end===undefined)return [];

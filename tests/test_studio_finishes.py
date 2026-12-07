@@ -199,6 +199,75 @@ class StudioFinishTests(unittest.TestCase):
                 self.assertLess(profile[0][2],0)
             self.assertTrue(render_pattern_pdf(p).startswith(b"%PDF-"))
 
+    def test_retouching_a_collar_changes_its_paper_and_mounted_profile(self):
+        project = drawing({"type":"collar","shape":"point","height":3,"edge":0})
+        finish = project["settings"]["customPieces"][0]["finishes"][0]
+        base_host, _, base_stand, base_leaf = custom_pattern(project)["pieces"]
+        finish["contourEdits"] = {"stand":[[0,0],[0,0],[0,1.2],[0,0],[0,0]],
+                                  "leaf":[[.4,1.1],[0,0],[0,0],[0,0],[0,0]]}
+        host, _, stand, leaf = custom_pattern(project)["pieces"]
+        self.assertEqual(len(leaf["collarPaper"]["controls"]),5)
+        width = len(host["finishMarks"][0]["collarProfile"])
+        self.assertEqual(stand["seam"][:width], base_stand["seam"][:width])
+        self.assertEqual(leaf["seam"][:width], stand["seam"][width:][::-1])
+        self.assertNotEqual(base_leaf["points"], leaf["points"])
+        self.assertAlmostEqual(stand["collarPaper"]["controls"][2]["point"][1] -
+                               base_stand["collarPaper"]["controls"][2]["point"][1], 1.2)
+        first = base_host["finishMarks"][0]["collarProfile"]
+        last = host["finishMarks"][0]["collarProfile"]
+        self.assertAlmostEqual(last[0][1] - first[0][1],1.1)
+        self.assertAlmostEqual(last[0][2] - first[0][2],.4)
+        self.assertAlmostEqual(next(row[3] for row in last if row[0]==.5),4.2)
+        project["settings"]["customPieces"][0]["vertices"][1][0] = 38
+        longer = custom_pattern(project)["pieces"]
+        self.assertGreater(longer[-2]["collarPaper"]["controls"][-1]["point"][0],stand["collarPaper"]["controls"][-1]["point"][0])
+        self.assertAlmostEqual(next(row[3] for row in longer[0]["finishMarks"][0]["collarProfile"] if row[0]==.5),4.2)
+        self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+
+    def test_straight_collar_keeps_its_fold_and_validates_retouches(self):
+        project = drawing({"type":"collar","height":2.5,"edge":0})
+        finish = project["settings"]["customPieces"][0]["finishes"][0]
+        finish["contourEdits"] = {"leaf":[[0,0],[0,0],[0,1.4],[0,0],[0,0]]}
+        host, _, leaf = custom_pattern(project)["pieces"]
+        self.assertEqual(leaf["marks"][0]["points"], [[0,2.5],[32,2.5]])
+        self.assertIn([16,6.4],leaf["seam"])
+        self.assertEqual(leaf["collarPaper"]["controls"][2]["point"], [16,6.4])
+        self.assertAlmostEqual(next(row[1] for row in host["finishMarks"][0]["collarProfile"] if row[0]==.5),3.9)
+        finish["contourEdits"]["leaf"][2][1]=-10
+        with self.assertRaisesRegex(ValueError,"cassure"):
+            custom_pattern(project)
+
+    def test_collar_mounts_from_opening_to_opening_on_three_distinct_panels(self):
+        project = drawing()
+        a = dict(id="left",name="Pan 1",vertices=[[0,4],[6,0],[15,2],[15,25],[0,25]])
+        b = dict(id="right",name="Pan 2",vertices=[[0,6],[0,25],[-15,25],[-15,2],[-8,0]])
+        back = dict(id="back",name="Dos",vertices=[[-15,2],[-8,0],[6,0],[15,2],[15,25],[-15,25]])
+        f = dict(id="collar",type="collar",edge=0,backNeck=dict(pieceId="back",edge=1),otherFront=dict(pieceId="right",edge=4))
+        a["finishes"]=[f]
+        project["settings"].update(customPieces=[a,back,b], customSeams=[
+            {"a":dict(pieceId="left",edge=1),"b":dict(pieceId="back",edge=2)},
+            {"a":dict(pieceId="right",edge=3),"b":dict(pieceId="back",edge=0)}])
+        for shape in ("point","round","straight"):
+            f["shape"]=shape
+            draft=custom_pattern(project)
+            fa,rear,fb,*cuts=draft["pieces"]
+            marks=[part["finishMarks"][0] for part in (fa,rear,fb)]
+            self.assertEqual([m["collarSection"] for m in marks],[0,1,2])
+            self.assertEqual([m["splitFront"] for m in marks],[True,False,True])
+            self.assertEqual([m["paths"][0]["points"] for m in marks],[[[0,4],[6,0]],[[6,0],[-8,0]],[[-8,0],[0,6]]])
+            self.assertEqual({m["cutId"] for m in marks},{cuts[-1]["id"]})
+            run = math.hypot(4,6)+14+10
+            self.assertEqual(len(cuts),1 if shape=="straight" else 2)
+            if shape=="straight":
+                self.assertAlmostEqual(cuts[0]["seam"][1][0],run,places=4)
+            else:
+                neckline=cuts[0]["seam"][:len(cuts[0]["seam"])//2]
+                self.assertAlmostEqual(sum(math.dist(u,v) for u,v in zip(neckline,neckline[1:])),run,places=4)
+            self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+        f["otherFront"]["pieceId"]="left"
+        with self.assertRaisesRegex(ValueError,"pan devant distinct"):
+            custom_pattern(project)
+
     def test_complete_collar_starts_at_center_front_and_uses_both_tee_necklines(self):
         project = json.loads((Path(__file__).resolve().parents[1]/"atelier/studio-starter.json").read_text())
         front, back = project["settings"]["customPieces"][:2]

@@ -234,9 +234,15 @@
 .studio-finish-mark:is([data-highlight="true"],:focus-visible) :is(polyline,circle) { stroke:#a56b08; stroke-width:2.4; }
 .studio-finish-mark[data-finish="pocket"][data-highlight="true"] [data-role="outline"] polyline { fill:#f9cd4638; }
 .studio-finish-mark[data-finish="button"][data-highlight="true"] [data-role="outline"] polyline { stroke:#a56b08; }
+.studio-finish-mark .studio-finish-footprint { fill:#39888922; stroke:none; }
+.studio-finish-mark[data-finish="zipper"] .studio-finish-footprint { fill:#52678050; }
+.studio-finish-mark[data-highlight="true"] .studio-finish-footprint { fill:#e9b23a50; }
+.studio-finish-mark .studio-buttonhole-stops path { fill:none; stroke:#8b553b; stroke-width:1.6; vector-effect:non-scaling-stroke; }
+.studio-finish-mark:is([data-highlight="true"],:focus-visible) .studio-buttonhole-stops path { stroke:#a56b08; }
 .studio-finish-mark[data-finish="topstitch"][data-highlight="true"] polyline { stroke:var(--thread); stroke-width:2.4; filter:drop-shadow(0 0 1px #fff); }
 .studio-finish-assembly polygon,.studio-finish-cut-mark,.studio-finish-connection { vector-effect:non-scaling-stroke; stroke-linejoin:round; }
 .studio-finish-cut { fill:#fffae8; stroke:#a56b08; stroke-width:1.6; }
+.studio-finish-assembly [data-active="false"] .studio-finish-cut { fill:#f9fbfc; stroke:#526774; }
 .studio-finish-seam { fill:none; stroke:#887740; stroke-width:1; stroke-dasharray:4 3; }
 .studio-finish-cut-mark { fill:none; stroke:#aa7531; stroke-dasharray:3 2; }
 .studio-finish-cut-mark[data-role="fold"] { stroke:#30837f; stroke-dasharray:6 2 1 2; }

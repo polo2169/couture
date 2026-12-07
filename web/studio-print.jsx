@@ -14,7 +14,8 @@ export function StudioPrintOptions({settings,edit}) {
   const change=(key,value)=>edit(old=>({...old,settings:{...old.settings,[key]:value}}));
   return <section className="print-options" aria-label="Réglages d’impression">
     <label className="print-field">Format des gabarits<select value={settings.printFormat ?? "A4"} onChange={e=>change("printFormat",e.target.value)}>
-      <option value="A4">A4 · feuilles à assembler</option><option value="A0">A0 · traceur</option>
+      <option value="A4">A4 · mosaïque à 100 %</option><option value="A0">A0 · traceur</option>
+      <option value="planche">Planche unique · tous les gabarits</option>
     </select></label>
     <fieldset><legend>Tracés imprimés</legend>
       <span className="print-cut-key"><i data-key="cut"/>Contour de découpe</span>
@@ -113,17 +114,17 @@ export function StudioPrintDesk({p,draft,edit,selectedId,onSelectPiece}) {
   return <div className="studio-print-desk">
     <div className="print-board">
       <div className="print-board-head"><FileText size={17}/>
-        <select aria-label="Gabarit à imprimer" value={piece?.id ?? ""} onChange={e=>choose(e.target.value)}>
+        <select aria-label="Gabarit à prévisualiser" value={piece?.id ?? ""} onChange={e=>choose(e.target.value)}>
           {papers.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select>
         {materials.length>1 && <select aria-label="Matière du gabarit" value={material} onChange={e=>setMaterial(e.target.value)}>
           {materials.map(k=><option key={k} value={k}>{materialNames[k] ?? k}</option>)}</select>}
       </div>
-      {piece ? <PrintDrawing piece={piece} cut={cut} material={material} project={p} zoom={zoom} grid={grid} focusIndex={focus}/> :
+      {piece ? <PrintDrawing piece={piece} cut={cut} material={material} project={p} zoom={zoom} grid={grid && p.settings.printFormat!=="planche"} focusIndex={focus}/> :
         <p className="print-empty">{draft ? "Valide une pièce dans Patron pour préparer son impression." : "Calcul du gabarit…"}</p>}
       <div className="print-board-foot"><span>{piece?.cutInstruction}</span>
         <div role="group" aria-label="Vue du gabarit">
-          <button type="button" aria-label="Afficher le découpage en feuilles" title="Découpage en feuilles" aria-pressed={grid} onClick={()=>setGrid(!grid)}><Grid2X2 size={16}/></button>
+          {p.settings.printFormat!=="planche" && <button type="button" aria-label="Afficher le découpage en feuilles" title="Découpage en feuilles" aria-pressed={grid} onClick={()=>setGrid(!grid)}><Grid2X2 size={16}/></button>}
           <button type="button" title="Réduire" aria-label="Réduire" disabled={zoom<=1} onClick={()=>setZoom(z=>Math.max(1,z-.5))}><Minus size={16}/></button>
           <button type="button" title="Agrandir" aria-label="Agrandir" disabled={zoom>=4} onClick={()=>setZoom(z=>Math.min(4,z+.5))}><Plus size={16}/></button>
           <button type="button" title="Cadrer la pièce" aria-label="Cadrer la pièce" onClick={()=>setZoom(1)}><Scan size={16}/></button>
@@ -140,7 +141,9 @@ export function StudioPrintDesk({p,draft,edit,selectedId,onSelectPiece}) {
       {p.settings.printLayers?.marks!==false && piece?.marks?.some(m=>m.label) && <details className="print-mark-list" key={piece.id}><summary>Repères de la pièce <ChevronDown size={14}/></summary>
         {piece.marks.map((m,i)=>m.label && <button type="button" aria-pressed={focus===i} key={i} onClick={()=>setFocus(focus===i?null:i)}>{m.printLabel ?? m.label}</button>)}
       </details>}
-      <p className="print-calibration">Imprime à 100 %. Le carré de contrôle doit mesurer 10 × 10 cm.</p>
+      <p className="print-calibration">{p.settings.printFormat==="planche"
+        ? "La planche réunit toutes les pièces sur une seule page à taille réelle. La règle de contrôle doit mesurer 10 cm."
+        : "Le PDF comprend toutes les pièces, le plan de coupe et la notice. Imprime à 100 % et vérifie le carré de 10 × 10 cm."}</p>
     </aside>
   </div>;
 }

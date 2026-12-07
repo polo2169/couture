@@ -148,6 +148,26 @@ function splitSinglePanel(project,pieceId,options,reference) {
   const allowance=original.allowance??working.settings.allowance??1;
   const {piece:left,internalRefs:leftInternal}=makeHalf(piece,lhs,pieceId,'left',axis,origin,paper,allowance,overlap,compiled?.finishMarks);
   const {piece:right,internalRefs:rightInternal}=makeHalf(piece,rhs,newPieceId(),'right',axis,origin,paper,allowance,overlap,compiled?.finishMarks);
+  for(const collar of piece.finishes?.filter(f=>f.type==="collar") ?? []) {
+    const a=left.finishes.find(f=>f.id===collar.id), b=right.finishes.find(f=>f.id===collar.id);
+    if(!a || !b)continue;
+    const edges=collar.edges ?? [collar.edge];
+    const changes=edges.slice(1).filter((edge,i)=>lhs.edges.has(edge)!==lhs.edges.has(edges[i]));
+    if(changes.length!==1)throw new Error("Choisis un axe traversant une seule fois l’encolure du col.");
+    // At a button opening each extension carries the collar to the outer
+    // edge of its own placket. Zipper fronts meet at the original split.
+    for(const [fragment,half,panel] of [[a,lhs,left],[b,rhs,right]]){
+      if(!overlap)continue;
+      if(fragment.edges[0]===0)fragment.edges.unshift(panel.vertices.length-1);
+      if(fragment.edges.at(-1)===half.outline.vertices.length-2)fragment.edges.push(half.outline.vertices.length-1);
+    }
+    if(collar.backNeck){
+      // The uncut collar starts along the last half of the source neckline.
+      // Preserve its paper direction, including asymmetric edits and fabrics.
+      a.otherFront={pieceId:right.id,edges:b.edges,first:rhs.edges.has(edges.at(-1))};
+      right.finishes=right.finishes.filter(f=>f!==b);
+    }
+  }
   const keptRules=new Set();
   for(const panel of [left,right]) if (panel.sketchConstraints) {
     panel.sketchConstraints=panel.sketchConstraints.map(({[ruleOrigin]:source,...rule})=>{
@@ -167,6 +187,7 @@ function splitSinglePanel(project,pieceId,options,reference) {
   }
   function updateFinish(f) {
     if (f.backNeck?.pieceId===pieceId) return {...f,backNeck:redirectChain(f.backNeck,'l’encolure dos reliée au col')};
+    if (f.otherFront?.pieceId===pieceId) return {...f,otherFront:redirectChain(f.otherFront,'le second devant du col')};
     if (f.target?.pieceId!==pieceId) return f;
     if (f.type==='zipper') return {...f,target:redirectChain(f.target,'le second ruban du zip')};
     const onRight=f.target.holeId
@@ -175,7 +196,7 @@ function splitSinglePanel(project,pieceId,options,reference) {
     return {...f,target:{...f.target,pieceId:onRight?right.id:left.id}};
   }
   const settings=working.settings;
-  const pieces=settings.customPieces.flatMap(p=>p.id===pieceId?[left,right]:[p.sheetOrigin?p:{...p,sheetOrigin:layouts.get(p.id)}]).map(p=>p.finishes?.some(f=>f.target?.pieceId===pieceId||f.backNeck?.pieceId===pieceId)
+  const pieces=settings.customPieces.flatMap(p=>p.id===pieceId?[left,right]:[p.sheetOrigin?p:{...p,sheetOrigin:layouts.get(p.id)}]).map(p=>p.finishes?.some(f=>f.target?.pieceId===pieceId||f.backNeck?.pieceId===pieceId||f.otherFront?.pieceId===pieceId)
     ? {...p,finishes:p.finishes.map(updateFinish)} : p);
   const box=selectionBounds(original), oldMount=settings.customMounts?.[pieceId];
   const mounts={...settings.customMounts,[left.id]:realignMount(box,selectionBounds(left),oldMount),[right.id]:realignMount(box,selectionBounds(right),oldMount,overlap ? .1 : 0)};

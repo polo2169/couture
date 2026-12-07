@@ -72,7 +72,7 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
   edgeHighlight.frustumCulled=false;
   mesh.add(wire,border,edgeHighlight);
   const marks=paper.finishMarks ?? [];
-  const details=marks.some(mark=>mark.type!=="lining") ? finishSurface(surface.geometry,marks,panel.id) : null;
+  const details=marks.some(mark=>mark.type!=="lining") ? finishSurface(surface.geometry,marks,panel.id,collider) : null;
   if(details)mesh.add(details.group);
   const materials=(paper.materialCuts ?? []).map(cut=>cut.material);
   const liningOnly=paper.material==="lining" || materials.length>0 && materials.every(m=>m==="lining");
@@ -107,6 +107,7 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
   }
   function textile(choice,color,paint,lining,finishingFabric) {
     paintMaterial(cloth,choice,color,paint);
+    details?.threadColor(color);
     if(inside && lining)paintMaterial(inside.material,lining.choice,lining.color,paint);
     for(const [id,material] of details?.covers ?? []) {
       const cut=cuts.find(c=>c.finishId===id && c.material==="fabric");
@@ -153,9 +154,9 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
       edgeHighlight.geometry.setDrawRange(0,count);
     }
   }
-  function update(steps=0) {
+  function update(steps=0,deferButtons=false) {
     surface.update();
-    details?.update(steps);
+    details?.update(steps,deferButtons);
     if (mode==="strain") analysis.update();
   }
   function dispose() {

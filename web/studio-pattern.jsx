@@ -13,7 +13,7 @@ import { applySketchModification } from "./studio-sketch-modify.js";
 import { acceptsModification, modificationHint, modificationTools, SketchModifyOptions } from "./studio-sketch-modify-options";
 import { ChevronDown, FlipHorizontal2, Focus, Layers, Magnet, Minus, Palette, Plus, Ruler, SquareDashedMousePointer, Trash2, UserRound } from "lucide-react";
 import { pieceFabricProject, pieceMaterials } from "./fabric-zones.js";
-import { finishCutLayout, moveFinishMark, relatedFinishMarks } from "./studio-finish-selection.js";
+import { visibleFinishCuts, moveFinishMark, relatedFinishMarks } from "./studio-finish-selection.js";
 import { FinishAssemblyPaper, FinishMarks } from "./studio-finish-paper";
 import { finishLabel } from "./studio-finish-types.js";
 import { avatarCentreX, paperPlacementAnchor } from "./studio-avatar-outline.js";
@@ -288,7 +288,7 @@ function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave,
 
 export function StudioPattern({project, draft, sewingDirections, edit, selectedPieceId, onSelectPiece, onEdgeSelection, onSplitPiece, onAvatarDrop, tool, onTool, ribbonHost, onMessage,
   sketch, members, multiSelect, onMultiSelect, onTogglePiece, wholePieceRequest, avatarOutline, silhouettePlacement=false,
-  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest,selectedFinish,onSelectFinish,onEditFinish,onFinishPoint}) {
+  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest,selectedFinish,onSelectFinish,onEditFinish,onFinishPoint,onEditCollarContour}) {
   const pieces = project.settings.customPieces ?? empty;
   const seams = project.settings.customSeams ?? empty;
   const constraintColors = useMemo(()=>new Map(sketch ? pieces.filter(p=>!p.sketchRole)
@@ -478,15 +478,21 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     return points.length ? bounds(points) : layout.box;
   }, [pieces, layout]);
   const highlights=useMemo(()=>relatedFinishMarks(pieces,selectedFinish),[pieces,selectedFinish]);
-  const cuts=useMemo(()=>finishCutLayout(draft,layout.layouts,selectedFinish,drawingBounds),[draft,layout,selectedFinish,drawingBounds]);
+  const finishGroups=useMemo(()=>visibleFinishCuts(draft,layout.layouts,selectedFinish,drawingBounds),[draft,layout,selectedFinish,drawingBounds]);
+  const activeFinishGroup=finishGroups.find(({ref})=>ref.pieceId===selectedFinish?.pieceId && ref.finishId===selectedFinish.finishId);
+  const cuts=activeFinishGroup?.cuts ?? [];
   const inkBounds=useMemo(()=>{
-    if(!cuts.length)return drawingBounds;
+    if(!finishGroups.length)return drawingBounds;
     const b=drawingBounds, points=[[b.x,b.y],[b.x+b.w,b.y+b.h]];
-    for(const {box,origin:[x,y]} of cuts)points.push([box.x+x,box.y+y],[box.x+x+box.w,box.y+y+box.h]);
+    for(const {cuts} of finishGroups)for(const {box,origin:[x,y]} of cuts)points.push([box.x+x,box.y+y],[box.x+x+box.w,box.y+y+box.h]);
     return bounds(points);
-  },[drawingBounds,cuts]);
+  },[drawingBounds,finishGroups]);
   const finishInteraction=Boolean(!onFinishPoint && onSelectFinish && tool==="select" && !paperTool && !multiSelect && !busy);
   const chosenFinish=selected?.finishes?.find(f=>selected.id===selectedFinish?.pieceId && f.id===selectedFinish.finishId);
+  function retouchCollar(contourEdits) {
+    if(chosenFinish?.type!=="collar")return;
+    return save(selected,{...selected,finishes:selected.finishes.map(f=>f===chosenFinish ? {...f,contourEdits} : f)});
+  }
   function chooseFinish(pieceId,id){
     setChoice(null);setError("");onSelectFinish(pieceId,id);
   }
@@ -536,7 +542,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     silhouetteMenu.current.open=false;
   }
   const includeAvatar = silhouettePlacement && showAvatar && avatarOutline && tool==="select" && pieces.some(isDrawingClosed);
-  const camera = view ?? fit(includeAvatar ? boundsWithAvatar(drawingBounds) : drawingBounds);
+  const camera = view ?? fit(includeAvatar ? boundsWithAvatar(inkBounds) : inkBounds);
   const priorCamera=useRef(null);
   const previewMode=Boolean(onFinishPoint);
   useLayoutEffect(()=>{
@@ -1627,8 +1633,10 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
               <SketchDimensions piece={shown} part={transformPart} origin={[0,0]} unit={unit} link={activeLink}/>}
           </g>;
         })}
-        <FinishAssemblyPaper draft={draft} selection={selectedFinish} highlights={highlights} cuts={cuts} origins={layout.layouts}
-          unit={unit} interactive={finishInteraction} onEdit={onEditFinish} move={finishMove}/>
+        {finishGroups.map(group=><FinishAssemblyPaper key={group.ref.pieceId+":"+group.ref.finishId}
+          draft={draft} selection={group.ref} highlights={highlights} cuts={group.cuts} origins={layout.layouts}
+          unit={unit} interactive={finishInteraction} onSelect={chooseFinish} onEdit={onEditFinish} move={finishMove}
+          active={group===activeFinishGroup} finish={chosenFinish} onContourChange={onEditCollarContour ?? (finishInteraction ? retouchCollar : undefined)}/>)}
         {frameBox && !paperTool && <g className="studio-resize-frame" transform={'translate('+frameOrigin.join(' ')+')'}>
           <rect x={frameBox.x-10*unit} y={frameBox.y-10*unit} width={frameBox.width+20*unit} height={frameBox.height+20*unit}/>
           {boxCorners(frameBox).map(([cx,cy],i)=>{

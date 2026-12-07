@@ -36,8 +36,8 @@ PAD = .38
 
 def print_options(settings):
     fmt = settings.get("printFormat", "A4")
-    if fmt not in ("A4", "A0"):
-        raise ValueError("Choisissez le format de gabarit A4 ou A0.")
+    if fmt not in ("A4", "A0", "planche"):
+        raise ValueError("Choisissez les feuilles A4, le traceur A0 ou la planche unique.")
     layers = settings.get("printLayers", {})
     if not isinstance(layers, dict) or any(key not in LAYER_KEYS or type(v) is not bool for key, v in layers.items()):
         raise ValueError("Les calques d’impression doivent être activés ou désactivés.")
@@ -757,6 +757,76 @@ def _sheets(c, r, p, spec, number, layers, allowance_note, textile=None, cloth_l
             c.showPage()
 
 
+def _master_sheet(c, masters, project, draft, layers):
+    """Lay out each distinct cutting template once at its physical size."""
+    gutter = 1.2 * cm
+    blocks = []
+    for number, p, note, cloth_label, textile, roles in masters:
+        xs, ys = zip(*p["points"])
+        width, height = max(xs) - min(xs), max(ys) - min(ys)
+        cell_width = max(11 * cm, (width + 2 * PAD) * cm)
+        title = _paragraph(f"{number:02d}   {p['name']}", cell_width, 13, True)
+        detail = "   ·   ".join(filter(None, (p["cutInstruction"], note, cloth_label)))
+        instructions = _paragraph(detail, cell_width, 8.5, color=MUTED)
+        heading = title.height + instructions.height + 10
+        blocks.append(dict(piece=p, xmin=min(xs), ymin=min(ys), width=width, height=height,
+                           cellWidth=cell_width, cellHeight=heading + (height + 2 * PAD) * cm,
+                           title=title, instructions=instructions, heading=heading, textile=textile, roles=roles))
+
+    # Keep narrow parts (collars, plackets) upright and do not alter the grain
+    # or rotate any text. Similar heights share a row to avoid wasted paper.
+    area = sum((block["cellWidth"] + gutter) * (block["cellHeight"] + gutter) for block in blocks)
+    target_width = max(19 * cm, math.sqrt(area), max(block["cellWidth"] for block in blocks))
+    shelves = []
+    used_width = used_height = 0
+    for block in sorted(blocks, key=lambda b: -b["cellHeight"]):
+        shelf = next((s for s in shelves if s["nextX"] + block["cellWidth"] <= target_width), None)
+        if shelf is None:
+            shelf = {"top": used_height + (gutter if shelves else 0), "nextX": 0}
+            used_height = shelf["top"] + block["cellHeight"]
+            shelves.append(shelf)
+        block["x"], block["y"] = shelf["nextX"], shelf["top"]
+        end = block["x"] + block["cellWidth"]
+        used_width = max(used_width, end)
+        shelf["nextX"] = end + gutter
+    page_width = max(19 * cm, used_width) + 2 * gutter
+    project_name = _paragraph(str(project.get("name") or "Patron sur mesure"), page_width - 2 * gutter, 14, True)
+    header = gutter + project_name.height + 32
+    page_height = header + used_height + 2.5 * cm
+    if max(page_width, page_height) > 14400:
+        raise ValueError("Cette planche dépasse 5,08 m. Choisissez les feuilles A4 ou A0 pour imprimer ces gabarits à taille réelle.")
+    c.setPageSize((page_width, page_height))
+    _label(c, gutter, page_height - gutter, "LISIÈRE  /  PLANCHE DE PATRONAGE", 9, True, MUTED)
+    baseline = _put(c, project_name, gutter, page_height - gutter - 7)
+    noun = "gabarit" if len(blocks) == 1 else "gabarits"
+    _label(c, gutter, baseline - 12, f"{len(blocks)} {noun}   ·   Taille réelle  /  100 %", 9)
+
+    for block in blocks:
+        p = block["piece"]
+        left, top = gutter + block["x"], page_height - header - block["y"]
+        baseline = _put(c, block["title"], left, top)
+        _put(c, block["instructions"], left, baseline - 3)
+        pattern_top = top - block["heading"] - PAD * cm
+        def coord(pt):
+            return (left + (pt[0] - block["xmin"] + PAD) * cm,
+                    pattern_top - (pt[1] - block["ymin"]) * cm)
+        marks, textile = paper_matches(draft, p, block["roles"], block["textile"])
+        if marks:
+            p = {**p, "marks": [*p["marks"], *marks]}
+        c.saveState()
+        if textile:
+            paint_fabric(c, textile, p, coord, block["xmin"], block["ymin"], block["width"], block["height"])
+        _draw_piece(c, p, coord, layers)
+        c.restoreState()
+    c.setStrokeColor(INK)
+    c.setLineWidth(.7)
+    c.line(gutter, gutter, gutter + 10 * cm, gutter)
+    for tick in range(11):
+        c.line(gutter + tick * cm, gutter, gutter + tick * cm, gutter + (6 if tick in (0, 10) else 3))
+    _label(c, gutter + 10 * cm + 8, gutter - 2, "Contrôle · 10 cm", 9, True)
+    c.showPage()
+
+
 def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> bytes:
     fmt, layers = print_options(project.get("settings", {}))
     r = pattern(project)
@@ -773,9 +843,10 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
     if selected is not None and (not selected or selected - {p["id"] for p in r["pieces"]}):
         raise ValueError("Choisissez au moins une pièce présente dans le patron actuel.")
     printed = [p for p in r["pieces"] if selected is None or p["id"] in selected]
-    if selected is not None:
+    single = with_pattern and fmt == "planche"
+    if selected is not None and not single:
         _calibration(c, r, fmt, layers, printed)
-    elif with_pattern:
+    elif with_pattern and not single:
         _overview(c, r, project)
         _calibration(c, r, fmt, layers, printed)
         for item in r.get("materialLayouts", []):
@@ -784,13 +855,15 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
             _label(c, 40, y, f"Longueur à prévoir · {other['purchaseCm']:g} cm", 12, True)
             _layout_page(c, r, other, y - 22, item["material"])
     copies = [_paper_copies(project, p) for p in r["pieces"]]
-    if selected is None:
-        tiles = [{**_tiling(p, fmt), "copies": len(groups)} for p, groups in zip(r["pieces"], copies)]
-        _guide_pages(c, project, r, tiles, fmt)
+    if selected is None and not single:
+        guide_format = "A4" if fmt == "planche" else fmt
+        tiles = [{**_tiling(p, guide_format), "copies": len(groups)} for p, groups in zip(r["pieces"], copies)]
+        _guide_pages(c, project, r, tiles, guide_format)
     if with_pattern:
         textiles = piece_textiles(c, project, printed, jpeg)
         labels = cutting_labels(r)
         sources = {p["id"]:p for p in project.get("settings", {}).get("customPieces", [])}
+        masters = []
         for i, (piece, copies_for_piece) in enumerate(zip(r["pieces"], copies), start=1):
             if selected is not None and piece["id"] not in selected:
                 continue
@@ -819,8 +892,14 @@ def _export(project: dict, with_pattern: bool, jpeg=None, piece_ids=None) -> byt
                     margin = "Marges propres au gabarit"
                 else:
                     margin = "Marge courante " + _cm(source.get("allowance", r["allowance"]))
-                _sheets(c, r, p, _tiling(p, fmt), i, layers, margin, textiles.get((piece["id"], role)), label,
-                        roles=[layer["material"] for layer in cuts])
+                textile = textiles.get((piece["id"], role))
+                roles = [layer["material"] for layer in cuts]
+                if single:
+                    masters.append((i, p, margin, " / ".join(cloths), textile, roles))
+                else:
+                    _sheets(c, r, p, _tiling(p, fmt), i, layers, margin, textile, label, roles)
+        if single:
+            _master_sheet(c, masters, project, r, layers)
     c.save()
     return file.getvalue()
 

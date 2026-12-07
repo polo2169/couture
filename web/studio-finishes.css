@@ -19,6 +19,13 @@
 .finish-parts { margin-top:10px; }
 .finish-parts figure { flex:1 1 80px; margin:0; }
 .studio-finish-sheet[data-compact=true] { height:80px; }
+.finish-parts[data-collar=true] figure { flex-basis:100%; }
+.studio-collar-controls { pointer-events:all; }
+.studio-collar-controls g { cursor:grab; }
+.studio-collar-controls g:active { cursor:grabbing; }
+.studio-collar-node { fill:#fff; stroke:#176d91; stroke-width:1.75; vector-effect:non-scaling-stroke; }
+.studio-collar-preview { fill:none; stroke:#157aa1; stroke-width:2; vector-effect:non-scaling-stroke; }
+.studio-collar-controls g:is(:hover,:focus) .studio-collar-node { fill:#68d0f0; stroke:#124f6d; }
 .studio-finish-editor .finish-check { display:flex; align-items:center; gap:6px; }
 .finish-settings fieldset { display:grid; gap:4px; border:1px solid var(--line); border-radius:5px; padding:7px; font-size:12px; }
 @media(max-width:540px){.finish-columns { grid-template-columns:1fr; }.studio-finish-sheet { height:160px; }}

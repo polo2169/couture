@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { Box, BookOpen, ChevronRight, FileText, Grid2X2, Layers, PanelTop, PencilRuler, Save, Scissors, Shirt, UserRound } from "lucide-react";
+import { Box, BookOpen, ChevronRight, FileText, Grid2X2, Layers, PanelTop, PencilRuler, Printer, Save, Scissors, Shirt, UserRound } from "lucide-react";
+import { PrintA4Dialog } from "./dialogs";
 import { StudioPrintDesk } from "./studio-print";
 import { fmt } from "./project";
 import { PlacementEditor } from "./placement";
@@ -68,6 +69,7 @@ export function FabricDesk({p, edit, openSwatches}) {
 
 export function CutDesk({p,draft,edit,selectedId,onSelectPiece,onPDF,onGuide,onBackup,canExportMesh,onOBJ,ready}) {
   const [view,setView]=useState("print");
+  const [printing,setPrinting]=useState(false);
   function setting(key,value) { edit(old=>({...old,settings:{...old.settings,[key]:value}})); }
   return <section className="studio-output" aria-label="Coupe et impression">
     <header className="studio-output-head">
@@ -75,7 +77,10 @@ export function CutDesk({p,draft,edit,selectedId,onSelectPiece,onPDF,onGuide,onB
         <button type="button" aria-pressed={view==="print"} onClick={()=>setView("print")}><FileText size={16}/>Impression</button>
         <button type="button" aria-pressed={view==="layout"} onClick={()=>setView("layout")}><Scissors size={16}/>Placement sur tissu</button>
       </nav>
-      <button type="button" className="primary" disabled={!ready} onClick={onPDF}><FileText size={15}/>Exporter le PDF</button>
+      <div className="print-output-actions">
+        <button type="button" className="outline" disabled={!ready} onClick={()=>setPrinting(true)}><Printer size={15}/>Imprimer en A4 · 100 %</button>
+        <button type="button" className="primary" disabled={!ready} onClick={onPDF}><FileText size={15}/>Exporter tout en PDF</button>
+      </div>
     </header>
     {view==="print" ? <StudioPrintDesk p={p} draft={draft} edit={edit} selectedId={selectedId} onSelectPiece={onSelectPiece}/> :
     <div className="studio-output-layout"><div className="studio-group-head"><h2>Plan de coupe</h2>
@@ -95,5 +100,6 @@ export function CutDesk({p,draft,edit,selectedId,onSelectPiece,onPDF,onGuide,onB
     </footer>
     {!!draft?.openPieceCount && <p className="print-pending">Valide les esquisses dans Patron pour les inclure dans le PDF.</p>}
     {draft?.layoutError && view==="print" && <p className="inline-error" role="alert">{draft.layoutError}</p>}
+    {printing && <PrintA4Dialog project={p} close={()=>setPrinting(false)}/>}
   </section>;
 }

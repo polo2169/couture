@@ -5,6 +5,7 @@ from copy import deepcopy
 
 from .garments import _length
 from .pattern import _distance_sq, _number, _offset, _point
+from .collar_contour import STATIONS, contour_offsets, displacement, paper_controls
 
 NAMES = {"hem":"Ourlet", "pocket":"Poche plaquée", "button":"Bouton", "buttonhole":"Boutonnière", "zipper":"Fermeture éclair",
          "fly":"Braguette zippée", "collar":"Col droit", "lining":"Doublure", "topstitch":"Surpiqûre"}
@@ -299,6 +300,59 @@ def _front_halves(edge, inside):
     raise ValueError("L’encolure doit relier les deux épaules.")
 
 
+def _split_neckline(owner, finish, front_edges, front_path, front_inside, back, back_edges, back_path, back_inside, pieces, seams, ids):
+    """Walk freely from one front opening to the other, via the shoulder seams."""
+    from .custom_pattern import _signed_area
+    ref = finish["otherFront"]
+    if not isinstance(ref,dict) or not isinstance(ref.get("pieceId"),str) or ref["pieceId"] not in ids or ref["pieceId"] in (owner["id"],back["id"]):
+        raise ValueError("Choisissez un second pan devant distinct du premier pan et du dos.")
+    other = pieces.get(ref["pieceId"])
+    if not other:
+        return []
+    other_edges, other_path = _edge_chain(other,ref)
+    if other.get("fold") or other_path[0]==other_path[-1]:
+        raise ValueError("Le second pan doit porter une encolure ouverte, de la patte à l’épaule.")
+    for key in ("first","reverse"):
+        if key in ref and type(ref[key]) is not bool:
+            raise ValueError("Le sens de montage du second pan est invalide.")
+    inside = _parallel(other_path,1 if _signed_area([p for path in other["edgePaths"] for p in path[:-1]])>0 else -1)
+    linked_mark = {**finish,"id":owner["id"]+":"+finish["id"]}
+    fronts = [(owner,finish,front_edges,front_path,front_inside),(other,linked_mark,other_edges,other_path,inside)]
+    if ref.get("first"):
+        fronts.reverse()
+
+    def neighbours(panel,edges):
+        n = len(panel["edgePaths"])
+        return [(edges[0]-1)%n,(edges[-1]+1)%n]
+    back_sides = neighbours(back,back_edges)
+    result = []
+    back_starts = set()
+    for index,(piece,mark,edges,path,interior) in enumerate(fronts):
+        sides = neighbours(piece,edges)
+        shoulders = set()
+        for seam in seams:
+            a,b = seam["a"],seam["b"]
+            if a["pieceId"]==back["id"]:
+                a,b = b,a
+            if a["pieceId"]==piece["id"] and b["pieceId"]==back["id"] and a["edge"] in sides and b["edge"] in back_sides:
+                shoulders.add(sides.index(a["edge"]))
+                back_starts.add(back_sides.index(b["edge"])^index)
+        if len(shoulders)>1:
+            raise ValueError("Un demi-devant doit rejoindre une seule épaule du dos.")
+        shoulder = next(iter(shoulders), 0 if path[0][1]<path[-1][1] else 1)
+        reverse = shoulder==index
+        if piece is other and "reverse" in ref:
+            reverse = ref["reverse"]
+        result.append((piece,mark,path[::-1] if reverse else path,interior[::-1] if reverse else interior))
+    if len(back_starts)>1:
+        raise ValueError("Les deux pans devant doivent rejoindre deux épaules différentes du dos.")
+    reverse = finish["backNeck"].get("reverse")
+    if reverse is None:
+        reverse = bool(next(iter(back_starts),0))
+    result.insert(1,(back,linked_mark,back_path[::-1] if reverse else back_path,back_inside[::-1] if reverse else back_inside))
+    return result
+
+
 def _neckline_segments(owner, finish, front_edges, front_path, front_inside, pieces, seams, ids):
     from .custom_pattern import _signed_area
     ref = finish["backNeck"]
@@ -316,6 +370,9 @@ def _neckline_segments(owner, finish, front_edges, front_path, front_inside, pie
     if reverse is not None and type(reverse) is not bool:
         raise ValueError("Le sens de l’encolure dos est invalide.")
     back_sign = 1 if _signed_area([p for path in back["edgePaths"] for p in path[:-1]])>0 else -1
+    if "otherFront" in finish:
+        return _split_neckline(owner,finish,front_edges,front_path,front_inside,back,back_edges,back_path,
+                               _parallel(back_path,back_sign),pieces,seams,ids)
     if reverse is None:
         front_side = {(front_edges[0]-1)%len(owner["edgePaths"]):0,(front_edges[-1]+1)%len(owner["edgePaths"]):1}
         back_side = {(back_edges[0]-1)%len(back["edgePaths"]):0,(back_edges[-1]+1)%len(back["edgePaths"]):1}
@@ -339,26 +396,55 @@ def _neckline_segments(owner, finish, front_edges, front_path, front_inside, pie
 
 
 def _collar_parts(owner, finish, allowance, sections, parts, steps):
+    from .custom_pattern import _validate_outline
     shape = finish.get("shape", "straight")
     if shape not in ("straight", "point", "round"):
         raise ValueError("Choisissez une forme de col.")
     height = _number(finish, "height", 3, 1, 12, "La hauteur du pied de col")
     angle = _number(finish, "foldAngle", 155, 0, 180, "L’angle de rabattement", unit="°")
     complete = "backNeck" in finish
-    if complete and shape=="straight":
-        raise ValueError("Choisissez un col arrondi ou en pointe pour un montage devant et dos.")
     runs = [_length(path) for _,_,path,_ in sections]
     run = sum(runs)
+    divisions = [0]
+    for length in runs:
+        divisions.append(divisions[-1]+length/run)
+    divisions[-1] = 1
+    middle_back = (divisions[1]+divisions[2])/2 if complete else .5
+    split = "otherFront" in finish
+    def section_info(i,path):
+        if not complete:
+            return {}
+        shoulders = [path[0],path[-1]] if i==1 or split else [sections[0][2][-1],sections[2][2][0]]
+        return dict(collarSection=i,collarStart=divisions[i]*run,shoulders=shoulders,splitFront=split and i!=1)
     mount = dict(height=height, foldAngle=angle)
+    edits = contour_offsets(finish)
     if shape == "straight":
-        _,_,edge,inside = sections[0]
         run = round(run,5)
-        outline = [[0,0], [run,0], [run,2*height], [0,2*height]]
+        def leaf_point(t):
+            advance, lift = displacement(edits, "leaf", t)
+            if height+lift < .05:
+                raise ValueError("Le tombant doit rester au-delà de la cassure du col.")
+            return _point(run*t+advance, 2*height+lift)
+        ticks = [i/32 for i in range(33)] if "leaf" in edits else [0, 1]
+        outline = [[0,0], [run,0], *[leaf_point(t) for t in reversed(ticks)]]
+        _validate_outline(outline, "Col droit")
         collar = _cut_part(owner, finish, "collar", "Col droit", outline, allowance)
+        collar["collarPaper"] = paper_controls("leaf", lambda t: {"point":leaf_point(t),"normal":[0,1]}, ticks)
         collar["marks"] = [{"type":"fold", "points":[[0,height],[run,height]], "label":"Cassure du col"}]
+        if complete:
+            for t,label in [(divisions[1],"Épaule 1"),(middle_back,"Milieu dos"),(divisions[2],"Épaule 2")]:
+                collar["marks"].append({"type":"notch","points":[_point(t*run,0),_point(t*run,.4)],"label":label})
         parts.append(collar)
-        _publish(owner, finish, [_path("neckline", edge, "Montage du col droit")], cutId=collar["id"], inside=inside, **mount)
+        for i,(piece,mark,edge,inside) in enumerate(sections):
+            start,stop = divisions[i:i+2]
+            local = section_info(i,edge)
+            if "leaf" in edits:
+                stations = [start,*[t for t in ticks if start<t<stop],stop]
+                local["collarProfile"] = [[(t-start)/(stop-start),leaf_point(t)[1]-height,leaf_point(t)[0]-run*t,height] for t in stations]
+            _publish(piece,mark,[_path("neckline",edge,"Montage du col droit")],cutId=collar["id"],inside=inside,**local,**mount)
         steps.append(f"Assembler le premier long bord du col à l’encolure sur {run:g} cm. Marquer la cassure à {height:g} cm et rabattre le tombant vers l’endroit. L’angle de rabattement à l’essayage est de {angle:g}°.")
+        if split:
+            steps.append("Aligner chaque extrémité du col sur le bord de l’ouverture devant et faire correspondre les crans d’épaule et de milieu dos.")
         return "Col droit"
 
     fall = _number(finish, "fallHeight", 5, 1, 16, "La hauteur du tombant")
@@ -375,17 +461,16 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
         end = min(fall * 1.4 / join_length, .32)
         tips = [end*i/4 for i in range(4)]
     ticks = [*tips, *(end + (1-2*end)*i/16 for i in range(17)), *(1-t for t in reversed(tips))]
-    divisions = [0]
-    for length in runs:
-        divisions.append(divisions[-1]+length/run)
-    divisions[-1] = 1
+    # Keep authored stations even when the neckline changes. Merge near
+    # duplicates to avoid sub-millimetre mitres on the cut line.
+    ticks = sorted((*STATIONS, *(t for t in ticks if all(abs(t-u)*run > .025 for u in STATIONS))))
     if complete:
         # A shoulder can lie almost on a sampling station. Keep exactly
         # the notch and avoid a tiny segment in the cutting allowance.
-        ticks = sorted((*divisions[1:-1], *(t for t in ticks if all(abs(t-v)*run>.025 for v in divisions[1:-1]))))
+        notches = [divisions[1],middle_back,divisions[2]]
+        ticks = sorted((*notches, *(t for t in ticks if all(abs(t-v)*run>.025 for v in notches))))
     radius = run / sum(2*math.sin(half_angle*(b-a)) for a,b in zip(ticks,ticks[1:]))
-    profile, neck, join, outer = [], [], [], []
-    for t in ticks:
+    def station(t):
         direction = (2*t-1) * half_angle
         nx, ny = math.sin(direction), math.cos(direction)
         left = min(t, 1-t) * join_length
@@ -400,20 +485,32 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
             advance = min(fall*.32, join_length*.12) * tip * (-1 if t < .5 else 1)
             if complete:
                 advance = -advance
-        profile.append([t, depth, advance])
+        extra, lift = displacement(edits, "leaf", t)
+        advance += extra
+        depth += lift
+        width = height + displacement(edits, "stand", t)[1]
+        if width < .1 or depth < .025:
+            raise ValueError("Le pied et le tombant du col doivent conserver une largeur positive.")
         x, y = radius * (nx + math.sin(half_angle)), radius * (ny - math.cos(half_angle))
-        neck.append(_point(x, y))
-        join.append(_point(x + height*nx, y + height*ny))
-        outer.append(_point(x + (height+depth)*nx + advance*ny, y + (height+depth)*ny - advance*nx))
+        return ([t,depth,advance,width], _point(x,y), _point(x+width*nx,y+width*ny),
+                _point(x+(width+depth)*nx+advance*ny, y+(width+depth)*ny-advance*nx), [nx,ny])
 
     title = "Col arrondi" if shape == "round" else "Col chemise en pointe"
+    profile, neck, join, outer, _ = [list(row) for row in zip(*(station(t) for t in ticks))]
+    _validate_outline(neck + join[::-1], "Pied de col")
+    _validate_outline(join + outer[::-1], title)
     stand = _cut_part(owner, finish, "stand", "Pied de col", neck + join[::-1], allowance)
     collar = _cut_part(owner, finish, "collar", title, join + outer[::-1], allowance)
+    for role, part, index in (("stand",stand,2), ("leaf",collar,3)):
+        def control(t):
+            sample = station(t)
+            return {"point":sample[index], "normal":sample[4]}
+        part["collarPaper"] = paper_controls(role,control,ticks)
     for part in (stand, collar):
         part["quantity"] *= 2
         part["cutInstruction"] = f"{part['quantity']} en tissu, pour le dessus et le dessous"
         part["marks"].append({"type":"finish", "label":"Assemblage pied et tombant", "points":join})
-    middle = min(range(len(ticks)),key=lambda i:abs(ticks[i]-.5))
+    middle = min(range(len(ticks)),key=lambda i:abs(ticks[i]-middle_back))
     for part, direction in ((stand, -1), (collar, 1)):
         x, y = join[middle]
         part["marks"].append({"type":"notch", "label":"Milieu dos" if complete else "Milieu du montage", "points":[[x,y],_point(x,y+direction*.4)]})
@@ -428,23 +525,24 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
     parts.extend((stand, collar))
     for i,(piece,mark,path,inside) in enumerate(sections):
         start,stop = divisions[i:i+2]
-        section = [[(t-start)/(stop-start),d,a] for t,d,a in profile if start<=t<=stop]
+        section = [[(t-start)/(stop-start),d,a,w] for t,d,a,w in profile if start<=t<=stop]
         montage = [_path("neckline",path,"Montage du pied de col")]
-        section_info = {}
         if complete:
-            shoulders = [sections[0][2][-1],sections[2][2][0]] if i!=1 else [path[0],path[-1]]
-            section_info = dict(collarSection=i,collarStart=start*run,shoulders=shoulders)
             if i==0:
-                montage.append(_path("notch",[path[0],inside[0]],"Milieu devant"))
+                montage.append(_path("notch",[path[0],inside[0]],"Extrémité devant" if split else "Milieu devant"))
+            if i==2 and split:
+                montage.append(_path("notch",[path[-1],inside[-1]],"Extrémité devant"))
             if i==1:
                 mid = _front_halves(path,inside)[0]
                 montage.append(_path("notch",[mid[0][0],mid[1][0]],"Milieu dos"))
         _publish(piece,mark,montage,cutId=collar["id"], standCutId=stand["id"],
-                 collarProfile=section,inside=inside,**section_info,**mount)
+                 collarProfile=section,inside=inside,**section_info(i,path),**mount)
     if complete:
-        steps.append("Faire partir les deux extrémités du col du milieu devant. Aligner les crans d’épaule et de milieu dos avant de fermer le pied.")
+        start = "Placer une extrémité du col sur le bord de chacun des deux pans devant." if split else "Faire partir les deux extrémités du col du milieu devant."
+        steps.append(start+" Aligner les crans d’épaule et de milieu dos avant de fermer le pied.")
+    stand_text = "pieds de col retouchés" if "stand" in edits else f"pieds de {height:g} cm"
     steps.append(f"Piquer les deux épaisseurs du tombant sur le bord extérieur, dégarnir et retourner. "
-                 f"Placer le tombant entre les deux pieds de {height:g} cm en faisant coïncider les crans. "
+                 f"Placer le tombant entre les deux {stand_text} en faisant coïncider les crans. "
                  f"Assembler le pied sur les {run:g} cm d’encolure, puis rabattre le col à {angle:g}°.")
     return title
 
@@ -577,6 +675,8 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
                 instructions.append(f"Surfiler le bord, rentrer {depth:g} cm vers l’envers suivant la ligne de pli, presser et piquer.")
             else:
                 inside = _parallel(edge,sign)
+                if "otherFront" in f and "backNeck" not in f:
+                    raise ValueError("Choisissez le dos reliant les deux pans devant du col.")
                 sections = [(owner,f,edge,inside)]
                 if "backNeck" in f:
                     sections = _neckline_segments(owner,f,edges,edge,inside,pieces,seams,ids)
@@ -607,7 +707,10 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
             parts.append(_lining(base,f))
             _publish(owner,f,[_path("outline",base["seam"]+[base["seam"][0]],"")])
             instructions.append("Couper la doublure dans sa matière, en respectant le droit-fil et le sens des paires. Assembler séparément, laisser une ouverture de retournement, puis réunir à l’extérieur aux bords choisis. Le rentré de l’ourlet extérieur reste sur l’extérieur.")
-        steps.append({"title":(f.get("name","").strip() or title)+" · "+owner["name"], "pieces":[owner["id"],*[p["id"] for p in parts[first:]]],
+        supports = [owner["id"]]
+        if typ=="collar":
+            supports.extend(f[key]["pieceId"] for key in ("backNeck","otherFront") if key in f)
+        steps.append({"title":(f.get("name","").strip() or title)+" · "+owner["name"], "pieces":[*supports,*[p["id"] for p in parts[first:]]],
                       "text":" ".join(instructions)})
     if hems:
         # Keep a native multi-material inner layer on its original paper when only the shell gains a hem.

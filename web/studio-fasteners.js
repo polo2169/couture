@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import { paperSampler } from "./studio-paper-anchor.js";
 import { buttonFastened, zipperPosition } from "./studio-closure-state.js";
+import { placketContacts, separatePlackets } from "./studio-placket-contact.js";
 
 // A button joins two points on the cloth. A zipper joins a succession of such points along its two tapes.
 export function garmentFasteners(panels, links = [], initial) {
@@ -35,19 +36,24 @@ export function garmentFasteners(panels, links = [], initial) {
       }
       constraints.push({index:i,nodes,weights,inv:1/norm,thickness});
     }
-    fasteners.push({link,constraints});
+    fasteners.push({link,constraints,contacts:placketContacts(a,b,link,sampler,initial)});
   }
-  let active=[];
+  let active=[], activeContacts=[];
   function configure(pieces) {
-    active=fasteners.flatMap(({link,constraints})=>{
+    activeContacts=[];
+    active=fasteners.flatMap(({link,constraints,contacts})=>{
       const state=pieces?.find(p=>p.id===link.pieceId)?.finishes?.find(f=>f.id===link.id) ?? link;
-      if(link.type==="button") return constraints.filter(c=>buttonFastened(state,c.index));
+      if(link.type==="button"){
+        activeContacts.push(...contacts.filter(c=>buttonFastened(state,c.button)));
+        return constraints.filter(c=>buttonFastened(state,c.index));
+      }
       const fraction=zipperPosition(state);
       return fraction===0 ? [] : constraints.filter(c=>c.index/(link.points.length-1)>=1-fraction-1e-8);
     });
   }
   configure();
   return {configure,get closed(){return active.length>0;},constrain(positions){
+    separatePlackets(positions,activeContacts);
     for(const {nodes,weights,inv,thickness} of active){
       if(thickness)buttonNormal(positions,nodes);
       for(let d=0;d<3;d++) {

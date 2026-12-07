@@ -27,6 +27,33 @@ def uncompressed(project):
 
 
 class PrintSheetsTests(unittest.TestCase):
+    def test_single_sheet_and_a4_mosaic_include_every_generated_master_at_full_scale(self):
+        project = template("planche")
+        # A long seam crossing several A4 sheets must still span exactly 50 cm.
+        front = project["settings"]["customPieces"][0]
+        front["vertices"] = [[0,0],[50,0],[50,32],[0,32]]
+        front["finishes"].append({"id":"neck","type":"collar","edge":0,"shape":"point","height":3})
+        draft = pattern(project)
+        self.assertGreaterEqual(len(draft["pieces"]),3)
+        for fmt in ("planche","A4"):
+            project["settings"]["printFormat"] = fmt
+            with patch("atelier.pdf_export.canvas.Canvas", lambda file, **kw: Canvas(file, **{**kw,"pageCompression":0})):
+                data = export_pdf(project)
+            self.assertIn(b"/PrintScaling /None", data)
+            pages = re.findall(rb"\nstream\r?\n(.*?)endstream", data, re.S)
+            for piece in draft["pieces"]:
+                title = piece["name"].split(" · ")[0].encode("ascii")
+                self.assertTrue(any(title in p for p in pages), title)
+            if fmt == "planche":
+                self.assertEqual(len(pages),1)
+            else:
+                self.assertGreater(len(pages),6)
+                self.assertIn(b"(B2)",data)
+                self.assertEqual(set(re.findall(rb"/MediaBox \[.*?\]",data)),
+                                 {f"/MediaBox [ 0 0 {fp_str(*A4)} ]".encode()})
+            horizontal = re.findall(rb"n (-?[.\d]+) (-?[.\d]+) m (-?[.\d]+) (-?[.\d]+) l", pages[-1] if fmt=="planche" else b"\n".join(pages))
+            self.assertTrue(any(abs(float(x1)-float(x0)-50*cm)<.01 and y0==y1 for x0,y0,x1,y1 in horizontal))
+
     def test_exact_scale_for_tiled_paper_and_plotter(self):
         for fmt, size in (("A4",A4),("A0",A0)):
             project = template(fmt)

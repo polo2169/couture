@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Camera, Crosshair, Focus, Hand, Layers, Minus, Move, Plus, RotateCw, Scan, UserRound } from "lucide-react";
+import { Camera, Crosshair, Focus, Hand, Layers, Minus, Move, Pencil, Plus, RotateCw, Scan, UserRound } from "lucide-react";
 import {
   Box3, CanvasTexture, DirectionalLight, DynamicDrawUsage, GridHelper, Group,
   HemisphereLight, MathUtils, Mesh, MeshBasicMaterial,
@@ -66,12 +66,12 @@ function makeViewport(host, events) {
   const handles = Array.from(gizmo.querySelectorAll("button"));
   const ring = gizmo.querySelector("[data-rotation-ring]");
   canvas.tabIndex = 0;
-  canvas.setAttribute("aria-label","Essayage 3D. Glisser pour tourner, toucher une pièce ou une finition pour la sélectionner.");
+  canvas.setAttribute("aria-label","Essayage 3D. Glisser pour tourner, toucher pour sélectionner, double-cliquer sur une finition pour la modifier.");
   host.appendChild(canvas);
   const controls = new OrbitControls(camera,canvas);
   controls.rotateSpeed = .72;
   controls.minPolarAngle = Math.PI*.12; controls.maxPolarAngle = Math.PI*.86;
-  controls.minZoom = .5; controls.maxZoom = 12;
+  controls.minZoom = .5; controls.maxZoom = 32;
   controls.enablePan = true;
   const key = new DirectionalLight(0xfffaf3, 2.15);
   key.position.set(-80,120,105);
@@ -95,7 +95,8 @@ function makeViewport(host, events) {
     events.reading(reading ? surfaces.get(reading.object.userData.pieceId)?.sample(reading) : null);
   }
   function redrawCloth(steps=0) {
-    for (const surface of surfaces.values()) surface.update(steps);
+    for (const surface of surfaces.values()) surface.update(steps,true);
+    for (const surface of surfaces.values()) surface.details?.updateButtons();
     settleCollars?.();
     if (guide?.lines.visible) guide.update();
     if (reading) readPoint();
@@ -150,7 +151,7 @@ function makeViewport(host, events) {
     camera.position.copy(controls.target).add(offset);
     camera.zoom = 1; camera.updateProjectionMatrix(); controls.update(); queue();
   }
-  function frameCloth(finish) {
+  function frameCloth(finish,point) {
     if (!surfaces.size) return false;
     const box=new Box3();
     const marks=relatedFinishMarks(projectPieces,finish);
@@ -163,6 +164,12 @@ function makeViewport(host, events) {
       }
     }
     if (box.isEmpty()) return false;
+    // Inspect the touched button, even when its row spans the whole garment.
+    const definition=finish && projectPieces.find(p=>p.id===finish.pieceId)?.finishes?.find(f=>f.id===finish.finishId);
+    if(point && ["button","buttonhole"].includes(definition?.type)){
+      const span=Math.max(2.5, (definition.diameter ?? 1.5)*2, (definition.length ?? 1.8)*2);
+      box.min.copy(point).addScalar(-span);box.max.copy(point).addScalar(span);
+    }
     const centre=box.getCenter(new Vector3()), offset=camera.position.clone().sub(controls.target);
     controls.target.copy(centre); camera.position.copy(centre).add(offset);
     camera.zoom=1; camera.updateProjectionMatrix(); controls.update();
@@ -225,6 +232,13 @@ function makeViewport(host, events) {
     const {pieceId,finishId}=hit.object.userData;
     const id=finishId ?? (mode==="lining" && surfaces.get(pieceId)?.liningFinishId);
     return id ? finishOwner(pieceId,id) : null;
+  }
+  function inspectFinish(event) {
+    if(!events.canSelectFinish() || grabEnabled || placementTool==="anchor" && placementEnabled)return;
+    const hit=pick(event,true), finish=finishHit(hit);
+    if(!finish)return;
+    frameCloth(finish,hit.point);
+    events.editFinish(finish.pieceId,finish.finishId);
   }
   function screenPoint(point) {
     const p=point.clone().project(camera), rect=canvas.getBoundingClientRect();
@@ -324,7 +338,8 @@ function makeViewport(host, events) {
     drag.dirty=false;
     const mount=restore ? drag.start : {...drag.start,...drag.value};
     drag.surface.panel.previewMount(mount);
-    drag.surface.update();
+    drag.surface.update(0,true);
+    for(const surface of surfaces.values())surface.details?.updateButtons();
     if (guide?.lines.visible) guide.update();
     queue();
   }
@@ -511,7 +526,10 @@ function makeViewport(host, events) {
   }
   function fasten(pieces) {
     garment?.fasten(pieces);
-    for(const [id,surface] of surfaces)surface.details?.fasten(pieces?.find(p=>p.id===id)?.finishes);
+    for(const [id,surface] of surfaces){
+      surface.details?.fasten(pieces?.find(p=>p.id===id)?.finishes);
+      surface.details?.updateButtons();
+    }
     queue();
   }
   let highlightedEdge, highlightedSeam, highlightedFinish, explodedPocket=false, projectPieces=[];
@@ -534,6 +552,7 @@ function makeViewport(host, events) {
   controls.addEventListener("change", queue);
   canvas.addEventListener("pointerdown",down,true); canvas.addEventListener("pointerup",end);
   canvas.addEventListener("pointercancel",end); canvas.addEventListener("lostpointercapture",end);
+  canvas.addEventListener("dblclick",inspectFinish);
   canvas.addEventListener("webglcontextlost",lost);
   canvas.addEventListener("pointermove",moved); canvas.addEventListener("keydown",keyboard);
   pointsLayer.addEventListener("keydown",keyboard);
@@ -581,6 +600,10 @@ function makeViewport(host, events) {
         const surface=fitPanel(panel,collider,subdivisions,draft.pieces.find(piece=>piece.id===panel.id),
           draft.pieces.filter(piece=>piece.finishSource===panel.id));
         surfaces.set(panel.id,surface); fabric.add(surface.mesh); surface.view(mode);
+      }
+      for(const link of draft.finishLinks ?? []){
+        const mate=surfaces.get(link.targetId)?.details;
+        if(link.type==="button" && mate)surfaces.get(link.pieceId)?.details?.bindButtonholes(link,mate);
       }
       settleCollars=bindCollarShoulders(surfaces);
       settleCollars();
@@ -657,6 +680,7 @@ function makeViewport(host, events) {
       canvas.removeEventListener("webglcontextlost",lost);
       canvas.removeEventListener("pointerdown",down,true); canvas.removeEventListener("pointerup",end);
       canvas.removeEventListener("pointercancel",end); canvas.removeEventListener("lostpointercapture",end);
+      canvas.removeEventListener("dblclick",inspectFinish);
       canvas.removeEventListener("pointermove",moved); canvas.removeEventListener("keydown",keyboard);
       pointsLayer.removeEventListener("keydown",keyboard); pointsLayer.replaceChildren();
       window.removeEventListener("blur",cancelPlacement);
@@ -672,7 +696,7 @@ function makeViewport(host, events) {
   };
 }
 
-export function StudioScene({project, draft, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onError,
+export function StudioScene({project, draft, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onEditFinish, onError,
   placementEnabled=false, onPlacePiece, showSeams=false, captureRef, exportObjRef, paperDropRef, onProfileOutline, onSewingDirections, avatarOnly=false, fittingEnabled=false}) {
   const host = useRef(null), viewport = useRef(null), callbacks = useRef({}), activeAvatar = useRef(null);
   const pendingFrame=useRef(null);
@@ -706,7 +730,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
   const closuresKey=JSON.stringify(project?.settings?.customPieces?.flatMap(p=>(p.finishes??[]).filter(f=>f.target).map(f=>[p.id,f.id,f.closed,f.buttonStates,f.zipPosition])));
   const hasLining=draft?.pieces?.some(p=>p.material==="lining" || p.materialCuts?.some(c=>c.material==="lining") || p.finishMarks?.some(m=>m.type==="lining"));
   const placementKey = JSON.stringify([project?.settings?.customMounts,project?.settings?.clothPhysics]);
-  callbacks.current = {onSelectPiece, onSelectFinish, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
+  callbacks.current = {onSelectPiece, onSelectFinish, onEditFinish, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
   function report(message) { setError(message); callbacks.current.onError?.(message); }
   async function capture() {
     try {setCaptureError(""); await viewport.current?.capture(callbacks.current.project?.name);}
@@ -719,6 +743,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         select: id => callbacks.current.onSelectPiece?.(id),
         canSelectFinish:()=>Boolean(callbacks.current.onSelectFinish),
         selectFinish:(piece,id)=>callbacks.current.onSelectFinish?.(piece,id),
+        editFinish:(piece,id)=>callbacks.current.onEditFinish?.(piece,id),
         profileOutline: shape=>callbacks.current.onProfileOutline?.(shape),
         place: (id,mount) => callbacks.current.onPlacePiece?.(id,mount),
         placing:setPlacementReadout, anchored:()=>setPlacementTool("move"),
@@ -806,6 +831,10 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
       {fittingEnabled && <button type="button" disabled={!running} aria-pressed={canGrab} onClick={()=>setHand(value=>!value)}
         title={running ? "Saisir et tirer le tissu" : "Lancer la simulation pour saisir le tissu"} aria-label="Saisir le tissu"><Hand size={16}/></button>}
       <button type="button" onClick={capture} title="Télécharger la vue en PNG" aria-label="Télécharger la vue en PNG"><Camera size={16}/></button>
+      {selectedFinish && onEditFinish && !avatarOnly && <button type="button" aria-label="Modifier la finition en 3D"
+        title="Cadrer et modifier la finition" onClick={()=>{frameGarment();onEditFinish(selectedFinish.pieceId,selectedFinish.finishId);}}>
+        <Pencil size={16}/>
+      </button>}
       {pocketSelected && !avatarOnly && mode==="cloth" && <button type="button" className="studio-pocket-explode"
         aria-pressed={showExploded} title="Écarter la poche pour voir ses coutures de montage"
         onClick={()=>setExploded(value=>!value)}><Layers size={15}/>Vue éclatée</button>}

@@ -426,6 +426,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
       </div>
         <StudioScene project={viewProject} draft={preview?.draft ?? sceneDraft} running={running} resetKey={resetKey} selectedPieceId={viewPiece} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
           selectedFinish={viewFinish} onSelectFinish={tool==="select" && !editingFinish ? chooseFinish : undefined}
+          onEditFinish={tool==="select" && !editingFinish ? openFinishEditor : undefined}
           avatarOnly={isAvatar} fittingEnabled={isFitting} placementEnabled={!editingFinish && initialPlacement && isDrawingClosed(selected)} onPlacePiece={place} showSeams={stage.id==="coutures" || isArrange}
           onSewingDirections={(_,guides)=>setSewingDirections({geometryKey,guides})} captureRef={capture} exportObjRef={exportObj} paperDropRef={paperDrop} onProfileOutline={setAvatarOutline}
           onSelectPiece={editingFinish ? undefined : id=>{select(id);setWholePieceRequest(n=>n+1);}} onError={setSceneError}/>
@@ -448,6 +449,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
         <StudioPattern key={saved ? ws.activeId : "local"} project={viewProject} draft={preview?.draft ?? draft} sewingDirections={sewingDirections?.geometryKey===geometryKey ? sewingDirections.guides : undefined} edit={edit} selectedPieceId={viewPiece} onSelectPiece={select} onEdgeSelection={setSelectedEdge} onSplitPiece={splitPiece} tool={editingFinish ? "finish-preview" : tool} onTool={pickTool} ribbonHost={editingFinish ? null : ribbonHost} onMessage={notify}
           avatarOutline={avatarOutline} silhouettePlacement={!editingFinish && initialPlacement} onAvatarDrop={!editingFinish && initialPlacement && layout.view==="both" ? (event,id,commit)=>paperDrop.current?.(event,id,commit) : undefined}
           selectedFinish={viewFinish} onSelectFinish={editingFinish ? undefined : chooseFinish} onEditFinish={editingFinish ? undefined : openFinishEditor}
+          onEditCollarContour={preview?.retouchCollar}
           onFinishPoint={editingFinish ? (id,point,edge)=>planPick.current?.(id,point,edge) : undefined}
           settingsHost={settingsHost} objectsVisible={showObjects} onResumeOnPlan={()=>{setMobileObjects(false);if(layout.view==="3d")layout.setView("both");}} frameRequest={frameRequest} inspectedSeam={inspectedSeam} onSelectSeam={chooseSeam}
           sketch={!editingFinish && stage.id==="patron"} members={members} multiSelect={multiSelect} onMultiSelect={setMultiSelect}
