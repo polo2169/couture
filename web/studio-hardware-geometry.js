@@ -60,7 +60,7 @@ export function buttonFinish(color,kind) {
   return material;
 }
 
-export function zipperSlider(){
+export function zipperSlider(pullStyle="classic"){
   const shape=new Shape();
   shape.moveTo(-.34,-.32);shape.quadraticCurveTo(0,-.52,.34,-.32);
   shape.lineTo(.22,.37);shape.quadraticCurveTo(0,.52,-.22,.37);shape.closePath();
@@ -68,18 +68,28 @@ export function zipperSlider(){
   body.translate(0,0,-.055);
   // Rounded tab with a real slot through its lower end, suspended from the slider.
   const tab=new Shape();
-  tab.moveTo(-.115,.12);tab.quadraticCurveTo(0,-.02,.115,.12);
-  tab.lineTo(.16,.76);tab.quadraticCurveTo(.17,.91,0,.92);tab.quadraticCurveTo(-.17,.91,-.16,.76);tab.closePath();
-  const slot=new Path();
-  slot.absellipse(0,.68,.069,.115,0,Math.PI*2,true,0);tab.holes.push(slot);
+  if(pullStyle==="ring"){
+    tab.absellipse(0,.53,.43,.43,0,Math.PI*2,false,0);
+    const hole=new Path();
+    hole.absellipse(0,.53,.316,.316,0,Math.PI*2,true,0);tab.holes.push(hole);
+  }else{
+    const w=pullStyle==="slim" ? .095 : .19;
+    tab.moveTo(-.11,.12);tab.quadraticCurveTo(0,.012,.11,.12);
+    tab.lineTo(w,1.26);tab.quadraticCurveTo(w,1.43,0,1.43);tab.quadraticCurveTo(-w,1.43,-w,1.26);tab.closePath();
+    const slot=new Path();
+    slot.absellipse(0,1.08,w*.54,.21,0,Math.PI*2,true,0);tab.holes.push(slot);
+  }
   const pull=new ExtrudeGeometry(tab,{depth:.045,bevelSize:.012,bevelThickness:.012,bevelSegments:1,curveSegments:8});
-  pull.rotateX(-.09).translate(0,0,.195);
-  return {body,pull};
+  pull.rotateX(-.07).translate(0,0,.205);
+  const bridge=new TubeGeometry(new CubicBezierCurve3(
+    new Vector3(0,-.22,.077),new Vector3(0,-.24,.40),new Vector3(0,.245,.40),new Vector3(0,.24,.105)
+  ),16,.069,10,false);
+  return {body,pull,bridge};
 }
 
 // A row of interlocking teeth is one mesh. Only its centre and tangent need
 // sampling at each station. Tooth size and relief stay in real centimetres.
-export function zipperTeeth(surface,chain,inside,mate,bind,metal) {
+export function zipperTeeth(surface,chain,inside,mate,bind,metal,mark={}) {
   if(!chain?.length || chain.length<2)return null;
   const segments=[];
   let length=0;
@@ -92,16 +102,21 @@ export function zipperTeeth(surface,chain,inside,mate,bind,metal) {
     length+=span;
   }
   if(!length)return null;
-  const count=Math.max(1,Math.min(1200,Math.round(length/.44))), pitch=length/count;
+  const {zipStyle="metal",chainWidth=.5}=mark;
+  const spiral=zipStyle==="coil" || zipStyle==="invisible";
+  const count=mark.toothCount ?? Math.max(1,Math.min(1200,Math.round(length/(chainWidth*(spiral ? .56 : .88)))));
+  const pitch=length/count, size=chainWidth/.5;
+  const steps=spiral ? 10 : 1, samples=spiral ? steps*count+1 : count;
   const anchors=[], indices=[], uv=surface.attributes.uv;
   // Section of a stamped metal tooth. Its wider head projects into the gap
   // left by the opposing row, which starts half a pitch further down the chain.
-  const shape=[[-.105,-.095],[-.125,-.04],[-.065,.01],[-.105,.13],
-    [.105,.13],[.065,.01],[.125,-.04],[.105,-.095]];
-  const stride=shape.length*2;
+  const shape=zipStyle==="molded"
+    ? [[-.09,-.088],[-.115,-.033],[-.062,.042],[-.148,.115],[-.127,.25],[.127,.25],[.148,.115],[.062,.042],[.115,-.033],[.09,-.088]]
+    : [[-.095,-.085],[-.081,.056],[-.135,.115],[-.135,.25],[.135,.25],[.135,.115],[.081,.056],[.095,-.085]];
+  const stride=spiral ? 6 : shape.length*2;
   let index=0;
-  for(let tooth=0;tooth<count;tooth++){
-    const station=(tooth+(mate ? .75 : .25))*pitch;
+  for(let tooth=0;tooth<samples;tooth++){
+    const station=spiral ? tooth*pitch/steps : (tooth+(mate ? .75 : .25))*pitch;
     while(index+1<segments.length && station>segments[index].start+segments[index].span)index++;
     const seg=segments[index], t=(station-seg.start)/seg.span;
     const x=seg.x+t*seg.dx,y=seg.y+t*seg.dy, dx=seg.dx/seg.span, dy=seg.dy/seg.span;
@@ -113,28 +128,58 @@ export function zipperTeeth(surface,chain,inside,mate,bind,metal) {
     const det=ux*vy-uy*vx, du=(dx*vy-dy*vx)/det,dv=(dy*ux-dx*uy)/det;
     anchors.push({anchor,direction:{ids:anchor.ids,weights:[-du-dv,du,dv]},side:seg.side*Math.sign(det)});
     const base=tooth*stride, top=base+shape.length;
+    if(spiral){
+      if(tooth)for(let i=0;i<stride;i++){
+        const j=(i+1)%stride;
+        indices.push(base-stride+i,base-stride+j,base+i,base+i,base-stride+j,base+j);
+      }
+      continue;
+    }
     for(let i=0;i<shape.length;i++){
       const j=(i+1)%shape.length;
       indices.push(base+i,base+j,top+i,top+i,base+j,top+j);
     }
-    for(const [a,b,c] of [[0,1,2],[0,2,7],[2,6,7],[2,5,6],[2,3,5],[3,4,5]])indices.push(top+a,top+b,top+c);
+    for(let i=0;i<shape.length/2-1;i++){
+      const k=shape.length-1-i;
+      indices.push(top+i,top+i+1,top+k,top+k,top+i+1,top+k-1);
+    }
   }
-  const g=new BufferGeometry(), pos=new BufferAttribute(new Float32Array(count*stride*3),3).setUsage(DynamicDrawUsage);
+  const g=new BufferGeometry(), pos=new BufferAttribute(new Float32Array(samples*stride*3),3).setUsage(DynamicDrawUsage);
   g.setAttribute("position",pos);g.setIndex(indices);
   const mesh=new Mesh(g,metal);mesh.name="Dents de la glissière";mesh.frustumCulled=false;mesh.userData.finishPart=true;
   const origin=new Vector3(), tangent=new Vector3(), normal=new Vector3(), transverse=new Vector3(), p=new Vector3();
+  // One continuous nylon helix per tape. Build the tube in the moving
+  // frame of the fabric so even the back of an invisible zip has relief.
+  const coil=spiral && Array.from({length:steps},(_,k)=>{
+    const angle=(k/steps+(mate ? .5 : 0))*Math.PI*2, co=Math.cos(angle),si=Math.sin(angle);
+    const axis=new Vector3(pitch/(2*Math.PI),-.14*size*si,.07*size*co).normalize();
+    const radial=new Vector3(0,co,si).projectOnPlane(axis).normalize();
+    const binormal=new Vector3().crossVectors(axis,radial);
+    return Array.from({length:stride},(_,i)=>{
+      const phi=i*Math.PI*2/stride;
+      return new Vector3(0,.086+.14*co,.159+.07*si)
+        .addScaledVector(radial,.035*Math.cos(phi)).addScaledVector(binormal,.035*Math.sin(phi));
+    });
+  });
   function update(){
     const {position,normal:n}=surface.attributes;
-    for(let i=0;i<count;i++){
+    for(let i=0;i<samples;i++){
       const {anchor,direction,side}=anchors[i];
       sampleAttribute(position,anchor,origin);
       sampleAttribute(n,anchor,normal).normalize();
       sampleAttribute(position,direction,tangent).projectOnPlane(normal).normalize();
       transverse.crossVectors(normal,tangent).multiplyScalar(side);
       for(let j=0;j<stride;j++){
-        const [u,v]=shape[j%shape.length],top=j>=shape.length;
-        p.copy(origin).addScaledVector(tangent,u*(top ? .9 : 1)).addScaledVector(transverse,v)
-          .addScaledVector(normal,top ? .18 : .08);
+        if(spiral){
+          const {x,y,z}=coil[i%steps][j];
+          p.copy(origin).addScaledVector(tangent,x*size).addScaledVector(transverse,y*size)
+            .addScaledVector(normal,(zipStyle==="invisible" ? -1 : 1)*(.055+(z-.055)*size));
+        }else{
+          const [u,v]=shape[j%shape.length],top=j>=shape.length;
+          p.copy(origin).addScaledVector(tangent,u*pitch/.44*(top ? .84 : 1))
+            .addScaledVector(transverse,v*size*(top ? .91 : 1))
+            .addScaledVector(normal,top ? .07+(zipStyle==="molded" ? .16 : .115)*size : .07);
+        }
         pos.setXYZ(i*stride+j,p.x,p.y,p.z);
       }
     }

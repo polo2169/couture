@@ -3,13 +3,18 @@ import { stiffenedPanel } from "./studio-stiffen.js";
 
 // Find the free straight edge beside a real row of buttons. Both opposing
 // fronts must carry such an edge on opposite sides of the fastening line.
-function placketBorder(panel,row) {
+function placketBorder(panel,row,tape) {
   const [x,y]=row[0], dx=row.at(-1)[0]-x, dy=row.at(-1)[1]-y;
   const length=Math.hypot(dx,dy);
   if(length<.1)return null;
   const ux=dx/length, uy=dy/length;
   const along=([a,b])=>(a-x)*ux+(b-y)*uy;
   const across=([a,b])=>(a-x)*uy-(b-y)*ux;
+  if(tape){
+    const sign=-Math.sign(across(tape[Math.floor(tape.length/2)]));
+    if(!sign || row.some(p=>Math.abs(across(p))>.1))return null;
+    return {along,across,side:0,sign,low:0,high:1,length};
+  }
   let best;
   for(const path of panel.piece?.edgePaths ?? []){
     const side=across(path[0]), width=Math.abs(side);
@@ -25,16 +30,16 @@ function placketBorder(panel,row) {
 // A folded button placket bends along the torso, but it must not crumple
 // into a loose triangle above the first or below the last button. Overlap
 // short regions of shape matching along each edge, independently of its mate.
-export function placketStays(panel,row,initial){
-  const border=initial && row.length>1 && placketBorder(panel,row);
+export function placketStays(panel,row,initial,tape){
+  const border=initial && row.length>1 && placketBorder(panel,row,tape);
   const uv=panel.geometry?.attributes.uv;
   if(!border || !uv)return [];
   const {along,across,side,length,low,high}=border;
   const stripe=[];
   for(let i=0;i<uv.count;i++){
     const xy=[uv.getX(i)*12,-uv.getY(i)*12];
-    const width=(side-across(xy))*Math.sign(side);
-    if(width>=-.01 && width<Math.min(5,Math.abs(side)*2+.9))
+    const width=(side-across(xy))*(border.sign ?? Math.sign(side));
+    if(width>=-.01 && width<(tape ? 3.2 : Math.min(5,Math.abs(side)*2+.9)))
       stripe.push({index:panel.offset+i*3,y:along(xy)});
   }
   const count=Math.max(1,Math.ceil((high-low)*length/5));

@@ -426,6 +426,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
         <span className="studio-mode" data-running={running}>{running ? "Simulation en cours" : started ? "Simulation en pause" : "Placement initial"}</span>
       </div>
         <StudioScene project={viewProject} poseKey={geometryKey} editingFinish={editingFinish} draft={preview?.draft ?? sceneDraft} running={running} resetKey={resetKey} selectedPieceId={viewPiece} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
+          onMoveZipper={editingFinish ? preview?.moveZipper : tool==="select" || isFitting ? (id,key,value)=>changeClosure(id,key,{zipPosition:value}) : undefined}
           selectedFinish={viewFinish} onSelectFinish={tool==="select" && !editingFinish ? chooseFinish : undefined}
           onEditFinish={tool==="select" && !editingFinish ? openFinishEditor : undefined}
           avatarOnly={isAvatar} fittingEnabled={isFitting} placementEnabled={!editingFinish && initialPlacement && isDrawingClosed(selected)} onPlacePiece={place} showSeams={stage.id==="coutures" || isArrange}

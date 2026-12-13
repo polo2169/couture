@@ -1,5 +1,5 @@
 import React from "react";
-import { buttonMaterials, collarShapes, cuffStyles, hemStyles } from "./studio-finish-types.js";
+import { zipStyles, zipPulls, buttonMaterials, collarShapes, cuffStyles, hemStyles } from "./studio-finish-types.js";
 
 const collars={
   point:["Chemise","M13 5 Q18 12 27 14 L13 26 5 14Z"],
@@ -66,9 +66,54 @@ function Stitching({f,change,Field}) {
   </fieldset>;
 }
 
+function ZipperOptions({f,change,Field}) {
+  const style=f.zipStyle ?? "metal", fly=f.type==="fly";
+  const invisible=style==="invisible";
+  function choose(zipStyle){
+    if(zipStyle===style)return;
+    const patch={zipStyle};
+    if(zipStyle==="invisible")Object.assign(patch,{separable:false,rows:0,chainWidth:.3,zipPull:"slim"});
+    else if(invisible)Object.assign(patch,{rows:1,chainWidth:.5,zipPull:"classic"});
+    change(patch);
+  }
+  const mm=(key,label,min,max,initial,step=1)=><Field label={label} unit="mm" min={min} max={max} step={step}
+    value={f[key]==="" ? "" : +(10*(f[key] ?? initial)).toFixed(2)} update={v=>change({[key]:v==="" ? "" : v/10})}/>;
+  return <>
+    <div className="finish-variants" data-type="zipper" role="group" aria-label="Type de fermeture">
+      {Object.entries(zipStyles).map(([key,label])=><button type="button" key={key}
+        aria-pressed={style===key} onClick={()=>choose(key)}>
+        <svg viewBox="0 0 42 30" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+          <path d="M10 1V29 M32 1V29" opacity=".38"/>
+          {key==="invisible" ? <path d="M13 1Q20 6 20 12V29 M29 1Q22 6 22 12V29 M19 5h4v8h-4z"/> :
+            [0,1].map(k=><g key={k} transform={k ? "translate(42 2.8) scale(-1 1)" : undefined}>
+              {Array.from({length:5},(_,i)=><path key={i} transform={"translate(0 "+(i*5.5)+")"}
+                d={key==="coil" ? "M16 0Q24 0 21 2T16 5.5" : key==="metal" ? "M15 1H22V3H15Z" : "M14 0H18V1H22V3H18V4H14Z"}/>)}
+            </g>)}
+        </svg>{label}</button>)}
+    </div>
+    <div className="finish-nums">
+      {mm("chainWidth","Chaîne",3,10,.5)}
+      {mm("tapeWidth","Demi-ruban",7,25,1,.5)}
+      <label>Tirette<select aria-label="Tirette" value={f.zipPull ?? "classic"} onChange={e=>change({zipPull:e.target.value})}>
+        {Object.entries(zipPulls).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
+      <label>Base<select disabled={fly || invisible} value={fly || invisible || f.separable===false ? "stop" : "open"}
+        onChange={e=>change({separable:e.target.value==="open"})}>
+        <option value="open">Séparable</option><option value="stop">Arrêt fixe</option>
+      </select></label>
+    </div>
+    <div className="finish-nums zip-color-choices">
+      {[["tapeColor","Ruban","#414956"],["teethColor","Dents","#c6b392"],["sliderColor","Curseur","#c6b392"]].map(([key,label,color])=>
+        <label key={key}>{label}<input aria-label={"Couleur · "+label} type="color" value={f[key] ?? color}
+          onChange={e=>change({[key]:e.target.value})}/></label>)}
+    </div>
+    {!fly && <Stitching f={f} change={change} Field={Field}/>}
+  </>;
+}
+
 export function FinishOptions({definition:f,change,Field,number}) {
   const {type,shape}=f;
   const button=type==="button",hole=type==="buttonhole";
+  if(type==="zipper" || type==="fly")return <ZipperOptions f={f} change={change} Field={Field}/>;
   if(!["collar","hem","cuff","button","buttonhole"].includes(type))return null;
   const hasSlit=hole || (button && f.target && !f.target.holeId);
   return <>

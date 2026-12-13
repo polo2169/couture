@@ -18,6 +18,8 @@ import { createStudioCloth } from "./studio-cloth.js";
 import { avatarCollider } from "./studio-collider.js";
 import { fitPanel } from "./studio-fit-view.js";
 import { bindCollarShoulders } from "./studio-folded-edge.js";
+import { projectZipper } from "./studio-zipper.js";
+import { zipperPosition } from "./studio-closure-state.js";
 import { finishOwner, relatedFinishMarks } from "./studio-finish-selection.js";
 import { strainStops } from "./studio-strain.js";
 import { followPlacement, wrappedDegrees } from "./studio-placement-drag.js";
@@ -100,6 +102,7 @@ function makeViewport(host, events) {
   let height = 168, floor = -106, frame = 0, last = 0, elapsed = 0, disposed = false;
   let mode="cloth", guidesVisible=false, placementEnabled=false, guide, reading, mounts={};
   let settleCollars=null, activePoseKey;
+  let settleZip=0,zipPreview=null,zipTravel;
 
   function readPoint() {
     events.reading(reading ? surfaces.get(reading.object.userData.pieceId)?.sample(reading) : null);
@@ -124,23 +127,24 @@ function makeViewport(host, events) {
   function animate(now) {
     frame = 0;
     if (drag?.dirty) paintPreview();
-    if (running && garment) {
+    if ((running || settleZip>0) && garment) {
       elapsed += last ? Math.min((now-last)/1000, 2/30) : 0;
       last = now;
       try {
         if (elapsed >= 1/30) {
           const steps=Math.floor(elapsed*30);
-          for(let tick=0;tick<steps;tick++) garment.step();
+          for(let tick=0;tick<steps;tick++) garment.step(!running);
+          settleZip=Math.max(0,settleZip-steps);
           elapsed-=steps/30;
           redrawCloth(steps);
         }
       } catch (error) {
-        running = false;
+        running = false;settleZip=0;
         events.error(error.message || "Le calcul du tissu s’est interrompu.");
       }
     }
     draw();
-    if (running && garment) queue();
+    if ((running || settleZip>0) && garment) queue();
   }
   function resize() {
     const width = host.clientWidth, h = host.clientHeight;
@@ -176,6 +180,14 @@ function makeViewport(host, events) {
     if (box.isEmpty()) return false;
     // Inspect the touched button, even when its row spans the whole garment.
     const definition=finish && projectPieces.find(p=>p.id===finish.pieceId)?.finishes?.find(f=>f.id===finish.finishId);
+    if(["zipper","fly"].includes(definition?.type) && (index==="runner" || index==="base")){
+      const slider=surfaces.get(finish.pieceId)?.details?.sliders.find(s=>s.id===finish.finishId);
+      if(slider){
+        const centre=index==="base" ? slider.rail().at(-1).point : new Box3().setFromObject(slider.runner,true).getCenter(new Vector3());
+        const span=Math.max(3.1,(definition.chainWidth ?? .5)*6.5);
+        box.min.copy(centre).addScalar(-span);box.max.copy(centre).addScalar(span);
+      }
+    }
     if(!point && index!=="all" && ["button","buttonhole"].includes(definition?.type)){
       const targets=surfaces.get(finish.pieceId)?.details?.pickables.filter(object=>
         (object.userData.buttonCap || object.name==="Boutonnière brodée") && object.userData.finishId===finish.finishId);
@@ -211,7 +223,7 @@ function makeViewport(host, events) {
     events.error("Le navigateur a interrompu la vue 3D. Réessaie pour rouvrir l’aperçu.");
   }
   const ray = new Raycaster(), ndc = new Vector2();
-  let press = null, drag = null, grab=null, grabEnabled=false;
+  let press = null, drag = null, grab=null, grabEnabled=false, zipGesture=null;
   let placementTool = "move";
   let gizmoPanel, anchor, gizmoMount, gizmoFrame, axes, rotationSign=1;
   let charts, bodyPoints, dropPiece=null, dropPoint=null, focusArrow=false;
@@ -373,10 +385,10 @@ function makeViewport(host, events) {
     if (commit && changed) events.place(id,value);
     queue();
   }
-  function cancelPlacement() { finishPlacement(false); }
+  function cancelPlacement() { finishPlacement(false);endZip(false); }
   function keyboard(e) {
     if(e.key==="Escape" && placementTool==="anchor"){e.preventDefault();events.anchored();return;}
-    if(e.key==="Escape" && drag) { e.preventDefault();e.stopPropagation();cancelPlacement();return; }
+    if(e.key==="Escape" && (drag || zipGesture)) { e.preventDefault();e.stopPropagation();cancelPlacement();return; }
     const handle=e.target.closest("button[data-axis]");
     if(handle && !drag && !gizmo.hidden && (e.key==="Enter" || e.key===" ")) {
       e.preventDefault();e.stopPropagation();handle.click();return;
@@ -430,10 +442,55 @@ function makeViewport(host, events) {
     const {axis,sign}=button.dataset, start={...DEFAULT_MOUNT,...mounts[selection]};
     events.place(selection,{[axis]:axisValue(axis,start[axis],Number(sign))});
   }
+  function startZip(e){
+    if(mode!=="cloth" || !fabric.visible || grabEnabled || !events.canZip())return false;
+    for(const [piece,surface] of surfaces)for(const slider of surface.details?.sliders ?? []){
+      if(!events.canZip(piece,slider.id) || !surface.mesh.visible || !surface.details.group.visible)continue;
+      const handle=slider.runner;
+      handle.updateWorldMatrix(true,true);
+      // Keep a finger-sized hit area even at whole-garment zoom.
+      const center=new Box3().setFromObject(handle,true).getCenter(new Vector3());
+      const visible=screenPoint(center);
+      const scale=canvas.clientHeight*camera.zoom/(camera.top-camera.bottom);
+      if(Math.hypot(visible.x-e.clientX,visible.y-e.clientY)>Math.max(12,scale*1.65))continue;
+      setRay(e);
+      const direct=ray.intersectObject(handle,true)[0];
+      if(!direct && Math.hypot(visible.x-e.clientX,visible.y-e.clientY)>12)continue;
+      const nearer=ray.intersectObjects([...surfaces.values()].filter(s=>s.mesh.visible && s.mesh.material.visible)
+        .map(s=>s.mesh).concat(form.visible && skin ? [skin] : []),false)[0];
+      if(nearer && nearer.distance+1<ray.ray.origin.distanceTo(center))continue;
+      const rail=slider.rail().map(({point,fraction})=>({...screenPoint(point),fraction}));
+      const current=screenPoint(handle.position);
+      const f=events.zipState(piece,slider.id);
+      zipGesture={pointer:e.pointerId,piece,key:slider.id,rail,dx:current.x-e.clientX,dy:current.y-e.clientY,
+        original:f,value:f,moved:false};
+      e.stopImmediatePropagation();controls.enabled=false;
+      canvas.style.cursor="grabbing";canvas.setPointerCapture(e.pointerId);
+      return true;
+    }
+    return false;
+  }
+  function slideZip(e){
+    const g=zipGesture;
+    if(g.pointer!==e.pointerId || !g.moved && Math.hypot(e.clientX-press[0],e.clientY-press[1])<3)return;
+    const value=projectZipper(g.rail,e.clientX+g.dx,e.clientY+g.dy);
+    if(value==null || value===g.value)return;
+    g.value=value;g.moved=true;
+    events.zip(g.piece,g.key,value);
+  }
+  function endZip(commit){
+    const g=zipGesture;
+    if(!g)return;
+    zipGesture=null;press=null;controls.enabled=true;canvas.style.cursor="";
+    if(canvas.hasPointerCapture(g.pointer))canvas.releasePointerCapture(g.pointer);
+    if(!commit && g.moved)events.zip(g.piece,g.key,g.original);
+    if(commit && !g.moved)events.selectFinish(g.piece,g.key);
+  }
   function down(e) {
-    if (drag || grab) {e.stopImmediatePropagation(); return;}
+    if (drag || grab || zipGesture) {e.stopImmediatePropagation(); return;}
     if (!e.isPrimary || e.button!==0) return;
     press=[e.clientX,e.clientY];
+    if(startZip(e))return;
     if (running ? !grabEnabled : !placementEnabled || placementTool==="anchor") return;
     const hit=pick(e);
     if (!hit) return;
@@ -460,6 +517,7 @@ function makeViewport(host, events) {
     e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
   }
   function moved(e) {
+    if(zipGesture){slideZip(e);return;}
     if (grab) {
       if (e.pointerId!==grab.pointer) return;
       setRay(e);
@@ -489,6 +547,13 @@ function makeViewport(host, events) {
     drag.dirty=true; canvas.style.cursor="grabbing"; queue();
   }
   function end(e) {
+    if(zipGesture){
+      if(e.pointerId===zipGesture.pointer){
+        if(e.type==="pointerup")slideZip(e);
+        endZip(e.type==="pointerup");
+      }
+      return;
+    }
     if (grab) {if(e.pointerId===grab.pointer) releaseGrab(); return;}
     if (e.type==="lostpointercapture" && !drag) return;
     if (drag) {
@@ -524,7 +589,7 @@ function makeViewport(host, events) {
     for (const surface of surfaces.values()) surface.dispose(keepCloth);
     surfaces.clear();
     if (guide) {scene.remove(guide.lines); guide.dispose(); guide=null;}
-    if(!keepCloth)garment=null;
+    if(!keepCloth){garment=null;zipPreview=null;settleZip=0;zipTravel=undefined;}
     reading=null; drag=null; press=null; canvas.style.cursor="";
     readPoint();
     fabric.clear();
@@ -544,6 +609,20 @@ function makeViewport(host, events) {
     queue();
   }
   function fasten(pieces) {
+    const travel=JSON.stringify(pieces?.flatMap(p=>(p.finishes??[]).filter(f=>
+      (f.type==="zipper" || f.type==="fly") && f.target).map(f=>[p.id,f.id,zipperPosition(f)])));
+    if(!running && garment?.draped && zipTravel!==undefined && zipTravel!==travel){
+      // Briefly relax just the constraints in a paused fitting. Undoing
+      // the slider movement restores the exact original pose and velocity.
+      if(zipPreview?.key===travel){
+        zipPreview.restore();zipPreview=null;settleZip=0;
+        redrawCloth();
+      }else{
+        zipPreview ??= {key:zipTravel,restore:garment.savePose()};
+        settleZip=10;
+      }
+    }
+    zipTravel=travel;
     garment?.fasten(pieces);
     for(const [id,surface] of surfaces){
       surface.details?.fasten(pieces?.find(p=>p.id===id)?.finishes);
@@ -643,14 +722,16 @@ function makeViewport(host, events) {
       events.sewingDirections(project,garment.sewingGuides ?? []);
     },
     fasten,
-    run(value) { if (value) cancelPlacement(); running = value; if(!value) releaseGrab(); last = elapsed = 0; queue(); },
+    run(value) { if (value){cancelPlacement();zipPreview=null;settleZip=0;} running = value; if(!value) releaseGrab(); last = elapsed = 0; queue(); },
     reset() {
       cancelPlacement(); releaseGrab();
+      zipPreview=null;settleZip=0;
       garment?.reset();
       redrawCloth();
       last = elapsed = 0; queue();
     },
     select: highlight, aim, frameBody, frameCloth, colorize, paperPlacement, clearDrop,
+    sliding:()=>Boolean(zipGesture),
     isolate(finish){
       const marks=relatedFinishMarks(projectPieces,finish);
       for(const [id,panel] of surfaces)panel.isolate(Boolean(finish),marks.get(id));
@@ -744,7 +825,7 @@ function makeViewport(host, events) {
   };
 }
 
-export function StudioScene({project, draft, poseKey, editingFinish=false, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onEditFinish, onError,
+export function StudioScene({project, draft, poseKey, editingFinish=false, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onEditFinish, onMoveZipper, onError,
   placementEnabled=false, onPlacePiece, showSeams=false, captureRef, exportObjRef, paperDropRef, onProfileOutline, onSewingDirections, avatarOnly=false, fittingEnabled=false}) {
   const host = useRef(null), viewport = useRef(null), callbacks = useRef({}), activeAvatar = useRef(null);
   const pendingFrame=useRef(null), framedEditor=useRef(null), touched=useRef(null);
@@ -752,6 +833,7 @@ export function StudioScene({project, draft, poseKey, editingFinish=false, runni
   const frameKey=selectedFinish ? selectedFinish.pieceId+":"+selectedFinish.finishId : null;
   const detail=project?.settings?.customPieces?.find(p=>p.id===selectedFinish?.pieceId)
     ?.finishes?.find(f=>f.id===selectedFinish.finishId);
+  const isZip=["zipper","fly"].includes(detail?.type);
   const isRow=["button","buttonhole"].includes(detail?.type) && detail.count>1;
   function frameGarment(index=rowView){
     pendingFrame.current=viewport.current?.frameCloth(selectedFinish,null,index) ? null : frameKey;
@@ -782,10 +864,10 @@ export function StudioScene({project, draft, poseKey, editingFinish=false, runni
     return ()=>{paperDropRef.current=null;};
   },[paperDropRef,running]);
   const avatarKey = JSON.stringify([project?.profile,project?.measures]);
-  const closuresKey=JSON.stringify(project?.settings?.customPieces?.flatMap(p=>(p.finishes??[]).filter(f=>f.target).map(f=>[p.id,f.id,f.closed,f.buttonStates,f.zipPosition])));
+  const closuresKey=JSON.stringify(project?.settings?.customPieces?.flatMap(p=>(p.finishes??[]).filter(f=>f.target || f.type==="fly").map(f=>[p.id,f.id,f.closed,f.buttonStates,f.zipPosition])));
   const hasLining=draft?.pieces?.some(p=>p.material==="lining" || p.materialCuts?.some(c=>c.material==="lining") || p.finishMarks?.some(m=>m.type==="lining"));
   const placementKey = JSON.stringify([project?.settings?.customMounts,project?.settings?.clothPhysics]);
-  callbacks.current = {onSelectPiece, onSelectFinish, onEditFinish, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
+  callbacks.current = {onSelectPiece, onSelectFinish, onEditFinish, onMoveZipper, editingFinish, selectedFinish, onError, onPlacePiece, onProfileOutline, onSewingDirections, project};
   function report(message) { setError(message); callbacks.current.onError?.(message); }
   async function capture() {
     try {setCaptureError(""); await viewport.current?.capture(callbacks.current.project?.name);}
@@ -797,6 +879,12 @@ export function StudioScene({project, draft, poseKey, editingFinish=false, runni
       viewport.current = makeViewport(host.current,{
         select: id => callbacks.current.onSelectPiece?.(id),
         canSelectFinish:()=>Boolean(callbacks.current.onSelectFinish),
+        canZip:(piece,key)=>{
+          const {onMoveZipper,editingFinish,selectedFinish}=callbacks.current;
+          return !!onMoveZipper && (!piece || !editingFinish || piece===selectedFinish?.pieceId && key===selectedFinish?.finishId);
+        },
+        zipState:(piece,key)=>zipperPosition(callbacks.current.project.settings.customPieces.find(p=>p.id===piece)?.finishes?.find(f=>f.id===key)),
+        zip:(piece,key,v)=>callbacks.current.onMoveZipper?.(piece,key,v),
         selectFinish:(piece,id)=>callbacks.current.onSelectFinish?.(piece,id),
         editFinish:(piece,id)=>{
           touched.current=piece+":"+id;
@@ -829,6 +917,9 @@ export function StudioScene({project, draft, poseKey, editingFinish=false, runni
   },[avatarKey,draft,placementKey,poseKey,attempt]);
   useEffect(() => {viewport.current?.colorize(project);},[project?.settings?.color,project?.settings?.fabric,project?.settings?.fabricZones,project?.settings?.materialFabrics,project?.settings?.pieceFabrics,attempt]);
   useEffect(()=>{viewport.current?.fasten(project?.settings?.customPieces);},[closuresKey,attempt]);
+  useEffect(()=>{
+    if(editingFinish && isZip && rowView==="runner" && !viewport.current?.sliding())frameGarment("runner");
+  },[closuresKey]);
   useEffect(()=>{if(mode==="lining" && !hasLining)setMode("cloth");},[hasLining,mode]);
   const showExploded=Boolean(exploded && pocketSelected && mode==="cloth" && !avatarOnly);
   useEffect(() => {viewport.current?.select(selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded,editingFinish || fittingEnabled);},
@@ -921,6 +1012,10 @@ export function StudioScene({project, draft, poseKey, editingFinish=false, runni
       {editingFinish && detail && detail.type!=="lining" && mode==="cloth" && !avatarOnly &&
         <button className="studio-pocket-explode" type="button" title="Isoler la finition" aria-pressed={Boolean(isolated)}
           onClick={()=>setSolo(isolated ? null : frameKey)}><Layers size={15}/>{isolated ? "Tout afficher" : "Isoler"}</button>}
+      {editingFinish && isZip && !avatarOnly && mode==="cloth" && <select aria-label="Cadrage du zip"
+        value={rowView} onChange={e=>{setRowView(e.target.value);frameGarment(e.target.value);}}>
+        <option value="auto">Zip entier</option><option value="runner">Curseur</option><option value="base">Base du zip</option>
+      </select>}
       {editingFinish && isRow && !avatarOnly && <select aria-label="Cadrage de la rangée"
         value={rowView} onChange={e=>{setRowView(e.target.value);frameGarment(e.target.value);}}>
         <option value="auto">Détail</option><option value="all">Rangée entière</option>

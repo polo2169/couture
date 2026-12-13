@@ -1,7 +1,7 @@
 import { makeProject } from "./project";
 import { dimensions } from "./mannequin-measurements.js";
 import { skirtSettings } from "./studio-skirt.js";
-import { shirtSettings } from "./studio-shirt.js";
+import { jacketSettings, shirtSettings } from "./studio-shirt.js";
 import { teeSettings } from "./studio-tee.js";
 
 const tenth = value => Math.round(value * 10) / 10;
@@ -9,6 +9,7 @@ const tenth = value => Math.round(value * 10) / 10;
 export const studioTemplates = {
   tee: {name:"Tee-shirt à manches courtes",draw:teeSettings},
   shirt: {name:"Chemise à poignets",draw:shirtSettings},
+  jacket: {name:"Veste zippée",draw:jacketSettings},
   top: {name:"Débardeur d’étude"},
   skirt: {name:"Jupe évasée",draw:skirtSettings},
   blank: {name:"Patron libre"},

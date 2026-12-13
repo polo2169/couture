@@ -111,6 +111,54 @@ class StudioFinishTests(unittest.TestCase):
             with self.subTest(f=f), self.assertRaises(ValueError):
                 custom_pattern(drawing({**f,"edge":2}))
 
+    def test_both_tapes_share_hardware_stops_and_number_of_teeth(self):
+        for style in ("metal", "molded", "coil", "invisible"):
+            zip_def = {"type":"zipper","edge":1,"target":{"pieceId":"back","edge":3},
+                       "zipStyle":style,"chainWidth":.6,"tapeWidth":1.25,"zipPull":"ring",
+                       "tapeColor":"#414956","teethColor":"#9238ad","sliderColor":"#CDCDCD",
+                       "rows":2,"stitchLength":.45}
+            project = drawing(zip_def)
+            # A small fit difference must not create an extra tooth on one side.
+            project["settings"]["customPieces"][1]["vertices"][3][1] = 40.9
+            result = custom_pattern(project)
+            a,b = [p["finishMarks"][0] for p in result["pieces"]]
+            link, = result["finishLinks"]
+            self.assertEqual(a["toothCount"], b["toothCount"])
+            self.assertEqual(link["separable"], style!="invisible")
+            self.assertEqual(len(link["tapePoints"]),len(link["points"]))
+            self.assertAlmostEqual(link["tapePoints"][0][0],30.75)
+            self.assertAlmostEqual(link["targetTapePoints"][0][0],1.25)
+            for mark in (a,b):
+                self.assertEqual(mark["zipStyle"],style)
+                self.assertEqual(mark["zipPull"],"ring")
+                self.assertEqual(mark["sliderColor"],"#cdcdcd")
+                self.assertEqual(mark["stitchLength"],.45)
+                self.assertEqual([p["role"] for p in mark["paths"]],["zipper","stitch","stitch","notch","notch"])
+            self.assertTrue(any("6 mm" in x and "12.5 mm" in x for x in result["supplies"]))
+            self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+
+    def test_zipper_hardware_validation_and_concealed_sewn_side(self):
+        zipper = {"type":"zipper","edge":1,"target":{"pieceId":"back","edge":3}}
+        for bad in ({"zipStyle":"x"}, {"zipPull":"x"}, {"tapeWidth":.7,"chainWidth":1},
+                    {"sliderColor":"#acf"}, {"teethColor":None}, {"separable":1}, {"chainWidth":True},
+                    {"zipStyle":"invisible","separable":True}, {"rows":3}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                custom_pattern(drawing({**zipper,**bad}))
+        draft = custom_pattern(drawing({**zipper,"zipStyle":"invisible"}))
+        for p in draft["pieces"]:
+            self.assertFalse(any(path["role"]=="stitch" for path in p["finishMarks"][0]["paths"]))
+
+    def test_fly_has_fixed_bottom_stop_and_one_strip_on_each_facing(self):
+        project = drawing({"type":"fly","position":[6,8],"length":12,"zipStyle":"coil","zipPosition":0,
+                           "tapeWidth":1.2,"target":{"pieceId":"back","position":[11,8]}})
+        draft = custom_pattern(project)
+        self.assertIs(draft["finishLinks"][0]["separable"],False)
+        marks=[p["finishMarks"][0] for p in draft["pieces"] if p["id"] in ("front","back")]
+        self.assertEqual(marks[0]["toothCount"],marks[1]["toothCount"])
+        self.assertAlmostEqual(marks[0]["tapeEdge"][0][0],7.2)
+        self.assertAlmostEqual(marks[1]["tapeEdge"][0][0],9.8)
+        self.assertTrue(all(m["zipStyle"]=="coil" for m in marks))
+
     def test_edge_zipper_walks_opposite_contours_and_prints_each_tape(self):
         project = drawing({"type":"zipper", "edges":[1], "target":{"pieceId":"back", "edges":[3,4]},
                            "zipPosition":.35})

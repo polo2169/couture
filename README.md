@@ -13,7 +13,7 @@ Dans le studio Lisière, vous dessinez les pièces en centimètres, les placez s
 
 ## Studio 2D/3D
 
-Le [studio de confection](http://127.0.0.1:8765/#studio) relie le patron en centimètres à son essayage sur le mannequin. Le menu **Lisière → Nouveau projet** propose une chemise à poignets, un tee-shirt à manches courtes, un débardeur, une jupe évasée, une page blanche ou les pièces d’un modèle du catalogue. Vous pouvez aussi ouvrir une sauvegarde Lisière ou importer des contours DXF.
+Le [studio de confection](http://127.0.0.1:8765/#studio) relie le patron en centimètres à son essayage sur le mannequin. Le menu **Lisière → Nouveau projet** propose une chemise à poignets, une veste zippée, un tee-shirt à manches courtes, un débardeur, une jupe évasée, une page blanche ou les pièces d’un modèle du catalogue. Vous pouvez aussi ouvrir une sauvegarde Lisière ou importer des contours DXF.
 
 1. **Mannequin** permet de choisir le corps et ses mensurations. Lors de la création d’un vêtement d’étude, les mesures déterminent son patron de départ. Sur un dessin existant, changer de mannequin permet d’essayer la même coupe sur un autre corps.
 2. **Patron** regroupe les outils d’esquisse dans le ruban **Créer**, **Modifier** et **Contraintes**. Cliquez sur une icône pour lancer une commande ou sur le nom du groupe pour choisir une variante. Les options et la consigne s’affichent à côté du ruban ou juste dessous. Les tracés internes, les crans et les marges se retrouvent sur le patron imprimé. Le menu de pièce permet de déplier un gabarit au pli ou de développer une paire avant de la coudre.
@@ -45,6 +45,8 @@ Dans **Patron** ou **Arrangement**, affichez la silhouette sur le plan, choisiss
 Dans **Arrangement**, utilisez **Déplacer** pour faire glisser la pièce autour du corps, **Pivoter** pour l’orienter et **Poser sur le corps** pour centrer la pièce sélectionnée à l’endroit touché. Les mêmes réglages sont accessibles en centimètres et en degrés sous le mannequin.
 
 Dans **Patron** ou **Coutures**, **Ajouter une finition** ouvre la pièce support. Choisissez un bord pour un ourlet, un poignet ou un col, ou placez une poche, des boutons, des boutonnières ou une braguette sur la pièce. Pour relier deux pans, choisissez la **Pièce en regard** et placez le second côté. Vous pouvez boutonner ou ouvrir la fermeture pendant l’essayage. **Doublure** génère sa coupe et son métrage dans sa propre matière. Le rentré de l’ourlet extérieur reste sur le tissu extérieur. **Doublure seule** permet d’inspecter les panneaux doublés sur le mannequin.
+
+Pour essayer une **Veste zippée**, créez ce modèle dans **Lisière → Nouveau projet**, puis cliquez sur **Simuler**. Dans **Objets du projet → Finitions**, double-cliquez sur **Fermeture devant**. Faites glisser la tirette sur le mannequin ou réglez le pourcentage de fermeture. Les repères suivent le curseur sur les deux pans du patron. Pour examiner les détails, passez de **Zip entier** à **Curseur** ou **Base du zip**. À 0 %, les deux pans se détachent si la base est séparable. Les braguettes et les fermetures invisibles gardent un arrêt fixe.
 
 Pour essayer les finitions, créez une **Chemise à poignets** et cliquez sur **Simuler**. Dans **Objets du projet → Finitions**, double-cliquez sur le col, le poignet ou la rangée de boutons. L’essayage se met en pause et la caméra cadre le détail. **Isoler** affiche la finition seule. **Tout afficher** rétablit la vue précédente. Après une retouche, cliquez sur **Enregistrer la finition** puis sur **Reprendre** pour laisser le tissu se stabiliser.
 

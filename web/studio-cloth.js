@@ -102,17 +102,23 @@ function applyStitches(positions, constraints) {
 // A cuff must still curl around the forearm, so allow its circular chord.
 function foldedBorders(panels,pieces) {
   const springs=[];
+  const tapes=new Map();
+  for(const piece of pieces ?? [])for(const f of piece.finishes ?? [])if(f.type==="zipper" && f.target){
+    if(!tapes.has(f.target.pieceId))tapes.set(f.target.pieceId,[]);
+    tapes.get(f.target.pieceId).push({...f,...f.target,edges:f.target.edges,edge:f.target.edge});
+  }
   for(const panel of panels){
     const uv=panel.geometry.attributes.uv;
     const xy=i=>panel.offset+i*3;
     const span=(i,j)=>12*Math.hypot(uv.getX(i)-uv.getX(j),uv.getY(i)-uv.getY(j));
-    for(const finish of pieces?.find(piece=>piece.id===panel.id)?.finishes ?? []){
+    const finishes=pieces?.find(piece=>piece.id===panel.id)?.finishes ?? [];
+    for(const finish of finishes.concat(tapes.get(panel.id) ?? [])){
       const cuff=finish.type==="cuff";
-      if(!cuff && finish.type!=="hem")continue;
+      if(!cuff && finish.type!=="hem" && finish.type!=="zipper")continue;
       const edges=(finish.edges ?? [finish.edge]).map(i=>panel.edges[i] ?? []);
       const length=edges.reduce((total,edge)=>total+edge.reduce((d,node,i)=>
         i ? d+span(node.index,edge[i-1].index) : d,0),0);
-      const width=cuff ? finish.height ?? 5 : finish.depth ?? 2;
+      const width=cuff ? finish.height ?? 5 : finish.type==="zipper" ? 4 : finish.depth ?? 2;
       const reach=Math.min(11,4+width*(finish.style==="double" ? 2 : 1));
       for(const edge of edges)for(let i=2;i<edge.length;i++){
         const a=edge[i].index;
@@ -356,7 +362,16 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
     previous.set(initial);
     updateGeometry();
   }
-  function step() {
+  function savePose(){
+    const savedTime=time;
+    const saved=[positions,previous,joined,openPaired,support,supportNormal].map(data=>[data,data.slice()]);
+    return ()=>{
+      for(const [data,values] of saved)data.set(values);
+      time=savedTime;
+      updateGeometry();
+    };
+  }
+  function step(settling=false) {
     // One 30 Hz display tick, split into fixed physical steps.
     for (let sub = 0; sub < 2; sub++) {
       // Draw the sewing lines together before releasing the arrangement.
@@ -365,11 +380,11 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
       time += timestep;
       substepStart.set(positions);
       for (let i = 0; i < positions.length; i++) {
-        const p = positions[i], v = (p-previous[i])*damping*release;
+        const p = positions[i], v = (p-previous[i])*(settling ? .28 : damping)*release;
         previous[i] = p;
         positions[i] = p + v;
       }
-      for (let i = 1; i < positions.length; i += 3) positions[i] -= release*981*timestep*timestep;
+      if(!settling)for (let i = 1; i < positions.length; i += 3) positions[i] -= release*981*timestep*timestep;
       for (let pass = 0; pass < 6; pass++) {
         applyDistances(positions,longRange,stretchStiffness,true);
         applyDistances(positions,lengths,stretchStiffness);
@@ -396,13 +411,13 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
         grip.apply();
         if (pass === 5) surfaceContacts();
         if (pass === 2 || pass === 5) { contacts(); closeStitches(); }
-        fasteners.constrain(positions);
+        fasteners.constrain(positions,supportNormal);
       }
     }
     updateGeometry();
   }
   reset();
-  return {panels,sewingGuides,step,reset,get draped(){return time>0;},
+  return {panels,sewingGuides,step,reset,savePose,get draped(){return time>0;},
     replaceFinishes(links,pieces){
       fasteners=garmentFasteners(panels,links,rest);
       folds=foldedBorders(panels,pieces);

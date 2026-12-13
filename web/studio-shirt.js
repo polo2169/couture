@@ -3,7 +3,7 @@ import { createPanelOpening } from "./studio-panel-opening.js";
 
 // Split the sewn front with the same command as the pattern editor. The two
 // edges of the opening, the collar mounts and the fasteners stay editable.
-export function shirtSettings(d) {
+function longSleeves(d) {
   const settings=teeSettings(d);
   settings.color="#b4cdd6";
   const [front,back,...sleeves]=settings.customPieces;
@@ -22,6 +22,24 @@ export function shirtSettings(d) {
     sleeve.vertices[4]=[halfWidth,length];
     sleeve.finishes=[{id:"poignet",type:"cuff",style:"buttoned",buttonMaterial:"pearl",color:"#eee8dd",height,edge:4,rows:1}];
   }
+  return settings;
+}
+
+export function jacketSettings(d) {
+  const settings=longSleeves(d);
+  settings.color="#3c6376";
+  const [front,,...sleeves]=settings.customPieces;
+  Object.assign(front.finishes.find(f=>f.type==="collar"),{shape:"mandarin",height:3.6});
+  for(const sleeve of sleeves)sleeve.finishes=[{id:"poignet",type:"cuff",style:"rib",ratio:.9,height:5,edge:4,rows:2}];
+  const {project,finishId}=createPanelOpening({settings},"front",{mode:"zipper",axis:0});
+  const zip=project.settings.customPieces.flatMap(p=>p.finishes ?? []).find(f=>f.id===finishId);
+  Object.assign(zip,{name:"Fermeture devant",zipStyle:"metal",chainWidth:.6,tapeWidth:1.25,separable:true,
+    tapeColor:"#233545",teethColor:"#cabb9b",sliderColor:"#dbc395",rows:1,threadColor:"#91aeba"});
+  return project.settings;
+}
+
+export function shirtSettings(d) {
+  const settings=longSleeves(d);
   const {project,left,right}=createPanelOpening({settings},"front",{mode:"buttons",axis:0,count:6,diameter:1.3,overlap:3});
   for(const piece of project.settings.customPieces){
     for(const f of piece.finishes ?? []){

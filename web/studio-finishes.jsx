@@ -193,21 +193,29 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
     });
     return {...project,settings:{...project.settings,customPieces:pieces}};
   },[project,piece,id,definition,editing,extraIds,paired,alignHoles,sleeveId]);
+  // Slider travel changes the fastening, not the paper or its triangulation.
+  const zipper=type==="zipper" || type==="fly";
+  const needsPanel=type==="zipper" && !hostTarget;
+  const patternKey=zipper ? JSON.stringify(closureGeometry(definition)) : candidate;
   useEffect(()=>{
+    if(needsPanel)return;
     const controller=new AbortController();
     const timer=setTimeout(()=>api("pattern","POST",candidate,{signal:controller.signal})
-      .then(result=>{if(!controller.signal.aborted)setPreview({candidate,result});})
-      .catch(e=>{if(!controller.signal.aborted)setPreview({candidate,error:e.message});}),120);
+      .then(result=>{if(!controller.signal.aborted)setPreview({patternKey,project,result});})
+      .catch(e=>{if(!controller.signal.aborted)setPreview({patternKey,project,error:e.message});}),120);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[candidate]);
-  const active=preview?.candidate===candidate ? preview : null, result=active?.result;
+  },[patternKey,project,needsPanel]);
+  const active=preview?.patternKey===patternKey && preview.project===project ? preview : null, result=active?.result;
   const previewListener=useRef(onPreview);
   previewListener.current=onPreview;
   useEffect(()=>{
     if(result) previewListener.current?.({project:candidate,draft:result,pieceId:piece.id,finishId:id,
+      moveZipper:zipper ? (owner,finishId,value)=>{
+        if(piece.id===owner && finishId===id)setDefinition(f=>f.id===id ? {...f,zipPosition:value} : f);
+      } : undefined,
       retouchCollar:type==="collar" ? contourEdits=>setDefinition(current=>current.id===id ? {...current,contourEdits} : current) : undefined});
-    else if(active?.error) previewListener.current?.(null);
-  },[candidate,result,active?.error,piece.id,id,type]);
+    else if(needsPanel || active?.error) previewListener.current?.(null);
+  },[candidate,result,active?.error,piece.id,id,type,needsPanel]);
   useEffect(()=>()=>previewListener.current?.(null),[]);
   const viewed=editingBack ? back : editingOther ? otherFront : targetView && hostTarget ? hostTarget : panel;
   const shown=result?.pieces.find(p=>p.id===viewed.id) ?? viewed;
@@ -239,7 +247,7 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
   function setTarget(pieceId, pickedEdge) {
     stopTape();
     setTargetView(!!pieceId);
-    if(!pieceId){const {target,...rest}=closureGeometry(definition);setDefinition(rest);return;}
+    if(!pieceId){const {target,...rest}=zipper ? definition : closureGeometry(definition);setDefinition(rest);return;}
     const target=draft.pieces.find(p=>p.id===pieceId);
     if(type==="zipper"){
       const length=frontEdges.reduce((sum,i)=>sum+panel.edgeLengths[i],0);
@@ -312,6 +320,13 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
   }
   const number=(key,label,min,max,unit="cm",step="any")=><Fields key={key} label={label} min={min} max={max} unit={unit} step={step}
     value={definition[key]} update={v=>changeNumber(key,v)}/>;
+  // Choose both panels and their mounting lines before styling a new zip.
+  const mountFirst=zipper && !editing;
+  const options=<>
+      {zipper && <><ClosureControls finish={definition} label="À l’essayage" change={change}/>
+        {docked && <small>Fais glisser la tirette en 3D pour ouvrir ou fermer le zip.</small>}</>}
+      <FinishOptions definition={definition} change={change} number={number} Field={Fields}/>
+  </>;
   return <div className="studio-finish-editor finish-form"><div className="finish-form-body">
     {nativeLined && <div className="finish-native"><span>{importedLiner ? "Gabarit de doublure du modèle · "+importedLiner.name : "Ce gabarit comprend déjà une coupe en doublure."}</span>
       <button type="button" className="outline" disabled={waiting} onClick={removeNative}>Retirer la doublure du patron</button></div>}
@@ -322,7 +337,7 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
       <label>Finition<select value={type} onChange={e=>choose(e.target.value,editing ? {...newFinish(e.target.value),id,...(definition.name && {name:definition.name})}:null)}>{Object.entries(finishTypes).map(([v,n])=>
         <option key={v} value={v} disabled={v==="lining"&&hasLining(piece,draft)&&!(editing&&type==="lining")}>{n}</option>)}</select></label>
       <label>Nom dans le projet<input type="text" maxLength="64" value={definition.name ?? ""} placeholder={finishLabel({...definition,name:""})} onChange={e=>change({name:e.target.value})}/></label>
-      <FinishOptions definition={definition} change={change} number={number} Field={Fields}/>
+      {!mountFirst && options}
       {pair && <label className="finish-check"><input type="checkbox" checked={paired}
         onChange={e=>setExtraIds(e.target.checked ? [pair.piece.id] : [])}/>Appliquer aussi à l’autre manche</label>}
       {pairedHole && <label className="finish-check"><input type="checkbox" checked={alignHoles}
@@ -357,6 +372,7 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
         {Object.entries(pocketShapes).map(([key,title])=><option value={key} key={key}>{title}</option>)}</select></label>
         <div className="finish-nums">{number("width","Largeur",2,60)}{number("height","Hauteur",2,65)}{number("depth","Rentré du haut",.5,6)}</div></>}
       {type==="fly" && <div className="finish-nums">{number("length","Longueur de glissière",4,36)}{number("width","Largeur du parement",1.5,8)}</div>}
+      {needsPanel && <small>{others.length ? "Clique sur le bord de chaque pan sur le patron, ou sélectionne la pièce en regard ci-dessous." : "Il faut deux pièces fermées pour poser les rubans. Ajoute un second pan au patron."}</small>}
       {secured(type)&&<label>Pièce en regard<select value={definition.target?.pieceId ?? ""} onChange={e=>setTarget(e.target.value)}>
         <option value="">{type==="zipper" ? "Choisir le second pan" : "Aucune liaison"}</option>{others.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}
       {hostTarget && <><label>Positionner sur<select value={editingTarget?"target":"source"} onChange={e=>{stopTape();setTargetView(e.target.value==="target");}}>
@@ -368,8 +384,12 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
         }}><option value="">Créer les boutonnières correspondantes</option>
           {holeRows.map((row,i)=><option value={row.id} key={row.id} disabled={reservedRows.has(row.id)||(row.count??1)!==(definition.count??1)}>
             {row.name?.trim() || "Rangée "+(i+1)} · {row.count??1} {(row.count??1)>1 ? "boutonnières" : "boutonnière"}{reservedRows.has(row.id) ? " · déjà associée" : ""}</option>)}</select></label>}
-        <ClosureControls finish={definition} label="À l’essayage" change={change}/></>}
+        {type==="button" && <ClosureControls finish={definition} label="À l’essayage" change={change}/>}</>}
       {type==="zipper" && <>
+        <div className="finish-zip-lengths">
+          {[{label:"Premier ruban",ref:definition,panel},{label:"Second ruban",ref:definition.target,panel:hostTarget}].map(({label,ref,panel})=>
+            <span key={label}>{label} <b>{ref && panel ? rnd((ref.edges ?? [ref.edge]).reduce((sum,i)=>sum+panel.edgeLengths[i],0)).toLocaleString("fr-FR")+" cm" : "—"}</b></span>)}
+        </div>
         <EdgeRange panel={viewed} edges={shownDefinition.edges ?? [shownDefinition.edge]} openChain change={changeShownEdges}/>
         <label>Sens du ruban<select value={positioned.reverse==null ? "auto" : String(positioned.reverse)} onChange={e=>{
           const {reverse,...ref}=positioned;
@@ -385,6 +405,7 @@ function Editor({project,draft,piece,finishId,edgeIndex,docked,planPick,onApply,
           update={value=>setPosition(positioned.position.map((n,k)=>i===k?value:n))}/>)}
         <Fields label="Orientation" unit="°" value={positioned.angle??0} min={-360} max={360} update={angle=>editingTarget
           ? change({target:{...definition.target,angle}}) : change({angle})}/></div>}
+      {mountFirst && options}
       {type==="lining" && <><p>La doublure suit le contour de la pièce avec ses marges et son droit-fil. Son plan de coupe utilise la matière Doublure.</p>
         {!editing && others.filter(p=>!hasLining(p,draft)).length>0 && <fieldset><legend>Doubler aussi</legend>{others.filter(p=>!hasLining(p,draft)).map(p=>
           <label className="finish-check" key={p.id}><input type="checkbox" checked={extraIds.includes(p.id)} onChange={e=>setExtraIds(e.target.checked ? [...extraIds,p.id] : extraIds.filter(id=>id!==p.id))}/>{p.name}</label>)}</fieldset>}</>}

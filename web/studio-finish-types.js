@@ -6,6 +6,8 @@ export const pocketShapes={square:"Rectangulaire",round:"Fond arrondi",point:"Fo
 export const collarShapes={straight:"Col droit",round:"Col arrondi sur pied",point:"Col chemise sur pied",spread:"Col italien",mandarin:"Col mao"};
 export const cuffStyles={band:"Poignet droit",buttoned:"Poignet boutonné",rib:"Bord-côte"};
 export const hemStyles={single:"Ourlet simple",double:"Double rentré",turnup:"Revers extérieur"};
+export const zipStyles={metal:"Métal",molded:"Injectée",coil:"Spirale",invisible:"Invisible"};
+export const zipPulls={classic:"Classique",ring:"Anneau",slim:"Fine"};
 export const buttonMaterials={pearl:"Nacre",resin:"Résine",horn:"Corne",metal:"Métal"};
 export const classicButtonColor="#655346", pearlButtonColor="#eee8dd";
 
@@ -62,6 +64,11 @@ export function finishProperties(f, panel, backPanel, otherFront) {
   }
   if (f.type==="button") rows.push(["Perçage",(f.holes ?? 4)+" trous"],["Matière",buttonMaterials[f.buttonMaterial ?? "resin"]]);
   if (f.type==="fly") rows.push(["Glissière",cm(f.length ?? 14)],["Parement",cm(f.width ?? 3)]);
+  if (f.type==="zipper" || f.type==="fly") {
+    rows.push(["Chaîne",zipStyles[f.zipStyle ?? "metal"]+" · "+Math.round((f.chainWidth ?? .5)*10)+" mm"],
+      ["Tirette",zipPulls[f.zipPull ?? "classic"]],
+      ["Bas",f.type==="fly" || f.separable===false || f.zipStyle==="invisible" ? "Arrêt fixe" : "Séparable"]);
+  }
   if (f.type==="zipper" && f.target) rows.push(["Bords en regard",(f.target.edges ?? [f.target.edge]).map(i=>i+1).join(", ")]);
   if (f.type==="topstitch") rows.push(["Distance au bord",cm(f.offset ?? .3)],["Longueur de point",cm(f.spacing ?? .3)],["Rangs",f.rows ?? 1]);
   return rows;

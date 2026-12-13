@@ -721,20 +721,59 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
     return title
 
 
-def _zipper_tape(owner, ref, mark, label):
+ZIP_STYLES = {"metal":"métallique", "molded":"injectée", "coil":"spiralée", "invisible":"invisible"}
+
+
+def _zip_options(finish):
+    style = finish.get("zipStyle", "metal")
+    pull = finish.get("zipPull", "classic")
+    if not isinstance(style, str) or style not in ZIP_STYLES or pull not in ("classic", "ring", "slim"):
+        raise ValueError("Choisissez une chaîne et une tirette de fermeture valides.")
+    separable = finish.get("separable", finish["type"]=="zipper" and style!="invisible")
+    if type(separable) is not bool or separable and (finish["type"]=="fly" or style=="invisible"):
+        raise ValueError("Cette fermeture exige un arrêt fixe en bas.")
+    width = _number(finish,"chainWidth",.5,.3,1,"La largeur de chaîne")
+    tape = _number(finish,"tapeWidth",1,.7,2.5,"La largeur du demi-ruban")
+    if tape < width/2 + .3:
+        raise ValueError("Élargissez le demi-ruban pour laisser au moins 3 mm à côté des dents.")
+    options = dict(zipStyle=style, zipPull=pull, chainWidth=width, tapeWidth=tape, separable=separable,
+                   **_stitch_settings(finish, 0 if style=="invisible" else 1))
+    for key, default in (("tapeColor","#414956"), ("teethColor","#c6b392"), ("sliderColor","#c6b392")):
+        value = finish.get(key,default)
+        if not isinstance(value,str) or not re.fullmatch(r"#[a-fA-F0-9]{6}",value):
+            raise ValueError("Choisissez une couleur de fermeture valide.")
+        options[key] = value.lower()
+    return options
+
+
+def _zip_description(options):
+    kind = ZIP_STYLES[options["zipStyle"]]
+    base = "séparable" if options["separable"] else "à arrêt fixe"
+    return f"{kind} {base} · chaîne {options['chainWidth']*10:g} mm · demi-ruban {options['tapeWidth']*10:g} mm"
+
+
+def _zipper_tape(owner, ref, mark, label, options):
     from .custom_pattern import _signed_area
     _, path = _edge_chain(owner, ref)
     if path[0] == path[-1]:
         raise ValueError("Choisissez une chaîne ouverte de bords pour le ruban de fermeture.")
     sign = 1 if _signed_area([p for edge in owner["edgePaths"] for p in edge[:-1]]) > 0 else -1
-    inside = _parallel(path, sign * .7)
+    inside = _parallel(path, sign * options["tapeWidth"])
     # Opposite center-front edges normally have opposite contour directions.
     reverse = ref.get("reverse", (path[-1][1], path[-1][0]) < (path[0][1], path[0][0]))
     if type(reverse) is not bool:
         raise ValueError("Le sens de montage du ruban est invalide.")
     if reverse:
         path, inside = path[::-1], inside[::-1]
-    _publish(owner, mark, [_path("zipper", path, label), _path("stitch", inside, "Piqûre du ruban")])
+        sign *= -1
+    paths = [_path("zipper", path, label)]
+    room = options["tapeWidth"] - options["chainWidth"]/2
+    for i in range(options["rows"]):
+        offset = options["tapeWidth"] - min(.3, room*.35)*(1+i)
+        paths.append(_path("stitch", _parallel(path,sign*offset), "Piqûre du ruban" if not i else "Seconde piqûre"))
+    for k, name in ((0,"Haut du zip"),(-1,"Base du zip")):
+        paths.append(_path("notch",[path[k],inside[k]],name))
+    _publish(owner, mark, paths, tapeEdge=inside, **options)
     return path
 
 
@@ -756,6 +795,7 @@ def _stations_on_path(path, intervals):
 
 
 def _fly(owner, finish, allowance, parts, steps, supplies):
+    options = _zip_options(finish)
     length = _number(finish,"length",14,4,36,"La longueur de glissière")
     width = _number(finish,"width",3,1.5,8,"La largeur du parement")
     at = _coordinate_system(finish)
@@ -773,6 +813,7 @@ def _fly(owner, finish, allowance, parts, steps, supplies):
     under = _cut_part(owner,finish,"shield","Sous-patte de braguette",shield,allowance)
     _publish(owner,finish,[_path("zipper",zip_line,"Pose du ruban de glissière"),
                            _path("stitch",fly_curve,"Surpiqûre de braguette")],
+             tapeEdge=[at(options["tapeWidth"],0),at(options["tapeWidth"],length)], **options,
              layer={"cutId":fly_facing["id"], "name":"Parement de braguette",
                     "outline":[at(x-tape_offset,y) for x,y in facing]})
     under["marks"] = [{"type":"fold","points":[[width,0],[width,end]],"label":"Pli de sous-patte"}]
@@ -787,7 +828,7 @@ def _fly(owner, finish, allowance, parts, steps, supplies):
         part.update(quantity=qty,pair=False,cutInstruction=f"{qty} sur une seule épaisseur")
         parts.append(part)
     steps.append("Plier la sous-patte en deux. Monter un ruban de la glissière sur le parement, puis coudre le second ruban sur l’autre devant avec la sous-patte. Surpiquer suivant la courbe et arrêter à la base.")
-    supplies.append(f"{qty} glissière(s) de {length:g} cm · {owner['name']}")
+    supplies.append(f"{qty} glissière(s) de {length:g} cm · {_zip_description(options)} · {owner['name']}")
 
 
 def connect_native_linings(raws, pieces):
@@ -873,12 +914,14 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
         elif typ=="zipper":
             if not isinstance(f.get("target"), dict):
                 raise ValueError("Choisissez la pièce et le bord qui recevront le second ruban.")
-            path = _zipper_tape(owner, f, f, "Pose du premier ruban")
+            options = _zip_options(f)
+            path = _zipper_tape(owner, f, f, "Pose du premier ruban", options)
             length = round(_length(path), 2)
             quantity, _ = _layer_count(owner)
-            supplies.append(f"{quantity} fermeture(s) éclair de {length:g} cm · {owner['name']}")
-            instructions.append(f"Piquer un ruban sur chaque bord d’ouverture en faisant correspondre "
-                                f"les extrémités de la glissière de {length:g} cm.")
+            supplies.append(f"{quantity} fermeture(s) éclair de {length:g} cm · {_zip_description(options)} · {owner['name']}")
+            face = "sur l’envers, spirale contre le pli" if options["zipStyle"]=="invisible" else "le long de chaque bord"
+            instructions.append(f"Poser les rubans {face}. Aligner les repères du haut et de la base du zip "
+                                f"de {length:g} cm avant de piquer." + _stitch_note(options))
         elif typ in ("button","buttonhole"):
             _button(owner,f,ix,instructions,supplies)
         else:
@@ -940,6 +983,8 @@ def finish_links(raw_pieces, pieces, seams=()):
             mate = {"id":source["id"]+":"+finish["id"], "type":"buttonhole" if typ=="button" else typ}
             state = {"closed":closed}
             if typ in ("fly", "zipper"):
+                options = _zip_options(finish)
+                state["separable"] = options["separable"]
                 state["zipPosition"] = _number(finish,"zipPosition",1 if closed else 0,0,1,"La position du curseur",unit="")
             if typ=="button":
                 points = [m["center"] for m in marks]
@@ -973,7 +1018,7 @@ def finish_links(raw_pieces, pieces, seams=()):
                         _publish(host,mate,[_path("slit",slit,f"Boutonnière en regard {i+1}")],center=targets[-1])
             elif typ=="zipper":
                 first = marks[0]["paths"][0]["points"]
-                second = _zipper_tape(host, target, mate, "Pose du second ruban")
+                second = _zipper_tape(host, target, mate, "Pose du second ruban", options)
                 length, other_length = _length(first), _length(second)
                 if abs(length-other_length) > max(.5, .03*min(length, other_length)):
                     raise ValueError(f"Les bords de la fermeture mesurent {length:.1f} et {other_length:.1f} cm. Choisissez deux longueurs correspondantes.")
@@ -986,6 +1031,11 @@ def finish_links(raw_pieces, pieces, seams=()):
                 intervals = min(192, max(2, math.ceil(length/1.5)))
                 points = _stations_on_path(first, intervals)
                 targets = _stations_on_path(second, intervals)
+                # Reference the inside of each ribbon. This determines how
+                # the two lips separate on arbitrary (also reversed) cuts.
+                state["tapePoints"] = _stations_on_path(marks[0]["tapeEdge"], intervals)
+                state["targetTapePoints"] = _stations_on_path(host["finishMarks"][-1]["tapeEdge"], intervals)
+                state["chainWidth"] = options["chainWidth"]
             else:
                 length = finish.get("length",14)
                 here,at = _coordinate_system(finish),_coordinate_system(target)
@@ -995,8 +1045,15 @@ def finish_links(raw_pieces, pieces, seams=()):
                 _fits(targets,host,"Second ruban de glissière")
                 half = finish.get("width",3)/2
                 _publish(host,mate,[_path("zipper",targets,"Second ruban de glissière")],
+                         tapeEdge=[at(-options["tapeWidth"],length*i/intervals) for i in range(intervals+1)], **options,
                          layer={"cutId":source["id"]+":"+finish["id"]+"-shield","name":"Sous-patte repliée",
                                 "outline":[at(-half,0),at(half,0),at(half,length+1),at(-half,length+1)]})
+            if typ in ("zipper","fly"):
+                # Both halves must have the same tooth count even when one
+                # sewing line is a little longer than the other.
+                pitch = options["chainWidth"] * (.56 if options["zipStyle"] in ("coil","invisible") else .88)
+                count = max(1,min(1200,round(length/pitch)))
+                marks[0]["toothCount"] = host["finishMarks"][-1]["toothCount"] = count
             links.append({"id":finish["id"],"type":typ,"pieceId":owner["id"],"targetId":host["id"],
                           "points":points,"targetPoints":targets,**state})
     return links
