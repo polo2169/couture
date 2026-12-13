@@ -31,6 +31,11 @@ export function finishProperties(f, panel, backPanel, otherFront) {
     if (edges.every(i=>Number.isFinite(panel?.edgeLengths?.[i]))) {
       const length=edges.reduce((n,i)=>n+panel.edgeLengths[i],0);
       rows.push([f.backNeck ? f.otherFront ? "Encolure du pan support" : "Encolure devant" : "Longueur de bord",cm(length)]);
+      if(f.type==="zipper" && f.zipRange){
+        const [start,end]=f.zipRange;
+        rows.push(["Départ du ruban",cm(length*start)],["Longueur du zip",cm(length*(end-start))]);
+        if(f.sewBelow)rows.push(["Couture sous le zip",cm(length*(1-end))]);
+      }
       if(f.backNeck && backPanel) {
         const mounts=[[f.backNeck,backPanel,"Encolure dos"]];
         if(f.otherFront)mounts.push([f.otherFront,otherFront,"Encolure de l’autre pan"]);

@@ -96,7 +96,7 @@ function ZipperOptions({f,change,Field}) {
       {mm("tapeWidth","Demi-ruban",7,25,1,.5)}
       <label>Tirette<select aria-label="Tirette" value={f.zipPull ?? "classic"} onChange={e=>change({zipPull:e.target.value})}>
         {Object.entries(zipPulls).map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
-      <label>Base<select disabled={fly || invisible} value={fly || invisible || f.separable===false ? "stop" : "open"}
+      <label>Base<select disabled={fly || invisible || !!f.sewBelow} value={fly || invisible || f.sewBelow || f.separable===false ? "stop" : "open"}
         onChange={e=>change({separable:e.target.value==="open"})}>
         <option value="open">Séparable</option><option value="stop">Arrêt fixe</option>
       </select></label>

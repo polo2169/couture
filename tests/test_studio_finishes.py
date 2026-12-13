@@ -184,6 +184,55 @@ class StudioFinishTests(unittest.TestCase):
         mirrored = custom_pattern(project)["pieces"][1]["finishMarks"][0]["paths"][1]
         self.assertTrue(all(x<0 for x,y in mirrored["points"]))
 
+    def test_short_zipper_ends_and_optional_seam_follow_the_two_selected_paths(self):
+        ref = {"type":"zipper", "edges":[1], "zipRange":[.1,.65], "zipPosition":0, "sewBelow":True,
+               "target":{"pieceId":"back", "edges":[3,4], "zipRange":[.1,.65]}}
+        project = drawing(ref)
+        project["settings"]["customPieces"][1]["vertices"].append([0,17])
+        draft = custom_pattern(project)
+        link, = draft["finishLinks"]
+        self.assertFalse(link["separable"])
+        self.assertEqual(link["points"][0], [32,4])
+        self.assertEqual(link["points"][-1], [32,26])
+        self.assertEqual(link["targetPoints"][0], [0,4])
+        self.assertEqual(link["targetPoints"][-1], [0,26])
+        self.assertEqual(link["sewnPoints"][-1], [32,40])
+        self.assertEqual(link["targetSewnPoints"][-1], [0,40])
+        self.assertEqual(len(link["sewnPoints"]), len(link["targetSewnPoints"]))
+        for p in draft["pieces"]:
+            marks = {m["label"]:m for m in p["marks"] if m.get("finishType")=="zipper"}
+            self.assertEqual(marks["Haut du zip"]["points"][0][1], 4)
+            self.assertEqual(marks["Base du zip"]["points"][0][1], 26)
+            self.assertEqual(marks["Couture sous le zip"]["points"][0][1], 26)
+        self.assertTrue(any("22 cm" in supply for supply in draft["supplies"]))
+        self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+
+    def test_partial_zipper_with_curve_uses_arclength_and_can_be_reversed(self):
+        ref = {"type":"zipper","edge":1, "zipRange":[.15,.75],
+               "target":{"pieceId":"back","edge":1,"reverse":True,"zipRange":[.25,.85]}}
+        project = drawing(ref)
+        for p in project["settings"]["customPieces"]:
+            p["curves"] = {"1":[44,20]}
+        draft = custom_pattern(project)
+        link, = draft["finishLinks"]
+        a,b = [p["finishMarks"][0]["paths"][0]["points"] for p in draft["pieces"]]
+        self.assertGreater(len(a), 2)
+        self.assertEqual(a,list(reversed(b)))
+        self.assertGreater(a[0][0], 32)
+        self.assertNotIn("sewnPoints",link)
+        length = sum(math.dist(i,j) for i,j in zip(a,a[1:]))
+        self.assertAlmostEqual(length, .6*draft["pieces"][0]["edgeLengths"][1], places=3)
+
+    def test_invalid_short_zipper_ranges_and_lower_seams_are_refused(self):
+        ref = {"type":"zipper", "edge":1, "target":{"pieceId":"back", "edge":3}}
+        for limits in (None,[.2],[.2,0],[True,1],[0,1.1],[0,.002],["a",.3],[-1,.2]):
+            with self.subTest(limits=limits), self.assertRaises(ValueError):
+                custom_pattern(drawing({**ref, "zipRange":limits}))
+        for bad in ({"sewBelow":True},{"sewBelow":"yes"},{"sewBelow":True,"separable":True},
+                    {"sewBelow":True,"zipRange":[0,.5],"target":{**ref["target"],"zipRange":[.1,.6]}}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                custom_pattern(drawing({**ref,**bad}))
+
     def test_edge_zipper_rejects_missing_mismatched_closed_and_sewn_edges(self):
         ref = {"type":"zipper", "edge":1, "target":{"pieceId":"back", "edge":3}}
         for item in ({**ref, "target":None}, {**ref, "target":{"pieceId":"back", "edge":2}},

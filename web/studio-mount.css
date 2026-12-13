@@ -1,0 +1,51 @@
+.mount-tools, .mount-toolbar-active, .mount-tools button, .mount-toolbar-active button {
+  display:flex; align-items:center; gap:4px;
+}
+.mount-tools { gap:2px; }
+.studio-shell .studio-pane-head .mount-tools button {
+  min-height:24px; padding:2px 7px; border:1px solid transparent; border-radius:4px; font-weight:600;
+}
+.studio-shell .studio-pane-head .mount-tools .studio-finish-launch { border-color:#68777e; margin-left:3px; }
+.mount-tools svg { width:19px; height:17px; fill:none; stroke:#96dae6; stroke-width:1.65; stroke-linejoin:round; stroke-linecap:round; }
+.mount-toolbar-active { gap:7px; font-size:12px; color:#a9edf5; }
+.mount-toolbar-active button { padding:4px; border-radius:4px; }
+.mount-panel { display:grid; min-width:0; gap:8px; --mount-line:var(--line); --mount-accent:var(--accent); }
+.studio-finish-dock .mount-panel { --mount-line:#596970; --mount-accent:#98e3ef; }
+.mount-heading, .mount-delta, .mount-commands { display:flex; align-items:center; gap:6px; font-size:12px; }
+.mount-heading strong { font-size:13px; margin-right:auto; }
+.mount-heading output, .mount-delta { color:var(--mount-accent); font-variant-numeric:tabular-nums; }
+.mount-panel button:not(.finish-neck-sides button) {
+  display:flex; align-items:center; justify-content:center; gap:5px; padding:4px 7px; min-height:26px;
+  color:inherit; border:1px solid var(--mount-line); border-radius:4px; font-size:12px; line-height:1.25;
+}
+.mount-panel button:hover:not(:disabled) { background:#6895a328; }
+.mount-panel .mount-split { color:var(--mount-accent); }
+.mount-split svg { color:var(--mount-accent); }
+.mount-panel .mount-undo { min-height:22px; padding:3px 5px; }
+.mount-rows { display:grid; gap:3px; }
+.mount-panel .mount-rows button[aria-pressed] { display:grid; grid-template-columns:19px minmax(0,1fr) auto; gap:7px; text-align:left; min-height:40px; }
+.mount-rows button[aria-pressed=true] { background:#6395ad26; box-shadow:inset 2px 0 0 var(--mount-accent); }
+.mount-rows button>span:first-child { text-align:center; padding:2px; background:var(--side); border-radius:50%; color:white; font-weight:700; }
+.mount-rows button>span:nth-child(2), .mount-rows small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mount-rows small { font-size:11px; opacity:.8; }
+.mount-rows b { font-size:11px; font-variant-numeric:tabular-nums; }
+.mount-commands button { flex:1 1 auto; }
+.mount-delta button { margin-left:auto; }
+.mount-panel .mount-instruction { font-size:12px; line-height:1.4; }
+.mount-panel .mount-instruction[data-issue=true] { color:#bc541e; }
+.studio-finish-dock .mount-panel .mount-instruction[data-issue=true] { color:#ffc7a4; }
+.mount-details { padding:5px 0; border-block:1px solid var(--mount-line); }
+.mount-details summary { font-size:12px; padding:2px 0; cursor:pointer; }
+.mount-details>div { display:grid; gap:8px; padding:6px 0; }
+.studio-pattern svg[data-mount] .studio-edge-hit { stroke-width:16px; }
+.studio-pattern svg[data-mount] .mount-drawing * { pointer-events:none; }
+.studio-pattern svg[data-mount] .mount-drawing [data-mount-grip] { pointer-events:all; cursor:grab; }
+.studio-pattern svg[data-mount] [data-mount-grip]:hover { fill-opacity:1; }
+.studio-pattern svg[data-mount] [data-mount-grip]:active { cursor:grabbing; }
+@media (max-width:1100px) {
+  .studio-shell .studio-pane-head .mount-tools button { padding:2px 5px; }
+}
+.mount-nav { flex:none; display:flex; border-bottom:1px solid var(--dock-edge); background:var(--dock-top); }
+.mount-nav button { flex:1; padding:7px 4px; font-weight:600; font-size:12px; color:var(--dock-accent); }
+.mount-nav button:hover { background:#40555e; }
+.mount-nav button+button { border-left:1px solid var(--dock-edge); }

@@ -9,9 +9,9 @@ import "./studio-panel-opening.css";
 const format=value=>value.toLocaleString("fr-FR",{maximumFractionDigits:2});
 const numeric=value=>value==="" ? NaN : Number(value);
 
-export function PanelOpeningDialog({project,piece,draft,sewingDirections,close,apply}) {
+export function PanelOpeningDialog({project,piece,draft,sewingDirections,close,apply,zipOnly=false}) {
   const box=selectionBounds(piece), middle=panelSplitAxis(piece);
-  const [offset,setOffset]=useState("0"), [mode,setMode]=useState("free");
+  const [offset,setOffset]=useState("0"), [mode,setMode]=useState(zipOnly?"zipper":"free");
   const [count,setCount]=useState("6"),[diameter,setDiameter]=useState("1.5"),[overlap,setOverlap]=useState("3");
   const [problem,setProblem]=useState(""), [busy,setBusy]=useState(false);
   const lock=useRef(false);
@@ -40,7 +40,7 @@ export function PanelOpeningDialog({project,piece,draft,sewingDirections,close,a
     catch(reason){setProblem(reason.message);}
     finally {lock.current=false;setBusy(false);}
   }
-  return <Dialog title="Couper la pièce en deux" close={()=>{if(!lock.current)close();}}>
+  return <Dialog title={zipOnly?"Créer une ouverture zippée":"Couper la pièce en deux"} close={()=>{if(!lock.current)close();}}>
     <form className="studio-panel-opening" onSubmit={submit} onChange={()=>setProblem("")}>
       <figure><figcaption>{piece.name}</figcaption>
         <svg role="img" aria-label="Contour du patron et axe de coupe vertical" viewBox={[box.x-pad,box.y-pad,box.width+2*pad,box.height+2*pad].join(" ")} onPointerDown={pickAxis}>
@@ -56,9 +56,9 @@ export function PanelOpeningDialog({project,piece,draft,sewingDirections,close,a
       <fieldset disabled={busy}>
         <label>Décalage depuis le milieu (cm)<input type="number" step="any" value={offset} required onChange={e=>setOffset(e.target.value)}/></label>
         <small>Clique dans l’aperçu pour placer l’axe de coupe.</small>
-        <label>Finition de l’ouverture<select value={mode} onChange={e=>setMode(e.target.value)}>
+        {zipOnly?<small>Les deux rubans suivront cette coupe. Vérifie l’aperçu avant de valider les pans.</small>:<label>Finition de l’ouverture<select value={mode} onChange={e=>setMode(e.target.value)}>
           <option value="free">Ouverture libre</option><option value="zipper">Fermeture éclair</option>
-          <option value="buttons">Boutons et boutonnières</option></select></label>
+          <option value="buttons">Boutons et boutonnières</option></select></label>}
         {mode==="buttons" && <div className="opening-measures">
           <label>Nombre de boutons<input type="number" min="1" max="16" value={count} required onChange={e=>setCount(e.target.value)}/></label>
           <label>Diamètre (cm)<input type="number" min=".3" max="6" step="any" value={diameter} required onChange={e=>setDiameter(e.target.value)}/></label>
@@ -69,7 +69,7 @@ export function PanelOpeningDialog({project,piece,draft,sewingDirections,close,a
       {!!cut?.releasedConstraints && <p className="opening-notice">Contraintes entre les deux futurs pans qui seront libérées · {cut.releasedConstraints}</p>}
       {(invalid || problem) && <p className="inline-error" role="alert">{invalid || problem}</p>}
       <div className="dialog-actions"><button type="button" className="outline" disabled={busy} onClick={close}>Annuler</button>
-        <button type="submit" className="primary" disabled={busy || !!invalid}>{busy ? "Vérification du patron…" : "Créer les deux pans"}</button></div>
+        <button type="submit" className="primary" disabled={busy || !!invalid}>{busy ? "Vérification du patron…" : zipOnly ? "Prévisualiser le zip" : "Créer les deux pans"}</button></div>
     </form>
   </Dialog>;
 }

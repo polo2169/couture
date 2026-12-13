@@ -131,3 +131,16 @@ test("une glissière à moitié fermée assemble ses stations de la base au curs
   const released=vertices.slice(); solver.constrain(vertices); assert.deepEqual(vertices,released);
   g.dispose();
 });
+
+test("la couture sous un zip court tient même avec la tirette en bas",()=>{
+  const g=cloth(), panels=[{id:"a",offset:0,geometry:g},{id:"b",offset:12,geometry:g}];
+  const points=[[0,0],[12,0]], sewnPoints=[[12,12]];
+  const link={id:"z",type:"zipper",pieceId:"a",targetId:"b",separable:false,zipPosition:0,
+    points,targetPoints:points,sewnPoints,targetSewnPoints:sewnPoints};
+  const solver=garmentFasteners(panels,[link]), vertices=new Float32Array(24);
+  for(let i=0;i<4;i++)vertices[14+3*i]=8;
+  for(let i=0;i<25;i++)solver.constrain(vertices);
+  assert.equal(vertices[14]-vertices[2],8);
+  assert.ok(Math.abs(vertices[23]-vertices[11])<.001);
+  g.dispose();
+});

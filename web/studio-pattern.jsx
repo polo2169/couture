@@ -1,6 +1,8 @@
 import { arrange, bounds } from "./studio-sheet-layout.js";
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { slideTape } from "./studio-mount-path.js";
+import { MountDrawing } from "./studio-mount";
 import { SketchRibbon, sketchCommandLabel, sketchShortcuts } from "./studio-sketch-ribbon";
 import { DraftActions, DraftEditTargets, DraftNodes, AttachedGuides, guideLabel } from "./studio-sketch-session";
 import { draftPart, draftPartStroke, moveDraftHandle, removeDraftPart } from "./studio-sketch-stroke-edit.js";
@@ -288,7 +290,7 @@ function PieceActions({piece, busy, docked, mountZone, defaultAllowance, onSave,
 
 export function StudioPattern({project, draft, sewingDirections, edit, selectedPieceId, onSelectPiece, onEdgeSelection, onSplitPiece, onAvatarDrop, tool, onTool, ribbonHost, onMessage,
   sketch, members, multiSelect, onMultiSelect, onTogglePiece, wholePieceRequest, avatarOutline, silhouettePlacement=false,
-  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest,selectedFinish,onSelectFinish,onEditFinish,onFinishPoint,onEditCollarContour}) {
+  settingsHost,objectsVisible,onResumeOnPlan,inspectedSeam=-1,onSelectSeam,frameRequest,selectedFinish,onSelectFinish,onEditFinish,onFinishPoint,onEditCollarContour,mountGuide}) {
   const pieces = project.settings.customPieces ?? empty;
   const seams = project.settings.customSeams ?? empty;
   const constraintColors = useMemo(()=>new Map(sketch ? pieces.filter(p=>!p.sketchRole)
@@ -315,6 +317,8 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   const [dimensionDraft,setDimensionDraft]=useState(null);
   const [dimensions,setDimensions] = useState(true), [paperTool,setPaperTool] = useState(null);
   const [choice, setChoice] = useState(null), [sewStart, setSewStart] = useState(null);
+  const [mountHover,setMountHover]=useState(null),[mountDrag,setMountDrag]=useState(null);
+  useEffect(()=>{setMountHover(null);},[mountGuide]);
   const [hoverEdge,setHoverEdge] = useState(null);
   const [lineStart,setLineStart] = useState(null), [cursor,setCursor] = useState(null);
   const [paperDetails,setPaperDetails] = useState(false);
@@ -525,13 +529,35 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     for(const {cut,origin} of cuts)for(const [x,y] of cut.points)points.push([x+origin[0],y+origin[1]]);
     if(!points.length){pendingFrame.current=frameKey;return;}
     pendingFrame.current=null;
-    setView(fit(bounds(points)));
+    const area=bounds(points), next=fit(area);
+    if(mountGuide?.type==="collar"){
+      // On a tall sheet keep the body below the neckline in view too.
+      const margin=Math.max(0,(next.unit*size.h-area.h)/2);
+      next.y+=Math.max(0,margin-next.unit*size.h*.12);
+    }
+    setView(next);
   }
   useLayoutEffect(()=>{
     if(!pendingFrame.current)return;
     if(pendingFrame.current!==frameKey)pendingFrame.current=null;
     else if(draft?.pieces?.length)framePattern();
   },[draft,frameKey]);
+  // Frame the assembled neckline with its cut parts once. Further changes
+  // must leave the user's pan/zoom alone while they trace a new edge.
+  const framedMount=useRef(null);
+  const beforeMount=useRef(null);
+  useLayoutEffect(()=>{
+    if(mountGuide && !beforeMount.current)beforeMount.current={view};
+    if(!mountGuide && beforeMount.current){
+      setView(beforeMount.current.view);beforeMount.current=null;
+    }
+  },[!!mountGuide]);
+  useLayoutEffect(()=>{
+    if(!mountGuide){framedMount.current=null;return;}
+    if(!frameKey || !draft || framedMount.current===frameKey || mountGuide.type!=="collar" || !cuts.length)return;
+    framedMount.current=frameKey;
+    framePattern();
+  },[mountGuide,frameKey,draft,cuts.length]);
   function boundsWithAvatar(box=inkBounds){
     const a=avatarOutline, left=silhouetteFace==="back" ? 2*avatarCentreX-a.x-a.width : a.x;
     const {x,y,w,h}=box;
@@ -587,7 +613,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   }, []);
   useEffect(() => {
     if(!inspect && tool!=="select")setChoice(null);
-    setFinishMove(null);
+    setFinishMove(null);setMountDrag(null);
     setFirstConstraint(null);setSewStart(null); setHoverEdge(null); setLineStart(null); setCursor(null); setDrag(null); setError("");
     gesture.current = null;
     setArcDraft(null);
@@ -1118,12 +1144,23 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     let hit=event.target.closest("[data-piece]");
     if(onFinishPoint){
       event.preventDefault();svg.current.focus({preventScroll:true});
+      const grip=event.target.closest("[data-mount-grip]");
+      if(grip && mountGuide){
+        const toPaper=svg.current.getScreenCTM().inverse(),i=Number(grip.dataset.row);
+        const {key,path}=mountGuide.rows[i];
+        const other=mountGuide.rows[1-i]?.path;
+        setMountHover(null);
+        gesture.current={pointer:event.pointerId,toPaper,grip:{key,path,end:grip.dataset.mountGrip,match:other?.length},
+          world:worldPoint(event,toPaper,false),origin:layout.layouts.get(path.pieceId)};
+        svg.current.setPointerCapture(event.pointerId);
+        return;
+      }
       const piece=pieces.find(p=>p.id===hit?.dataset.piece), toPaper=svg.current.getScreenCTM().inverse();
       const world=worldPoint(event,toPaper,false), origin=layout.layouts.get(piece?.id);
       const edge=piece && nearestTrace(event,false,pieces,piece.id);
       const finishPoint=origin && isDrawingClosed(piece) ? {pieceId:piece.id,xy:world.map((v,k)=>round(v-origin[k])),
         edgeIndex:edge ? Number(edge.dataset.index) : undefined} : null;
-      gesture.current={pointer:event.pointerId,world,camera,toPaper,preview:true,finishPoint,moved:false};
+      gesture.current={pointer:event.pointerId,world,camera,toPaper,preview:true,finishPoint,moved:false,shiftKey:event.shiftKey};
       svg.current.setPointerCapture(event.pointerId);
       return;
     }
@@ -1218,6 +1255,16 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     } catch (reason) { setError(reason.message); }
   }
   function move(event) {
+    if(mountGuide && !gesture.current){
+      const id=event.target.closest("[data-piece]")?.dataset.piece;
+      const origin=layout.layouts.get(id);
+      const hit=origin && nearestTrace(event,false,pieces,id);
+      const edge=Number(hit?.dataset.index);
+      if(!hit){if(mountHover)setMountHover(null);return;}
+      if(!mountGuide.free && mountHover?.pieceId===id && mountHover.edge===edge)return;
+      const xy=worldPoint(event,undefined,false).map((n,k)=>n-origin[k]);
+      setMountHover({pieceId:id,edge,xy});return;
+    }
     if(creation.active){creation.move(pointOnPlan(event,worldPoint(event)));return;}
     if (paperTool && sketch && tool==="select") {
       if (paperTool.mode==="mirror" && (!toolSource || paperTool.axis==="edge")) return;
@@ -1233,6 +1280,15 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     const start = gesture.current;
     if (!start || event.pointerId !== start.pointer) return;
     const world = worldPoint(event, start.toPaper);
+    if(start.grip){
+      const {key,path,end,match}=start.grip;
+      if(!start.drag && Math.hypot(world[0]-start.world[0],world[1]-start.world[1])<unit*2)return;
+      const panel=draft?.pieces.find(p=>p.id===path.pieceId);
+      if(!panel)return;
+      const next=slideTape(panel,path,end,world.map((v,k)=>v-start.origin[k]),match,event.altKey?0:7*unit);
+      if(next){start.drag={...next,key};setMountDrag(start.drag);}
+      return;
+    }
     if (!start.moved && Math.hypot(world[0]-start.world[0], world[1]-start.world[1]) < (start.preview ? 4 : 2)*unit) return;
     start.moved = true;
     if(start.part?.kind==="finish"){
@@ -1262,10 +1318,15 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
     setDrag(null);
     const capture=start.capture ?? svg.current;
     if (capture.hasPointerCapture(event.pointerId)) capture.releasePointerCapture(event.pointerId);
+    if(start.grip){
+      setMountDrag(null);
+      if(!cancelled && start.drag)onFinishPoint?.(start.grip.path.pieceId,null,null,{grip:start.drag});
+      return;
+    }
     if(start.preview){
       if(!cancelled && !start.moved && start.finishPoint){
         const {pieceId,xy,edgeIndex}=start.finishPoint;
-        onFinishPoint?.(pieceId,xy,edgeIndex);
+        onFinishPoint?.(pieceId,xy,edgeIndex,{shiftKey:start.shiftKey,unit});
       }
       return;
     }
@@ -1365,6 +1426,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
   const nextHandle = draft => draft?.first ? "Poignée d’arrivée" : "Poignée de départ";
   const handleHint = draft => draft?.first ? "Place la poignée qui règle la tangente à l’arrivée." : "Place la poignée qui règle la tangente au départ.";
   const hint = busy ? "Vérification du patron…"
+    : mountGuide ? mountGuide.issue || mountGuide.tip
     : onFinishPoint ? "Clique sur la pièce ou sur son bord pour placer la finition. Glisse pour déplacer la vue."
     : creation.active ? creation.hint
     : constraint ? constraintHint(tool,firstConstraint)
@@ -1485,10 +1547,15 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
       visible onClose={()=>setTransformOpen(false)} busy={busy} onSave={saveTransform} onMirrorCopy={saveMirrorCopy} error={error}/>}
     <div className="studio-paper-surface">
       <svg ref={svg} tabIndex={-1} aria-label="Table de patronage en centimètres" viewBox={[x,y,width,height].join(" ")}
-        data-tool={tool} data-sheet-tool={paperTool?.mode} onPointerDown={press} onPointerMove={move} onPointerUp={end} onPointerCancel={e => end(e,true)}
+        data-tool={tool} data-mount={mountGuide?.type} data-sheet-tool={paperTool?.mode} onPointerDown={press} onPointerMove={move} onPointerUp={end} onPointerCancel={e => end(e,true)}
         onLostPointerCapture={e=>{if(!transferGesture.current)end(e,true);}}
-        onPointerLeave={()=>{if(creation.active)creation.move(null);if (tool === "circle") setCursor(null);}} onKeyDown={paperKeys}
+        onPointerLeave={()=>{if(mountHover)setMountHover(null);if(creation.active)creation.move(null);if (tool === "circle") setCursor(null);}} onKeyDown={paperKeys}
         onKeyDownCapture={onFinishPoint ? event=>{
+          if(mountGuide && event.target.dataset.kind==="edge" && ["Enter"," "].includes(event.key)){
+            const {piece:id,index}=event.target.dataset;
+            const piece=pieces.find(p=>p.id===id);
+            if(piece)onFinishPoint(id,curveMiddle(piece,+index),+index,{shiftKey:event.shiftKey,unit});
+          }
           if(["Enter"," ","Delete","Backspace"].includes(event.key) || (event.metaKey || event.ctrlKey) && ["x","v","z","y","a"].includes(event.key.toLowerCase())){
             event.preventDefault();event.stopPropagation();
           }
@@ -1584,7 +1651,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
                 {tool === "sew" && seam !== undefined && <text className="studio-seam-number"
                   x={middle[0]} y={middle[1]-2*unit} fontSize={11*unit} fill={seamColors[seam%seamColors.length]}>{seam+1}</text>}
                 {(tool === "select" || tool === "sew" || inspect || onFinishPoint) && <path d={edgePath(shown,index)} className="studio-edge-hit" data-kind="edge"
-                  data-piece={piece.id} data-index={index} role="button" tabIndex={(tool === "sew" && isDrawingClosed(piece) || (tool === "select" && active || inspect)) ? 0 : -1}
+                  data-piece={piece.id} data-index={index} role="button" tabIndex={((tool === "sew" || mountGuide) && isDrawingClosed(piece) || (tool === "select" && active || inspect)) ? 0 : -1}
                   onPointerEnter={()=>{if(tool === "sew")setHoverEdge({pieceId:piece.id,edge:index});}}
                   onPointerLeave={()=>{if(tool === "sew")setHoverEdge(null);}}
                   onFocus={()=>{if(tool === "sew")setHoverEdge({pieceId:piece.id,edge:index});}}
@@ -1637,6 +1704,7 @@ export function StudioPattern({project, draft, sewingDirections, edit, selectedP
           draft={draft} selection={group.ref} highlights={highlights} cuts={group.cuts} origins={layout.layouts}
           unit={unit} interactive={finishInteraction} onSelect={chooseFinish} onEdit={onEditFinish} move={finishMove}
           active={group===activeFinishGroup} finish={chosenFinish} onContourChange={onEditCollarContour ?? (finishInteraction ? retouchCollar : undefined)}/>)}
+        {mountGuide && <MountDrawing guide={mountGuide} hover={mountHover} drag={mountDrag} origins={layout.layouts} unit={unit} draft={draft}/>}
         {frameBox && !paperTool && <g className="studio-resize-frame" transform={'translate('+frameOrigin.join(' ')+')'}>
           <rect x={frameBox.x-10*unit} y={frameBox.y-10*unit} width={frameBox.width+20*unit} height={frameBox.height+20*unit}/>
           {boxCorners(frameBox).map(([cx,cy],i)=>{

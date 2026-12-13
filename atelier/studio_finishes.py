@@ -729,14 +729,17 @@ def _zip_options(finish):
     pull = finish.get("zipPull", "classic")
     if not isinstance(style, str) or style not in ZIP_STYLES or pull not in ("classic", "ring", "slim"):
         raise ValueError("Choisissez une chaîne et une tirette de fermeture valides.")
-    separable = finish.get("separable", finish["type"]=="zipper" and style!="invisible")
-    if type(separable) is not bool or separable and (finish["type"]=="fly" or style=="invisible"):
+    sew_below = finish.get("sewBelow", False)
+    if type(sew_below) is not bool or sew_below and finish["type"]!="zipper":
+        raise ValueError("La couture sous le zip doit être activée ou désactivée.")
+    separable = finish.get("separable", finish["type"]=="zipper" and style!="invisible" and not sew_below)
+    if type(separable) is not bool or separable and (finish["type"]=="fly" or style=="invisible" or sew_below):
         raise ValueError("Cette fermeture exige un arrêt fixe en bas.")
     width = _number(finish,"chainWidth",.5,.3,1,"La largeur de chaîne")
     tape = _number(finish,"tapeWidth",1,.7,2.5,"La largeur du demi-ruban")
     if tape < width/2 + .3:
         raise ValueError("Élargissez le demi-ruban pour laisser au moins 3 mm à côté des dents.")
-    options = dict(zipStyle=style, zipPull=pull, chainWidth=width, tapeWidth=tape, separable=separable,
+    options = dict(zipStyle=style, zipPull=pull, chainWidth=width, tapeWidth=tape, separable=separable, sewBelow=sew_below,
                    **_stitch_settings(finish, 0 if style=="invisible" else 1))
     for key, default in (("tapeColor","#414956"), ("teethColor","#c6b392"), ("sliderColor","#c6b392")):
         value = finish.get(key,default)
@@ -752,20 +755,46 @@ def _zip_description(options):
     return f"{kind} {base} · chaîne {options['chainWidth']*10:g} mm · demi-ruban {options['tapeWidth']*10:g} mm"
 
 
+def _zip_section(path, limits):
+    """Clip in sewing order by arc length, keeping vertices inside the selected interval."""
+    if (not isinstance(limits, list) or len(limits) != 2 or
+            any(type(v) not in (float, int) or not 0 <= v <= 1 for v in limits) or limits[0] >= limits[1]):
+        raise ValueError("Indiquez le haut puis la base du ruban sur le bord.")
+    length = _length(path)
+    start, end = (v * length for v in limits)
+    if end - start < .5 - 1e-6:
+        raise ValueError("Prévoyez au moins 5 mm entre les deux extrémités du zip.")
+    section = []
+    at = 0
+    for a, b in zip(path, path[1:]):
+        span = math.dist(a, b)
+        if span and at + span > start and at < end:
+            for distance in (max(start, at), min(end, at+span)):
+                t = (distance-at)/span
+                point = _point(*(x+(y-x)*t for x,y in zip(a,b)))
+                if not section or point != section[-1]:
+                    section.append(point)
+        at += span
+    return section
+
+
 def _zipper_tape(owner, ref, mark, label, options):
     from .custom_pattern import _signed_area
     _, path = _edge_chain(owner, ref)
     if path[0] == path[-1]:
         raise ValueError("Choisissez une chaîne ouverte de bords pour le ruban de fermeture.")
     sign = 1 if _signed_area([p for edge in owner["edgePaths"] for p in edge[:-1]]) > 0 else -1
-    inside = _parallel(path, sign * options["tapeWidth"])
     # Opposite center-front edges normally have opposite contour directions.
     reverse = ref.get("reverse", (path[-1][1], path[-1][0]) < (path[0][1], path[0][0]))
     if type(reverse) is not bool:
         raise ValueError("Le sens de montage du ruban est invalide.")
     if reverse:
-        path, inside = path[::-1], inside[::-1]
+        path = path[::-1]
         sign *= -1
+    full_path = path
+    if "zipRange" in ref:
+        path = _zip_section(path, ref["zipRange"])
+    inside = _parallel(path, sign * options["tapeWidth"])
     paths = [_path("zipper", path, label)]
     room = options["tapeWidth"] - options["chainWidth"]/2
     for i in range(options["rows"]):
@@ -773,6 +802,11 @@ def _zipper_tape(owner, ref, mark, label, options):
         paths.append(_path("stitch", _parallel(path,sign*offset), "Piqûre du ruban" if not i else "Seconde piqûre"))
     for k, name in ((0,"Haut du zip"),(-1,"Base du zip")):
         paths.append(_path("notch",[path[k],inside[k]],name))
+    if options["sewBelow"]:
+        end = ref.get("zipRange", [0, 1])[1]
+        if (1-end)*_length(full_path) < .5 - 1e-6:
+            raise ValueError("Laissez au moins 5 mm sous le zip pour prolonger la couture.")
+        paths.append(_path("stitch", _zip_section(full_path, [end, 1]), "Couture sous le zip"))
     _publish(owner, mark, paths, tapeEdge=inside, **options)
     return path
 
@@ -922,6 +956,8 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
             face = "sur l’envers, spirale contre le pli" if options["zipStyle"]=="invisible" else "le long de chaque bord"
             instructions.append(f"Poser les rubans {face}. Aligner les repères du haut et de la base du zip "
                                 f"de {length:g} cm avant de piquer." + _stitch_note(options))
+            if options["sewBelow"]:
+                instructions.append("Fermer la couture depuis la base du zip jusqu’au bout des bords choisis.")
         elif typ in ("button","buttonhole"):
             _button(owner,f,ix,instructions,supplies)
         else:
@@ -1036,6 +1072,16 @@ def finish_links(raw_pieces, pieces, seams=()):
                 state["tapePoints"] = _stations_on_path(marks[0]["tapeEdge"], intervals)
                 state["targetTapePoints"] = _stations_on_path(host["finishMarks"][-1]["tapeEdge"], intervals)
                 state["chainWidth"] = options["chainWidth"]
+                if options["sewBelow"]:
+                    below = marks[0]["paths"][-1]["points"]
+                    mate_below = host["finishMarks"][-1]["paths"][-1]["points"]
+                    run = _length(below)
+                    if abs(run-_length(mate_below)) > max(.5, .03*min(run,_length(mate_below))):
+                        raise ValueError("Les deux coutures sous le zip doivent avoir la même longueur.")
+                    count = min(192, max(1, math.ceil(run/1.5)))
+                    # The bottom stop already joins the first pair of points.
+                    state["sewnPoints"] = _stations_on_path(below, count)[1:]
+                    state["targetSewnPoints"] = _stations_on_path(mate_below, count)[1:]
             else:
                 length = finish.get("length",14)
                 here,at = _coordinate_system(finish),_coordinate_system(target)

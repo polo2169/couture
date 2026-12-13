@@ -55,12 +55,14 @@ export function garmentFasteners(panels, links = [], initial) {
       }
       constraints.push(pair);
     }
-    fasteners.push({link,stays,constraints,pin,contacts:placketContacts(a,b,link,sampler,initial)});
+    // Permanent stitches below a short zipper are independent of slider travel.
+    const sewn=(link.sewnPoints ?? []).map((p,i)=>pin(i,p,link.targetSewnPoints[i])).filter(Boolean);
+    fasteners.push({link,stays,constraints,pin,sewn,contacts:placketContacts(a,b,link,sampler,initial)});
   }
   let active=[], activeContacts=[],activeStays=[],opened=[];
   function configure(pieces) {
     activeContacts=[];activeStays=[];opened=[];
-    active=fasteners.flatMap(({link,stays,constraints,contacts,pin})=>{
+    active=fasteners.flatMap(({link,stays,constraints,contacts,pin,sewn})=>{
       const state=pieces?.find(p=>p.id===link.pieceId)?.finishes?.find(f=>f.id===link.id) ?? link;
       if(link.type==="button"){
         activeContacts.push(...contacts.filter(c=>buttonFastened(state,c.button)));
@@ -84,7 +86,7 @@ export function garmentFasteners(panels, links = [], initial) {
           opened.push({pair:c,gap});
         }
       }
-      if(free)return [];
+      if(free)return sewn;
       const locked=constraints.filter(c=>c.index>=end-1e-8);
       // The slider is itself a moving constraint between consecutive
       // teeth. A fixed bottom stop remains engaged even at zero travel.
@@ -94,7 +96,7 @@ export function garmentFasteners(panels, links = [], initial) {
         const slider=pin(end,at(link.points),at(link.targetPoints));
         if(slider)locked.push(slider);
       }
-      return locked;
+      return locked.concat(sewn);
     });
   }
   configure();

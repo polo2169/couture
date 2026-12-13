@@ -58,6 +58,24 @@ function neckBesideShoulder(panel,edge,settings){
 function halfNeck(panel,shoulder,mateId,settings){
   const first=neckBesideShoulder(panel,shoulder,settings);
   const count=panel.edgePaths.length, direction=(shoulder+1)%count===first ? 1 : -1;
+  // A corresponding zipper gives the inner end of a segmented neckline.
+  // Walk from the shoulder towards that opening without crossing a seam.
+  const owner=(settings.customPieces ?? []).find(p=>(p.id===panel.id || p.id===mateId) &&
+    p.finishes?.some(f=>f.type==="zipper" && f.target?.pieceId===(p.id===panel.id ? mateId : panel.id)));
+  if(owner){
+    const zip=owner.finishes.find(f=>f.type==="zipper" && f.target?.pieceId===(owner.id===panel.id ? mateId : panel.id));
+    const tape=owner.id===panel.id ? zip : zip.target;
+    const opening=tape.edges ?? [tape.edge], run=[];
+    const seams=connected(panel,settings);
+    for(let i=first;i!==shoulder;i=(i+direction+count)%count){
+      if(opening.includes(i)){
+        if(run.length)return direction>0 ? run : run.reverse();
+        break;
+      }
+      if(seams.some(s=>s.here===i))break;
+      run.push(i);
+    }
+  }
   const next=(first+direction+count)%count, opening=(next+direction+count)%count;
   const hasButtons=(settings.customPieces ?? []).some(p=>(p.id===panel.id || p.id===mateId) &&
     p.finishes?.some(f=>f.type==="button" && f.target?.pieceId===(p.id===panel.id ? mateId : panel.id)));
@@ -74,6 +92,16 @@ function halfNeck(panel,shoulder,mateId,settings){
 
 export function frontNecklineEdges(front,panels,settings){
   const all=[front,...panels];
+  // When both shoulders go to the same back the entire free chain
+  // between them belongs to the neckline, even on a segmented V neck.
+  const shoulders=connected(front,settings).filter(({here,peer})=>{
+    const mate=panels.find(p=>p.id===peer.pieceId);
+    return mate && upperEdge(front,here) && upperEdge(mate,peer.edge);
+  });
+  if(shoulders.length===2 && shoulders[0].peer.pieceId===shoulders[1].peer.pieceId){
+    const run=betweenShoulders(front,...shoulders.map(s=>s.here));
+    if(run?.length && !(front.fold && run.includes(front.edgePaths.length-1)))return run;
+  }
   for(const back of panels){
     if(back.fold)continue;
     const split=splitShoulders(front,back,all,settings);
