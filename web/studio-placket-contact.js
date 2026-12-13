@@ -1,4 +1,5 @@
 import { Vector3 } from "three";
+import { stiffenedPanel } from "./studio-stiffen.js";
 
 // Find the free straight edge beside a real row of buttons. Both opposing
 // fronts must carry such an edge on opposite sides of the fastening line.
@@ -15,10 +16,50 @@ function placketBorder(panel,row) {
     if(width<.1 || width>6.1 || best && width>=Math.abs(best.side) || path.some(p=>Math.abs(across(p)-side)>.12))continue;
     const ends=[along(path[0]),along(path.at(-1))].sort((a,b)=>a-b);
     if(ends[0]>.05 || ends[1]<length-.05)continue;
-    best={side,low:ends[0]/length,high:ends[1]/length,length,
+    best={side,along,across,low:ends[0]/length,high:ends[1]/length,length,
       at:(t,w)=>[x+dx*t+uy*w,y+dy*t-ux*w]};
   }
   return best;
+}
+
+// A folded button placket bends along the torso, but it must not crumple
+// into a loose triangle above the first or below the last button. Overlap
+// short regions of shape matching along each edge, independently of its mate.
+export function placketStays(panel,row,initial){
+  const border=initial && row.length>1 && placketBorder(panel,row);
+  const uv=panel.geometry?.attributes.uv;
+  if(!border || !uv)return [];
+  const {along,across,side,length,low,high}=border;
+  const stripe=[];
+  for(let i=0;i<uv.count;i++){
+    const xy=[uv.getX(i)*12,-uv.getY(i)*12];
+    const width=(side-across(xy))*Math.sign(side);
+    if(width>=-.01 && width<Math.min(5,Math.abs(side)*2+.9))
+      stripe.push({index:panel.offset+i*3,y:along(xy)});
+  }
+  const count=Math.max(1,Math.ceil((high-low)*length/5));
+  const stays=[];
+  for(let i=0;i<count;i++){
+    const centre=(low+(high-low)*(i+.5)/count)*length;
+    const nodes=stripe.filter(p=>Math.abs(p.y-centre)<5.5);
+    if(nodes.length<4)continue;
+    const local=new Float64Array(nodes.length*3);
+    const read=positions=>{
+      for(let i=0;i<nodes.length;i++)
+        for(let k=0;k<3;k++)local[3*i+k]=positions[nodes[i].index+k];
+    };
+    read(initial);
+    const stay=stiffenedPanel(local,0,local.length);
+    stays.push({reset:stay.reset,constrain(positions){
+      read(positions);
+      stay.constrain(local);
+      for(let i=0;i<nodes.length;i++)for(let k=0;k<3;k++){
+        const j=nodes[i].index+k;
+        positions[j]+=.55*(local[3*i+k]-positions[j]);
+      }
+    }});
+  }
+  return stays;
 }
 
 export function placketContacts(lower,upper,link,sample,initial) {

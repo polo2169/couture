@@ -143,7 +143,7 @@ def _unfold(raw, hand, other):
         mirror = _mirror_finish(finish, axis)
         mirror["id"] = "f-"+uuid4().hex
         duplicate_finishes[finish["id"]] = mirror["id"]
-        if finish["type"] in ("collar","hem"):
+        if finish["type"] in ("collar","hem","cuff"):
             edges = finish.get("edges", [finish.get("edge")])
             mirror["edges"] = [2*n-3-i for i in reversed(edges)]
             mirror.pop("edge", None)

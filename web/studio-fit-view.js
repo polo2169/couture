@@ -60,6 +60,8 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
   const map=new MeshBasicMaterial({...offset,vertexColors:true,toneMapped:false});
   const mesh=new Mesh(surface.geometry,cloth);
   mesh.userData.pieceId=panel.id;
+  mesh.receiveShadow=true;mesh.castShadow=true;
+  cloth.shadowSide=BackSide;
   const border=linesOn(mesh.geometry,boundaryIndices(mesh.geometry),{});
   const wire=linesOn(mesh.geometry,surface.wireIndices,{color:0x263839,opacity:.65});
   const edgeIndices=[], edgeRanges=(panel.edges ?? []).map(nodes=>{
@@ -132,7 +134,16 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
       analysis.update();
     }
   }
-  function select(selected,edges=[],seam=false,finishIds) {
+  function isolate(enabled,ids){
+    cloth.visible=!enabled;
+    mesh.castShadow=!enabled;
+    if(inside)inside.material.visible=!enabled;
+    for(const object of details?.pickables ?? []){
+      object.visible=!enabled || Boolean(ids?.has(object.userData.finishId));
+    }
+  }
+  function select(selected,edges=[],seam=false,finishIds,clean=false) {
+    border.visible=!clean;
     details?.select(finishIds);
     if(inside)inside.material.emissive.setHex(finishIds?.has(liningFinishId) ? 0x5c400a : 0);
     cloth.emissive.setHex(selected ? 0x132c28 : 0x000000); cloth.emissiveIntensity=.35;
@@ -159,12 +170,13 @@ export function fitPanel(panel, collider, subdivisions, paper={}, cuts=[]) {
     details?.update(steps,deferButtons);
     if (mode==="strain") analysis.update();
   }
-  function dispose() {
+  function dispose(keepCloth=false) {
     for (const line of [border,wire,edgeHighlight]) { line.geometry.dispose(); line.material.dispose(); }
     details?.dispose();inside?.material.map?.dispose();inside?.material.dispose();
-    surface.geometry.dispose(); cloth.map?.dispose(); cloth.dispose(); map.dispose(); panel.geometry.dispose();
+    surface.geometry.dispose(); cloth.map?.dispose(); cloth.dispose(); map.dispose();
+    if(!keepCloth)panel.geometry.dispose();
   }
   view(mode);
-  return {mesh, panel, paper, inside, liningFinishId, liningId:liningCut?.id ?? paper.nativeLiningId ?? panel.id, details, view, select, update, dispose, textile,
+  return {mesh, panel, paper, inside, liningFinishId, liningId:liningCut?.id ?? paper.nativeLiningId ?? panel.id, details, view, select, isolate, update, dispose, textile,
     sample:hit=>analysis?.sample(hit)};
 }

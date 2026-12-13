@@ -97,6 +97,38 @@ function applyStitches(positions, constraints) {
   }
 }
 
+// Layered hems resist short, sharp buckles. Span a few mesh edges with
+// extra bending springs, leaving the fabric above the fold free to drape.
+// A cuff must still curl around the forearm, so allow its circular chord.
+function foldedBorders(panels,pieces) {
+  const springs=[];
+  for(const panel of panels){
+    const uv=panel.geometry.attributes.uv;
+    const xy=i=>panel.offset+i*3;
+    const span=(i,j)=>12*Math.hypot(uv.getX(i)-uv.getX(j),uv.getY(i)-uv.getY(j));
+    for(const finish of pieces?.find(piece=>piece.id===panel.id)?.finishes ?? []){
+      const cuff=finish.type==="cuff";
+      if(!cuff && finish.type!=="hem")continue;
+      const edges=(finish.edges ?? [finish.edge]).map(i=>panel.edges[i] ?? []);
+      const length=edges.reduce((total,edge)=>total+edge.reduce((d,node,i)=>
+        i ? d+span(node.index,edge[i-1].index) : d,0),0);
+      const width=cuff ? finish.height ?? 5 : finish.depth ?? 2;
+      const reach=Math.min(11,4+width*(finish.style==="double" ? 2 : 1));
+      for(const edge of edges)for(let i=2;i<edge.length;i++){
+        const a=edge[i].index;
+        for(let j=i-2;j>=Math.max(0,i-4);j--){
+          const b=edge[j].index, d=span(a,b);
+          if(d>reach && j<i-2)break;
+          if(d<.05 || cuff && d>length*.4)continue;
+          const rest=cuff ? length/Math.PI*Math.sin(Math.PI*d/length) : d;
+          springs.push(xy(a),xy(b),rest);
+        }
+      }
+    }
+  }
+  return new Float64Array(springs);
+}
+
 // All lengths here are pattern centimetres. The lengths of warp, weft and
 // diagonal edges are taken from the paper, never from their arranged 3D pose.
 export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides) {
@@ -186,7 +218,8 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
       rest[k]+=extra*chart.radial.x; rest[k+1]+=extra*chart.radial.y; rest[k+2]+=extra*chart.radial.z;
     }
   }
-  const fasteners=garmentFasteners(panels,draft?.finishLinks,rest);
+  let fasteners=garmentFasteners(panels,draft?.finishLinks,rest);
+  let folds=foldedBorders(panels,d.s?.customPieces);
   const sewingGuides = [];
   for (const seam of d.s?.customSeams ?? draft?.customSeams ?? []) {
     const reverse = sew(edges.get(seam.a.pieceId)?.[seam.a.edge], edges.get(seam.b.pieceId)?.[seam.b.edge],
@@ -315,6 +348,7 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
     time = 0;
     supportNormal.fill(0);
     for (const panel of stiffened) panel.reset();
+    fasteners.reset();
     joined.fill(0);
     openPaired.fill(0);
     for (const [a,b] of pairs) { openPaired[a/3]++; openPaired[b/3]++; }
@@ -340,6 +374,7 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
         applyDistances(positions,longRange,stretchStiffness,true);
         applyDistances(positions,lengths,stretchStiffness);
         applyDistances(positions,bends,bendStiffness);
+        applyDistances(positions,folds,Math.min(.55,bendStiffness*6));
         for (const panel of stiffened) panel.constrain(positions);
         applyStitches(positions,seams);
         if (release < 1) {
@@ -367,5 +402,10 @@ export function createStudioCloth(draft, mounts, d, body, collide, getLegGuides)
     updateGeometry();
   }
   reset();
-  return {panels,sewingGuides,step,reset,fasten:fasteners.configure,grab:grip.grab,moveGrab:grip.move,releaseGrab:grip.release};
+  return {panels,sewingGuides,step,reset,get draped(){return time>0;},
+    replaceFinishes(links,pieces){
+      fasteners=garmentFasteners(panels,links,rest);
+      folds=foldedBorders(panels,pieces);
+    },
+    fasten:pieces=>fasteners.configure(pieces),grab:grip.grab,moveGrab:grip.move,releaseGrab:grip.release};
 }

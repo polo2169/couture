@@ -68,7 +68,8 @@ export function finishCutLayout(draft, origins, selection, artwork, reserved=[])
   const sides=[[host.x+host.w+gap,middle],[host.x-width-gap,middle]];
   if(midX<host.x+host.w/2)sides.reverse();
   const candidates=mark?.type==="pocket" || mark?.type==="fly" ? [...sides,above] : [above,...sides];
-  candidates.push([center,host.y+host.h+gap]);
+  const below=[center,host.y+host.h+gap];
+  if(mark?.type==="cuff")candidates.unshift(below);else candidates.push(below);
   const [x,y]=candidates.find(([x,y])=>occupied.every(b=>
     x+width+1<b.x || x>b.x+b.w+1 || y+height+1<b.y || y>b.y+b.h+1)) ??
     [center,Math.min(artwork.y,...occupied.map(b=>b.y))-height-gap];
@@ -83,7 +84,7 @@ export function finishCutLayout(draft, origins, selection, artwork, reserved=[])
 export function visibleFinishCuts(draft,origins,selection,artwork) {
   const groups=[], reserved=[], seen=new Set();
   for(const cut of draft?.pieces ?? []) {
-    if(!cut.collarPaper)continue;
+    if(!cut.collarPaper && !cut.cuffPaper)continue;
     const ref={pieceId:cut.finishSource,finishId:cut.finishId};
     const key=ref.pieceId+":"+ref.finishId;
     if(seen.has(key))continue;

@@ -59,7 +59,7 @@ function reshapeCorner(project,piece,index,operation,distance) {
   const mapChain=edges=>edges.flatMap((e,j)=>e===before && (edges[j+1]===index || edges.length===count)
     ? [edge(e),...newEdges] : [edge(e)]);
   if (piece.finishes) next.finishes=piece.finishes.map(f=>{
-    if (!["hem","collar","topstitch","zipper"].includes(f.type)) return f;
+    if (!["hem","cuff","collar","topstitch","zipper"].includes(f.type)) return f;
     const edges=f.edges ?? [f.edge];
     const {edge:old,...rest}=f;
     return {...rest,edges:mapChain(edges)};

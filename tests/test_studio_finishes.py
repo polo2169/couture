@@ -22,6 +22,95 @@ def drawing(*finishes):
 
 
 class StudioFinishTests(unittest.TestCase):
+    def test_cuff_paper_matches_sleeve_and_has_its_own_fabric_and_marks(self):
+        for style, ratio in (("band", 1), ("rib", .8)):
+            p = drawing({"type":"cuff", "edge":2, "height":4.5, "style":style, "ratio":ratio,
+                         "rows":2, "threadColor":"#B07041", "stitchLength":.35})
+            p["settings"]["pieceFabrics"] = {"fabric/front:fin-0-cuff":{"kind":"satin","color":"#b3a896"}}
+            validate_fabric(p["settings"], None)
+            draft = custom_pattern(p)
+            owner = draft["pieces"][0]
+            cuff = next(cut for cut in draft["pieces"] if "cuffPaper" in cut)
+            self.assertAlmostEqual(max(pt[0] for pt in cuff["seam"]), 32*ratio)
+            self.assertEqual(max(pt[1] for pt in cuff["seam"]), 9)
+            self.assertEqual(cuff["cuffPaper"], {"height":4.5,"length":32*ratio})
+            self.assertEqual(sum(m["type"]=="notch" for m in cuff["marks"]), 3)
+            self.assertEqual(sum(m.get("printRole")=="stitch" for m in cuff["marks"]), 2)
+            mark, = owner["finishMarks"]
+            self.assertEqual(mark["cutId"], cuff["id"])
+            self.assertEqual(mark["threadColor"], "#b07041")
+            self.assertEqual(mark["stitchLength"], .35)
+            self.assertEqual(len(mark["stitchOffsets"]), 2)
+            self.assertTrue(render_pattern_pdf(p).startswith(b"%PDF-"))
+        with self.assertRaisesRegex(ValueError, "existe déjà"):
+            custom_pattern(drawing({"type":"cuff","edge":2}, {"type":"hem","edge":2}))
+
+    def test_buttoned_cuff_keeps_tab_outside_the_sleeve_length(self):
+        cuff = {"type":"cuff","edge":2,"style":"buttoned","overlap":3,"diameter":1.3}
+        project = drawing(cuff)
+        draft = custom_pattern(project)
+        cut = next(p for p in draft["pieces"] if p.get("cuffPaper"))
+        self.assertEqual(cut["cuffPaper"]["length"], 35)
+        self.assertEqual([m["points"][0][0] for m in cut["marks"] if m["type"]=="notch"], [8,16,24,32])
+        button, hole = [m for m in cut["marks"] if m.get("printRole") in ("button","buttonhole")]
+        self.assertEqual(button["center"], [1.5,2.5])
+        self.assertEqual(hole["points"], [[32.7,2.5],[34.3,2.5]])
+        mark = next(p for p in draft["pieces"] if p["id"]=="front")["finishMarks"][0]
+        self.assertEqual(mark["slit"], hole["points"])
+        track = next(m for m in cut["marks"] if m.get("printRole")=="stitch")["points"]
+        self.assertEqual(mark["cuffStitches"], [track])
+        self.assertEqual(track[0], track[-1])
+        self.assertTrue(render_pattern_pdf(project).startswith(b"%PDF-"))
+        with self.assertRaisesRegex(ValueError, "croisure"):
+            custom_pattern(drawing({**cuff,"diameter":2.9}))
+
+    def test_double_hem_replaces_allowance_once_and_leaves_lining_intact(self):
+        p = drawing({"type":"lining"}, {"type":"hem","edge":2,"depth":3,"style":"double","turnUnder":1.2,"rows":2})
+        for margin in (.5, 1, 2):
+            p["settings"]["allowance"] = margin
+            draft = custom_pattern(p)
+            front = draft["pieces"][0]
+            lining = next(x for x in draft["pieces"] if x.get("material")=="lining")
+            self.assertAlmostEqual(max(y for x,y in front["points"]), 44.2)
+            self.assertAlmostEqual(max(y for x,y in lining["points"]), 40+margin)
+            paths = front["finishMarks"][-1]["paths"]
+            self.assertEqual([m["role"] for m in paths], ["fold","fold","stitch","stitch"])
+            self.assertEqual(paths[1]["points"][0][1],43)
+
+    def test_mandarin_stand_and_italian_collar_are_separate_cuts(self):
+        for shape in ("mandarin", "spread", "point", "round", "straight"):
+            draft = custom_pattern(drawing({"type":"collar","edge":0,"height":3,"shape":shape,"rows":2}))
+            trims = [part for part in draft["pieces"] if "collarPaper" in part]
+            self.assertEqual(len(trims), 1 if shape in ("mandarin", "straight") else 2)
+            mark, = draft["pieces"][0]["finishMarks"]
+            self.assertEqual(mark.get("standOnly",False), shape=="mandarin")
+            self.assertEqual(sum(m.get("printRole")=="stitch" for part in trims for m in part["marks"]), 2)
+            if shape=="mandarin":
+                self.assertTrue(all(s[1]==0 for s in mark["collarProfile"]))
+                self.assertTrue(mark["cutId"].endswith("-stand"))
+            if shape=="spread":
+                self.assertGreater(abs(mark["collarProfile"][0][2]), 3)
+
+    def test_vertical_slits_follow_the_paired_row_and_validate_overlap(self):
+        button = {"type":"button","position":[8,7],"buttonMaterial":"pearl","thickness":.24,
+                  "sewing":"cross","threadColor":"#E1D7C8","count":3,"holeLength":2,
+                  "slitDirection":"vertical","target":{"pieceId":"back","position":[9,5]}}
+        front, back = custom_pattern(drawing(button))["pieces"]
+        self.assertEqual(front["finishMarks"][0]["threadColor"],"#e1d7c8")
+        self.assertEqual(front["finishMarks"][1]["sewing"],"cross")
+        self.assertEqual(front["finishMarks"][1]["thickness"],.24)
+        self.assertEqual(back["finishMarks"][1]["paths"][0]["points"],[[9,9],[9,11]])
+        for bad in ({"spacing":2},{"buttonMaterial":"invalid"},{"thickness":2},{"threadColor":"x"}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                custom_pattern(drawing({**button,**bad}))
+
+    def test_invalid_folding_settings_are_rejected(self):
+        for f in ({"type":"hem","style":"double","depth":1,"turnUnder":2},
+                  {"type":"hem","style":"turnup","rows":True},{"type":"cuff","rows":3},
+                  {"type":"cuff","style":"rib","ratio":.5},{"type":"collar","stitchLength":0}):
+            with self.subTest(f=f), self.assertRaises(ValueError):
+                custom_pattern(drawing({**f,"edge":2}))
+
     def test_edge_zipper_walks_opposite_contours_and_prints_each_tape(self):
         project = drawing({"type":"zipper", "edges":[1], "target":{"pieceId":"back", "edges":[3,4]},
                            "zipPosition":.35})

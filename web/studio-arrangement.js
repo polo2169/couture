@@ -67,6 +67,17 @@ function wrappedArrangement(piece,mount,d,body) {
   const across = side.clone().multiplyScalar(Math.cos(direction)).addScaledVector(forward,-Math.sin(direction));
   const pelvic = !limb && (mount.level === "waist" || mount.level === "hip");
   const around = pelvic ? arcRows(body) : null;
+  // A constant biceps radius only wraps half of a narrow wrist. The
+  // underarm seam would then close across the forearm instead of behind it.
+  const longSleeve=limb && height>d.armLength*.55;
+  const hem=longSleeve ? xs.filter((_,i)=>ys[i]>=top+height-1) : [];
+  const width=hem.length>1 ? Math.max(...hem)-Math.min(...hem) : 0;
+  // Leave a narrow gap between both edges for sewing. A flared cuff
+  // should not be wrapped twice around the wrist.
+  const wristRadius=longSleeve ? Math.max(d.wrist/tau+.7,(width || d.wrist+7)/(tau*.9)) : radius;
+  const forearm=longSleeve ? forearmBend.clone().add(down) : null;
+  const forearmSide=longSleeve ? forward.clone().cross(forearm).normalize() : null;
+  const forearmFront=longSleeve ? forearm.clone().cross(forearmSide).normalize() : null;
   function at(p) {
     if (pelvic) {
       // An arrangement surface around the hips opens into a cone below the
@@ -76,15 +87,21 @@ function wrappedArrangement(piece,mount,d,body) {
       const angle = around(direction,sampleY,Math.min(offset,mount.ease),p.x-center+mount.x);
       return body.coords(angle,sampleY,offset).setY(y).addScaledVector(radial,mount.ease);
     }
-    const angle = direction+(p.x-center+mount.x)/radius;
+    const depth=p.y-top+mount.y;
+    const taper=longSleeve ? Math.min(1,Math.max(0,(depth/d.armLength-.29)/.62)) : 0;
+    const localRadius=radius+(wristRadius-radius)*taper;
+    const angle=direction+(p.x-center+mount.x)/localRadius;
     // Set the inward arc below the arm root before sewing. This keeps the
     // underarm edges in the space between trunk and arm. The tilt fades
     // towards the hem so a sleeve starts square to the upper-arm axis.
-    const blend = 1 - Math.min(1,Math.max(0,((p.y-top)/height-.50)*2));
+    const blend = 1 - Math.min(1,Math.max(0,((p.y-top)/(longSleeve ? d.armLength*.43 : height)-.50)*2));
     const scooped = limb ? d.biceps*.18*blend*(1-Math.sin(angle)*Math.sign(origin.x)) : 0;
     const length=p.y-top+mount.y+scooped;
+    const bend=longSleeve ? Math.min(1,Math.max(0,(length-elbowDistance+4)/8)) : 0;
+    const xAxis=bend ? side.clone().lerp(forearmSide,bend).normalize() : side;
+    const zAxis=bend ? forward.clone().lerp(forearmFront,bend).normalize() : forward;
     const position=origin.clone().addScaledVector(down,length)
-      .addScaledVector(side,radius*Math.sin(angle)).addScaledVector(forward,radius*Math.cos(angle))
+      .addScaledVector(xAxis,localRadius*Math.sin(angle)).addScaledVector(zAxis,localRadius*Math.cos(angle))
       .addScaledVector(radial,mount.ease);
     // Continue along the fitted forearm after the elbow when placing a cuff
     // or a long sleeve. The wrist lies forward of the upper-arm cylinder.

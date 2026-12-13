@@ -13,7 +13,7 @@ export function transformFinishes(finishes, map) {
 
 export function remapFinishEdges(finishes, edgeMap) {
   return finishes.flatMap(f => {
-    if (!["hem","collar","topstitch","zipper"].includes(f.type)) return [f];
+    if (!["hem","cuff","collar","topstitch","zipper"].includes(f.type)) return [f];
     const edges=[...new Set((f.edges ?? [f.edge]).flatMap(edgeMap))];
     if (!edges.length) return [];
     const {edge,...rest}=f;

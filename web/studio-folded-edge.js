@@ -1,12 +1,13 @@
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Line, Mesh, Vector3 } from "three";
 import { sampleAttribute } from "./studio-paper-anchor.js";
+import { stitchTrack } from "./studio-thread.js";
 
 const lerp = (a,b,t) => [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
 
 // Each column follows one station along the sewn edge. The hem is turned to
 // the wrong side of the panel. The collar extends from the neckline and rolls
 // around the internal line of its own paper pattern.
-export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabric, collider) {
+export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabric, collider, stitchMaterial) {
   const hem = mark.type === "hem";
   const seam = mark.paths.find(p=>p.role===(hem ? "fold" : "neckline"))?.points;
   const priorFold = mark.paths.find(p=>p.role==="fold")?.points;
@@ -15,7 +16,12 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
     ? priorFold?.map((outer,i)=>lerp(seam[i],outer,-1)) : null);
   if (!seam || !guide || seam.length!==guide.length || seam.length<2) return null;
   const width = hem ? mark.depth : mark.height ?? Math.hypot(seam[0][0]-guide[0][0],seam[0][1]-guide[0][1]);
-  const rows = hem ? [-1,-.75,-.5,-.25,0,.42,.85,1] : [0,.50,.84,.94,1,1.06,1.16,1.5,1.75,2];
+  const turnup=hem && mark.style==="turnup";
+  const secondTurn=hem && mark.style==="double" && mark.turnUnder;
+  const rows = hem ? [-1,-.75,-.5,-.25,0,.2,.42,.62,.85,1]
+    : mark.standOnly ? [0,.12,.35,.6,.85,1] : [0,.50,.84,.94,1,1.06,1.16,1.5,1.75,2];
+  const lip=rows.length-1;
+  if(secondTurn)rows.push(1,1,1,1-secondTurn/width*.5,1-secondTurn/width);
   const profile = mark.collarProfile;
   const stations = [];
   const runs=seam.slice(1).map((b,i)=>Math.hypot(b[0]-seam[i][0],b[1]-seam[i][1]));
@@ -25,7 +31,7 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
   for (let i=1;i<seam.length;i++) {
     const a=seam[i-1], b=seam[i], run=runs[i-1];
     if(!run)continue;
-    const count=Math.max(1,Math.ceil(run/1.4));
+    const count=Math.max(1,Math.ceil(run/(hem ? .75 : .5)));
     const fractions=Array.from({length:count},(_,j)=>(j+1)/count);
     if(!stations.length)fractions.unshift(0);
     if(profile) {
@@ -79,7 +85,7 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
   geo.setAttribute("uv",new BufferAttribute(new Float32Array(uv),2));
   geo.setAttribute("uv1",new BufferAttribute(new Float32Array(uv1),2));
   const mesh=new Mesh(geo,standMaterial ? [standMaterial,fabric] : fabric);
-  mesh.name=hem ? "Rentré d’ourlet" : "Col et tombant";
+  mesh.name=hem ? turnup ? "Revers extérieur" : "Rentré d’ourlet" : mark.standOnly ? "Col mao" : "Col et tombant";
   mesh.frustumCulled=false; mesh.userData.finishPart=true;
   const lines=[];
   function rail(row,material,label) {
@@ -89,9 +95,9 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
     const line=new Line(g,material); line.name=label; line.frustumCulled=false;
     mesh.add(line); lines.push({row,pos:linePos,g});
   }
-  if (hem) rail(rows.indexOf(.85),thread,"Piqûre sur l’envers");
+  if (hem && !turnup && mark.rows!==0) rail(rows.indexOf(.85),thread,"Piqûre sur l’envers");
   if (standMaterial) rail(rows.indexOf(1),thread,"Assemblage pied et tombant");
-  rail(rows.length-1,edge,hem ? "Bord rentré" : "Bord du tombant");
+  rail(lip,edge,hem ? "Bord rentré" : mark.standOnly ? "Haut du col" : "Bord du tombant");
   const endLines=[];
   if(!hem) {
     const ends=[];
@@ -108,7 +114,43 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
   const shoulders=mark.shoulders?.map(p=>bind(p));
   const center=new Vector3(), radial=new Vector3(), upright=new Vector3(0,1,0), clothNormal=new Vector3();
   const before=new Vector3(), after=new Vector3(), fairing=new Vector3(), guideNormal=new Vector3();
+  const stitching=[];
+  if(stitchMaterial && (!hem || turnup)){
+    const distances=stations.map(s=>s.distance);
+    for(let row=0;row<mark.rows;row++){
+      const samples=stations.map((station,i)=>{
+        const depth=mark.standOnly ? station.stand : station.drop;
+        const inset=Math.min(.65,(.25+.4*row)/Math.hypot(depth,station.advance));
+        const target=turnup ? .85-row*Math.min(.4/width,.35) : rows[lip]-inset;
+        let end=lip;
+        while(end>1 && rows[end-1]>target)end--;
+        const mix=(target-rows[end-1])/(rows[end]-rows[end-1]);
+        return {index:i*stride+end,mix};
+      });
+      const other=new Vector3(), scratch=new Vector3();
+      function at(attribute,i,v) {
+        const {index,mix}=samples[i];
+        return v.fromBufferAttribute(attribute,index-1).lerp(scratch.fromBufferAttribute(attribute,index),mix);
+      }
+      const track=stitchTrack(distances,mark.stitchLength,stitchMaterial,(a,b,t,p,n)=>{
+        at(pos,a,p).lerp(at(pos,b,other),t);
+        at(geo.attributes.normal,a,n).lerp(at(geo.attributes.normal,b,other),t).normalize();
+        // Front and back neckline sections can have opposite winding.
+        sampleAttribute(surface.attributes.normal,stations[a].anchors[0],other);
+        if(n.dot(other)<0)n.negate();
+      });
+      mesh.add(track.mesh);
+      stitching.push(track);
+    }
+  }
+  function refresh(){
+    pos.needsUpdate=true;
+    geo.computeVertexNormals();
+    for(const track of stitching)track.update();
+  }
   let sharedNeck;
+  const frontMid=new Vector3(),sideAxis=new Vector3(),forward=new Vector3(),rollPoint=new Vector3();
+  const leafAxis=new Vector3(),rollNormal=new Vector3(),rollTangent=new Vector3();
   // An interfaced stand spans several cloth triangles. Estimate its direction
   // across a measured length of the neckline, including on an unevenly
   // sampled Bézier curve and at the end of a button placket.
@@ -127,7 +169,16 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
   const angle=(mark.foldAngle ?? 155)*Math.PI/180;
   function update() {
     const {position,normal:normals}=surface.attributes;
-    const assembled=sharedNeck?.(center) ?? 0;
+    const assembled=sharedNeck?.(center,frontMid,sideAxis) ?? 0;
+    // Interfacing smooths the roll between the two shoulders and the top
+    // of the placket. Keep the mounting line attached particle by particle.
+    const shoulderRadius=sideAxis.length();
+    const neckDepth=forward.subVectors(frontMid,center).setY(0).length();
+    const roll=assembled && neckDepth>1 && shoulderRadius>1 ? assembled : 0;
+    if(roll){
+      sideAxis.normalize();
+      forward.projectOnPlane(sideAxis).normalize();
+    }
     if(shoulders && !mark.splitFront) {
       sampleAttribute(position,shoulders[0],center);
       sampleAttribute(position,shoulders[1],point);
@@ -138,7 +189,7 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
       if (hem) {
         sampleAttribute(position,anchors[0],base);
         sampleAttribute(normals,anchors[0],normal).normalize();
-        sampleAttribute(position,anchors.at(-1),outward).subVectors(base,outward).projectOnPlane(normal).normalize();
+        sampleAttribute(position,anchors[lip],outward).subVectors(base,outward).projectOnPlane(normal).normalize();
       } else {
         sampleAttribute(position,anchors[0],base);
         sampleAttribute(normals,anchors[0],normal).normalize();
@@ -194,6 +245,25 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
           tangent.sub(point).projectOnPlane(clothNormal).normalize();
         }
       }
+      leafAxis.copy(outward);
+      if(roll){
+        const section=mark.collarSection===0 ? 1 : -1;
+        const t=section===1 ? stations[i].distance/total : 1-stations[i].distance/total;
+        const angle=t*Math.PI/2, u=Math.sin(angle), v=Math.cos(angle);
+        const amount=roll*Math.min(1,(1-t)*4);
+        rollPoint.copy(center).addScaledVector(sideAxis,.18+(shoulderRadius-.18)*u)
+          .addScaledVector(forward,(neckDepth-.15)*v);
+        rollPoint.y=frontMid.y+(center.y-frontMid.y)*u**1.6+stand*(1.18-.24*u);
+        rollNormal.copy(sideAxis).multiplyScalar(u).addScaledVector(forward,v);
+        rollTangent.copy(sideAxis).multiplyScalar(v*section).addScaledVector(forward,-u*section);
+        // Only the roll and leaf are eased. Each front keeps its sewing line
+        // and separates normally once the two button plackets move apart.
+        fairing.lerp(rollPoint.sub(base).addScaledVector(outward,-stand),amount);
+        normal.lerp(rollNormal,amount).normalize();
+        tangent.lerp(rollTangent,amount).normalize();
+        leafAxis.lerp(upright,amount).normalize();
+        clothNormal.lerp(rollNormal,amount).normalize();
+      }
       for (let j=0;j<stride;j++) {
         const s=rows[j];
         if (hem) {
@@ -203,8 +273,13 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
           sampleAttribute(position,anchors[j],point);
           sampleAttribute(normals,anchors[j],normal).normalize();
           const turn=(Math.min(0,s)+1)*Math.PI;
-          point.addScaledVector(normal,-radius*(1-Math.cos(turn)))
+          point.addScaledVector(normal,(turnup ? 1 : -1)*radius*(1-Math.cos(turn)))
             .addScaledVector(outward,radius*Math.sin(turn));
+          if(secondTurn && j>lip){
+            const bend=Math.min(1,(j-lip)/3)*Math.PI;
+            point.addScaledVector(normal,.5*radius*(1-Math.cos(bend)))
+              .addScaledVector(outward,-.5*radius*Math.sin(bend));
+          }
         } else {
           const leaf=Math.max(0,s-1), offset=leaf*drop;
           const travel=(s-1)*(s<1 ? stand : drop);
@@ -212,7 +287,8 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
           const blend=radius>0 && Math.abs(travel)<radius ? (travel+radius)**2/(4*radius) : offset;
           const roll=radius>0 ? Math.max(0,1-Math.abs(travel)/radius)**2*radius*.5*(1-Math.cos(angle)) : 0;
           const thickness=.08*Math.min(1,offset*2)*(1-Math.cos(angle));
-          point.copy(base).addScaledVector(outward,stand+travel+(Math.cos(angle)-1)*blend)
+          point.copy(base).addScaledVector(outward,stand+travel-offset)
+            .addScaledVector(leafAxis,offset+(Math.cos(angle)-1)*blend)
             .addScaledVector(normal,Math.sin(angle)*blend+thickness+roll)
             .addScaledVector(tangent,leaf*advance)
             .addScaledVector(fairing,Math.min(1,s));
@@ -226,7 +302,7 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
       }
       for (const line of lines) {
         point.fromBufferAttribute(pos,i*stride+line.row);
-        if(hem)point.addScaledVector(normal,-.025);
+        if(hem)point.addScaledVector(normal,turnup ? .015 : -.025);
         line.pos.setXYZ(i,point.x,point.y,point.z);
       }
     }
@@ -235,7 +311,7 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
       attr.array.set(pos.array.subarray(station*stride*3,(station+1)*stride*3));
       attr.needsUpdate=true;
     }
-    pos.needsUpdate=true; geo.computeVertexNormals();
+    refresh();
   }
   const joins=[];
   if(shoulders) {
@@ -250,6 +326,8 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
       const delta=new Vector3(), original=new Vector3();
       joins.push({key:mark.cutId+"/"+key,cutId:mark.cutId,shoulder:key,stride,
         setNeckCenter(fn){if(mark.splitFront)sharedNeck=fn;},
+        placketPoint:mark.splitFront ? out=>mesh.localToWorld(sampleAttribute(surface.attributes.position,
+          stations[mark.collarSection===0 ? 0 : stations.length-1].anchors[0],out)) : null,
         sewnPoint(out){return mesh.localToWorld(sampleAttribute(surface.attributes.position,stations[station].anchors[0],out));},
         toPanelSpace(out){return mesh.worldToLocal(out);},
         read(row,out){return mesh.localToWorld(out.fromBufferAttribute(pos,station*stride+row));},
@@ -265,13 +343,17 @@ export function foldedEdge(surface, mark, bind, fabric, edge, thread, standFabri
             }
           }
         },
-        refresh(){pos.needsUpdate=true;geo.computeVertexNormals();}
+        refresh
       });
     }
     if(mark.collarSection>0)shoulder(mark.collarSection,0);
     if(mark.collarSection<2)shoulder(mark.collarSection+1,stations.length-1);
   }
-  return {mesh,update,standMaterial,collarJoins:joins,dispose(){geo.dispose();for(const line of [...lines,...endLines])line.g.dispose();}};
+  return {mesh,update,standMaterial,collarJoins:joins,dispose(){
+    geo.dispose();
+    for(const line of [...lines,...endLines])line.g.dispose();
+    for(const track of stitching)track.dispose();
+  }};
 }
 
 export function bindCollarShoulders(surfaces) {
@@ -290,7 +372,8 @@ export function bindCollarShoulders(surfaces) {
     if(!left || !right)continue;
     const near=new Vector3(), far=new Vector3();
     const shoulders=[left,right];
-    for(const join of [...left,...right])join.setNeckCenter(out=>{
+    const plackets=shoulders.map(pair=>pair.find(end=>end.placketPoint));
+    for(const join of [...left,...right])join.setNeckCenter((out,front,side)=>{
       let gap=0;
       out.set(0,0,0);
       for(const pair of shoulders) {
@@ -298,6 +381,13 @@ export function bindCollarShoulders(surfaces) {
         out.add(near).add(far);
       }
       join.toPanelSpace(out.multiplyScalar(.25));
+      if(plackets.every(Boolean)){
+        plackets[0].placketPoint(near);
+        plackets[1].placketPoint(far);
+        gap=Math.max(gap,near.distanceTo(far)-1.5);
+        join.toPanelSpace(front.lerpVectors(near,far,.5));
+        join.toPanelSpace(join.sewnPoint(side)).sub(out).setY(0);
+      }
       return Math.max(0,Math.min(1,(6-gap)/3));
     });
   }

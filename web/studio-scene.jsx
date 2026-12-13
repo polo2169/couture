@@ -3,7 +3,7 @@ import { Camera, Crosshair, Focus, Hand, Layers, Minus, Move, Pencil, Plus, Rota
 import {
   Box3, CanvasTexture, DirectionalLight, DynamicDrawUsage, GridHelper, Group,
   HemisphereLight, MathUtils, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, OrthographicCamera, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace,
+  MeshStandardMaterial, OrthographicCamera, PCFShadowMap, Plane, PlaneGeometry, Raycaster, Scene, SRGBColorSpace,
   Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -58,6 +58,8 @@ function makeViewport(host, events) {
   const scene = new Scene(), camera = new OrthographicCamera(-90,90,90,-90,.1,1400);
   const renderer = new WebGLRenderer({antialias:true, alpha:true, powerPreference:"high-performance"});
   renderer.outputColorSpace = SRGBColorSpace;
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=PCFShadowMap;
   renderer.setClearColor(0,0);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   const canvas = renderer.domElement;
@@ -75,6 +77,14 @@ function makeViewport(host, events) {
   controls.enablePan = true;
   const key = new DirectionalLight(0xfffaf3, 2.15);
   key.position.set(-80,120,105);
+  key.castShadow=true;
+  key.shadow.mapSize.set(2048,2048);
+  Object.assign(key.shadow.camera,{left:-75,right:75,top:75,bottom:-75,near:10,far:300});
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias=.08;
+  key.shadow.bias=-.00029;
+  key.shadow.radius=2;
+  key.shadow.intensity=.65;
   const rim = new DirectionalLight(0xe9f1fb, 1.15);
   rim.position.set(65,75,-110);
   const fill = new DirectionalLight(0xfff6eb, .48);
@@ -89,7 +99,7 @@ function makeViewport(host, events) {
   let d, body, collider, skin, legGuides, garment, selection = "", running = false, inView = true;
   let height = 168, floor = -106, frame = 0, last = 0, elapsed = 0, disposed = false;
   let mode="cloth", guidesVisible=false, placementEnabled=false, guide, reading, mounts={};
-  let settleCollars=null;
+  let settleCollars=null, activePoseKey;
 
   function readPoint() {
     events.reading(reading ? surfaces.get(reading.object.userData.pieceId)?.sample(reading) : null);
@@ -151,7 +161,7 @@ function makeViewport(host, events) {
     camera.position.copy(controls.target).add(offset);
     camera.zoom = 1; camera.updateProjectionMatrix(); controls.update(); queue();
   }
-  function frameCloth(finish,point) {
+  function frameCloth(finish,point,index="auto") {
     if (!surfaces.size) return false;
     const box=new Box3();
     const marks=relatedFinishMarks(projectPieces,finish);
@@ -166,6 +176,14 @@ function makeViewport(host, events) {
     if (box.isEmpty()) return false;
     // Inspect the touched button, even when its row spans the whole garment.
     const definition=finish && projectPieces.find(p=>p.id===finish.pieceId)?.finishes?.find(f=>f.id===finish.finishId);
+    if(!point && index!=="all" && ["button","buttonhole"].includes(definition?.type)){
+      const targets=surfaces.get(finish.pieceId)?.details?.pickables.filter(object=>
+        (object.userData.buttonCap || object.name==="Boutonnière brodée") && object.userData.finishId===finish.finishId);
+      if(targets?.length){
+        const target=targets[+index] ?? targets[Math.floor((targets.length-1)/2)];
+        point=new Box3().setFromObject(target,true).getCenter(new Vector3());
+      }
+    }
     if(point && ["button","buttonhole"].includes(definition?.type)){
       const span=Math.max(2.5, (definition.diameter ?? 1.5)*2, (definition.length ?? 1.8)*2);
       box.min.copy(point).addScalar(-span);box.max.copy(point).addScalar(span);
@@ -499,14 +517,15 @@ function makeViewport(host, events) {
     press=null;
   }
 
-  function clearGarment() {
+  function clearGarment(keepCloth=false) {
     settleCollars=null;
     cancelPlacement(); releaseGrab();
     gizmoPanel=null; gizmoFrame=null;
-    for (const surface of surfaces.values()) surface.dispose();
+    for (const surface of surfaces.values()) surface.dispose(keepCloth);
     surfaces.clear();
     if (guide) {scene.remove(guide.lines); guide.dispose(); guide=null;}
-    garment=null; reading=null; drag=null; press=null; canvas.style.cursor="";
+    if(!keepCloth)garment=null;
+    reading=null; drag=null; press=null; canvas.style.cursor="";
     readPoint();
     fabric.clear();
   }
@@ -533,7 +552,9 @@ function makeViewport(host, events) {
     queue();
   }
   let highlightedEdge, highlightedSeam, highlightedFinish, explodedPocket=false, projectPieces=[];
-  function highlight(id,edge,seam,finish,exploded=false) {
+  let cleanView=false;
+  function highlight(id,edge,seam,finish,exploded=false,clean=cleanView) {
+    cleanView=clean;
     if (drag && drag.id!==id) cancelPlacement();
     selection = id;
     highlightedEdge=edge;highlightedSeam=seam;highlightedFinish=finish;explodedPocket=exploded;
@@ -541,7 +562,8 @@ function makeViewport(host, events) {
     for (const [piece,surface] of surfaces) {
       const indices=seam ? [seam.a,seam.b].filter(end=>end.pieceId===piece).map(end=>end.edge)
         : edge?.id===piece ? [edge.index] : [];
-      surface.select(id===piece || indices.length>0,indices,Boolean(seam),finishMarks.get(piece));
+      if(clean)surface.select(false,[],false,null,true);
+      else surface.select(id===piece || indices.length>0,indices,Boolean(seam),finishMarks.get(piece));
       surface.details?.explode(exploded && finish?.pieceId===piece ? finish.finishId : null);
     }
     queue();
@@ -570,6 +592,7 @@ function makeViewport(host, events) {
       d = dimensions(project); body = modelBody(d); floor = mannequinLegLevels(d).floor; height = d.height;
       if (skin) { skin.geometry.dispose(); form.remove(skin); }
       skin = makeAnatomicalMannequin(form, d, {body:skinMaterial}, body);
+      skin.receiveShadow=true;
       clearDrop(); pointsLayer.replaceChildren(); bodyPoints=null; charts=null; fork=mannequinLegLevels(d).crotch;
       const outline=paperAvatar(skin.geometry,body.neckBase);
       events.profileOutline(outline && {...outline,mountAt(id,point,face,anchor){
@@ -586,13 +609,18 @@ function makeViewport(host, events) {
       shadow.position.y = floor-.12; shadow.scale.set(height*.45,height*.27,1);
       resize();
     },
-    pattern(project, draft) {
+    pattern(project, draft, poseKey) {
       if (renderer.getContext().isContextLost()) throw new Error("La vue 3D doit être rouverte.");
-      clearGarment(); last = elapsed = 0;
+      // Finishes live on the panels. Rebuild their display without discarding
+      // the solver positions and velocities when the sewing is unchanged.
+      const keep=Boolean(garment?.draped && poseKey && activePoseKey===poseKey && draft?.pieces?.length);
+      activePoseKey=poseKey;
+      clearGarment(keep); last = elapsed = 0;
       mounts=project.settings?.customMounts ?? {};
       projectPieces=project.settings?.customPieces ?? [];
       if (!draft?.pieces?.length || !body) { queue(); return; }
-      garment = createStudioCloth(draft, project.settings?.customMounts, dimensions(project), body, collider,
+      if(keep)garment.replaceFinishes(draft.finishLinks,projectPieces);
+      else garment = createStudioCloth(draft, project.settings?.customMounts, dimensions(project), body, collider,
         getLegGuides);
       const faces = garment.panels.reduce((total,panel)=>total+panel.geometry.index.count/3,0);
       const subdivisions = faces < 3500 ? 2 : faces < 14000 ? 1 : 0;
@@ -606,7 +634,7 @@ function makeViewport(host, events) {
         if(link.type==="button" && mate)surfaces.get(link.pieceId)?.details?.bindButtonholes(link,mate);
       }
       settleCollars=bindCollarShoulders(surfaces);
-      settleCollars();
+      redrawCloth();
       fasten(project.settings.customPieces);
       guide=sewingGuides(garment,surfaces,draft.finishLinks);
       scene.add(guide.lines); guide.lines.visible=guidesVisible && fabric.visible;
@@ -623,6 +651,26 @@ function makeViewport(host, events) {
       last = elapsed = 0; queue();
     },
     select: highlight, aim, frameBody, frameCloth, colorize, paperPlacement, clearDrop,
+    isolate(finish){
+      const marks=relatedFinishMarks(projectPieces,finish);
+      for(const [id,panel] of surfaces)panel.isolate(Boolean(finish),marks.get(id));
+      floorGrid.visible=!finish;
+      queue();
+    },
+    rememberView(){
+      controls.saveState();
+      return ()=>{controls.reset();queue();};
+    },
+    faceCuff(finish){
+      const button=surfaces.get(finish.pieceId)?.details?.pickables.find(o=>
+        o.userData.finishId===finish.finishId && o.userData.buttonCap);
+      if(!button)return;
+      button.updateWorldMatrix(true,false);
+      const normal=new Vector3(0,1,0).transformDirection(button.matrixWorld);
+      camera.position.copy(controls.target).addScaledVector(normal,330);
+      controls.update();
+      frameCloth(finish);
+    },
     display(next) {
       releaseGrab(); mode=next; reading=null; readPoint();
       for (const surface of surfaces.values()) surface.view(mode);
@@ -691,22 +739,29 @@ function makeViewport(host, events) {
       controls.removeEventListener("change",queue); controls.dispose(); clearGarment();
       skin?.geometry.dispose(); skinMaterial.dispose();
       shadow.geometry.dispose(); shadow.material.map.dispose(); shadow.material.dispose();
-      floorGrid.geometry.dispose(); floorGrid.material.dispose(); renderer.dispose(); renderer.forceContextLoss(); canvas.remove();
+      floorGrid.geometry.dispose(); floorGrid.material.dispose(); key.shadow.dispose(); renderer.dispose(); renderer.forceContextLoss(); canvas.remove();
     },
   };
 }
 
-export function StudioScene({project, draft, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onEditFinish, onError,
+export function StudioScene({project, draft, poseKey, editingFinish=false, running, resetKey, selectedPieceId, selectedEdge, selectedSeam, selectedFinish, onSelectPiece, onSelectFinish, onEditFinish, onError,
   placementEnabled=false, onPlacePiece, showSeams=false, captureRef, exportObjRef, paperDropRef, onProfileOutline, onSewingDirections, avatarOnly=false, fittingEnabled=false}) {
   const host = useRef(null), viewport = useRef(null), callbacks = useRef({}), activeAvatar = useRef(null);
-  const pendingFrame=useRef(null);
+  const pendingFrame=useRef(null), framedEditor=useRef(null), touched=useRef(null);
+  const [rowView,setRowView]=useState("auto");
   const frameKey=selectedFinish ? selectedFinish.pieceId+":"+selectedFinish.finishId : null;
-  function frameGarment(){
-    pendingFrame.current=viewport.current?.frameCloth(selectedFinish) ? null : frameKey;
+  const detail=project?.settings?.customPieces?.find(p=>p.id===selectedFinish?.pieceId)
+    ?.finishes?.find(f=>f.id===selectedFinish.finishId);
+  const isRow=["button","buttonhole"].includes(detail?.type) && detail.count>1;
+  function frameGarment(index=rowView){
+    pendingFrame.current=viewport.current?.frameCloth(selectedFinish,null,index) ? null : frameKey;
   }
   const [error,setError] = useState(""), [attempt,retry] = useState(0), [angle,setAngle] = useState("perspective");
   const [mode,setMode]=useState("cloth"), [reading,setReading]=useState(null), [captureError,setCaptureError]=useState("");
   const [avatarVisible,setAvatarVisible]=useState(true);
+  const [solo,setSolo]=useState(null);
+  const isolated=Boolean(solo && solo===frameKey && editingFinish && mode==="cloth" && detail && detail.type!=="lining" && !avatarOnly);
+  useEffect(()=>{if(!isolated)setSolo(null);},[isolated]);
   const [exploded,setExploded]=useState(false);
   const pocketSelected=project?.settings?.customPieces?.some(p=>p.id===selectedFinish?.pieceId &&
     p.finishes?.some(f=>f.id===selectedFinish.finishId && f.type==="pocket"));
@@ -743,7 +798,10 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         select: id => callbacks.current.onSelectPiece?.(id),
         canSelectFinish:()=>Boolean(callbacks.current.onSelectFinish),
         selectFinish:(piece,id)=>callbacks.current.onSelectFinish?.(piece,id),
-        editFinish:(piece,id)=>callbacks.current.onEditFinish?.(piece,id),
+        editFinish:(piece,id)=>{
+          touched.current=piece+":"+id;
+          callbacks.current.onEditFinish?.(piece,id);
+        },
         profileOutline: shape=>callbacks.current.onProfileOutline?.(shape),
         place: (id,mount) => callbacks.current.onPlacePiece?.(id,mount),
         placing:setPlacementReadout, anchored:()=>setPlacementTool("move"),
@@ -764,17 +822,41 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         viewport.current.avatar(project);
         activeAvatar.current = avatarKey;
       }
-      viewport.current.pattern(project,draft);
+      viewport.current.pattern(project,draft,poseKey);
       report("");
     }
     catch (e) { report(e.message || "Les pièces n’ont pas pu être placées."); }
-  },[avatarKey,draft,placementKey,attempt]);
+  },[avatarKey,draft,placementKey,poseKey,attempt]);
   useEffect(() => {viewport.current?.colorize(project);},[project?.settings?.color,project?.settings?.fabric,project?.settings?.fabricZones,project?.settings?.materialFabrics,project?.settings?.pieceFabrics,attempt]);
   useEffect(()=>{viewport.current?.fasten(project?.settings?.customPieces);},[closuresKey,attempt]);
   useEffect(()=>{if(mode==="lining" && !hasLining)setMode("cloth");},[hasLining,mode]);
   const showExploded=Boolean(exploded && pocketSelected && mode==="cloth" && !avatarOnly);
-  useEffect(() => {viewport.current?.select(selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded);},
-    [selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded,attempt]);
+  useEffect(() => {viewport.current?.select(selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded,editingFinish || fittingEnabled);},
+    [selectedPieceId,selectedEdge,selectedSeam,selectedFinish,showExploded,editingFinish,fittingEnabled,attempt]);
+  // Restore the working camera before framing another finish.
+  useEffect(()=>{
+    const view=viewport.current;
+    if(!isolated || !view)return;
+    const restore=view.rememberView(), previousAngle=angle;
+    if(detail.type==="cuff" && detail.style==="buttoned"){
+      view.faceCuff(selectedFinish);setAngle("free");
+    }else frameGarment();
+    return ()=>{
+      if(view===viewport.current){restore();setAngle(previousAngle);}
+    };
+  },[isolated,frameKey,attempt]);
+  // Reframe once on entry, never on each parameter change or while
+  // dragging the paper control points. Keep the exact button picked in 3D.
+  useEffect(()=>{
+    if(!editingFinish){framedEditor.current=null;setRowView("auto");return;}
+    if(!frameKey || !detail || !draft?.pieces?.length)return;
+    const id=frameKey+"/"+detail.type;
+    if(framedEditor.current===id)return;
+    framedEditor.current=id;
+    setRowView("auto");
+    if(touched.current!==frameKey)frameGarment("auto");
+    touched.current=null;
+  },[editingFinish,frameKey,detail?.type,draft,attempt]);
   useEffect(()=>{
     if(!pendingFrame.current)return;
     if(pendingFrame.current!==frameKey)pendingFrame.current=null;
@@ -784,8 +866,9 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
   useEffect(() => { viewport.current?.reset(); },[resetKey,attempt]);
   useEffect(() => { viewport.current?.display(mode); },[mode,attempt]);
   const canPlace=Boolean(placementEnabled && onPlacePiece && !running);
-  useEffect(() => {viewport.current?.arrangement(canPlace,showSeams || canPlace,placementTool);},[canPlace,placementTool,showSeams,attempt]);
-  useEffect(() => {viewport.current?.visible(avatarOnly || avatarVisible,!avatarOnly);},[avatarOnly,avatarVisible,attempt]);
+  useEffect(() => {viewport.current?.arrangement(canPlace,!editingFinish && (showSeams || canPlace),placementTool);},[canPlace,placementTool,showSeams,editingFinish,attempt]);
+  useEffect(() => {viewport.current?.visible(avatarOnly || (avatarVisible && !isolated),!avatarOnly);},[avatarOnly,avatarVisible,isolated,attempt]);
+  useEffect(()=>{viewport.current?.isolate(isolated ? selectedFinish : null);},[isolated,selectedFinish,draft,mode,attempt]);
   const selectedName=project?.settings?.customPieces?.find(p=>p.id===selectedPieceId)?.name;
   const selectedMount={...DEFAULT_MOUNT,...project?.settings?.customMounts?.[selectedPieceId]};
   const canGrab=fittingEnabled && running && hand;
@@ -826,7 +909,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
       {!avatarOnly && <select aria-label="Affichage du vêtement" value={mode} onChange={event=>setMode(event.target.value)}>
         <option value="cloth">Tissu</option>{hasLining && <option value="lining">Doublure seule</option>}<option value="wire">Maillage</option><option value="strain">Allongement</option>
       </select>}
-      {!avatarOnly && <button type="button" onClick={()=>setAvatarVisible(v=>!v)} aria-pressed={avatarVisible}
+      {!avatarOnly && !isolated && <button type="button" onClick={()=>setAvatarVisible(v=>!v)} aria-pressed={avatarVisible}
         title={avatarVisible ? "Masquer le mannequin" : "Afficher le mannequin"} aria-label="Afficher le mannequin"><UserRound size={16}/></button>}
       {fittingEnabled && <button type="button" disabled={!running} aria-pressed={canGrab} onClick={()=>setHand(value=>!value)}
         title={running ? "Saisir et tirer le tissu" : "Lancer la simulation pour saisir le tissu"} aria-label="Saisir le tissu"><Hand size={16}/></button>}
@@ -835,6 +918,16 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         title="Cadrer et modifier la finition" onClick={()=>{frameGarment();onEditFinish(selectedFinish.pieceId,selectedFinish.finishId);}}>
         <Pencil size={16}/>
       </button>}
+      {editingFinish && detail && detail.type!=="lining" && mode==="cloth" && !avatarOnly &&
+        <button className="studio-pocket-explode" type="button" title="Isoler la finition" aria-pressed={Boolean(isolated)}
+          onClick={()=>setSolo(isolated ? null : frameKey)}><Layers size={15}/>{isolated ? "Tout afficher" : "Isoler"}</button>}
+      {editingFinish && isRow && !avatarOnly && <select aria-label="Cadrage de la rangée"
+        value={rowView} onChange={e=>{setRowView(e.target.value);frameGarment(e.target.value);}}>
+        <option value="auto">Détail</option><option value="all">Rangée entière</option>
+        {Array.from({length:detail.count},(_,i)=><option key={i} value={i}>
+          {detail.type==="button" ? "Bouton" : "Fente"} {i+1}
+        </option>)}
+      </select>}
       {pocketSelected && !avatarOnly && mode==="cloth" && <button type="button" className="studio-pocket-explode"
         aria-pressed={showExploded} title="Écarter la poche pour voir ses coutures de montage"
         onClick={()=>setExploded(value=>!value)}><Layers size={15}/>Vue éclatée</button>}
@@ -879,7 +972,7 @@ export function StudioScene({project, draft, running, resetKey, selectedPieceId,
         <button type="button" title="Cadrer le mannequin entier" aria-label="Cadrer le mannequin entier" onClick={()=>viewport.current?.frameBody()}><Focus size={16}/></button>
         {!avatarOnly && <button type="button" title={selectedFinish ? "Cadrer la finition en 3D" : "Cadrer le vêtement"}
           aria-label={selectedFinish ? "Cadrer la finition en 3D" : "Cadrer le vêtement"} disabled={!frameKey && !draft?.pieces?.length}
-          onClick={frameGarment}><Scan size={16}/></button>}
+          onClick={()=>frameGarment()}><Scan size={16}/></button>}
       </div>
     </div></>}
   </div>;

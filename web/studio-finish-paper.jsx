@@ -14,7 +14,7 @@ function FinishFootprint({mark}) {
     if(!edge?.length || !inside?.length)return null;
     return <polygon className="studio-finish-footprint" fillRule="evenodd" pointerEvents="none"
       points={pointsAttr([...edge,...inside.slice().reverse()])}>
-      <title>{fold ? "Rentré sur l’envers" : "Ruban de la fermeture"}</title>
+      <title>{fold ? mark.style==="turnup" ? "Revers sur l’endroit" : "Rentré sur l’envers" : "Ruban de la fermeture"}</title>
     </polygon>;
   }
   if(mark.type!=="buttonhole")return null;
@@ -35,7 +35,7 @@ export function FinishMarks({piece,marks,highlight,unit,interactive,onSelect,onE
     const activate=()=>onSelect(ref.pieceId,ref.finishId);
     const active=highlight?.has(mark.id) ?? false;
     const label=mark.paths.find(p=>p.label)?.label || finishLabel(mark);
-    const dash=mark.type==="topstitch" ? (mark.spacing ?? .3)/unit : 0;
+    const dash=mark.type==="topstitch" ? (mark.spacing ?? .3)/unit : (mark.stitchLength ?? 0)/unit;
     const fromPointer=event=>{
       if(event.shiftKey || event.button!==0 || !event.isPrimary)return;
       event.preventDefault();event.stopPropagation();
@@ -56,7 +56,7 @@ export function FinishMarks({piece,marks,highlight,unit,interactive,onSelect,onE
       {mark.paths.map(({role,points,label},j)=><g key={j} data-role={role}>
         {label && <title>{label}</title>}
         {points.length===1 ? <circle cx={points[0][0]} cy={points[0][1]} r={2*unit}/>
-          : <polyline points={pointsAttr(points)} style={dash ? {strokeDasharray:`${dash*.72} ${dash*.28}`} : undefined}/>}
+          : <polyline points={pointsAttr(points)} style={dash && role==="stitch" ? {strokeDasharray:`${dash*.72} ${dash*.28}`} : undefined}/>}
         {interactive && <path d={"M"+pointsAttr(points)} className="studio-finish-hit"
           data-interior={mark.type==="button" || (mark.type==="pocket" && role==="outline")}/>}
       </g>)}
@@ -109,7 +109,7 @@ export function FinishAssemblyPaper({draft,selection,highlights,cuts,origins,uni
       <polygon className="studio-finish-cut" points={pointsAttr(cut.points)}/>
       <polygon className="studio-finish-seam" points={pointsAttr(cut.seam)}/>
       {cut.marks?.filter(m=>m.points?.length).map((mark,i)=><polyline key={i}
-        className="studio-finish-cut-mark" data-role={mark.type} points={pointsAttr(mark.points)}><title>{mark.label}</title></polyline>)}
+        className="studio-finish-cut-mark" data-role={mark.printRole ?? mark.type} points={pointsAttr(mark.points)}><title>{mark.label}</title></polyline>)}
       <text x={box.x+box.w/2} y={box.y+box.h+unit*13} fontSize={10*unit}>{cut.name.split(" · ")[0]}</text>
       {active && cut.collarPaper && finish && <CollarContourControls cut={cut} finish={finish}
         unit={unit} onChange={onContourChange}/>}

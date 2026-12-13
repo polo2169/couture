@@ -60,7 +60,7 @@ def find(db, identity):
         raise HTTPException(404, "Ce projet est introuvable.")
     return record(row)
 
-PDF_EDITION = 7
+PDF_EDITION = 8
 EXPORT_SCHEMA = """CREATE TABLE IF NOT EXISTS exports (
     id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL, pattern_revision TEXT NOT NULL, name TEXT NOT NULL,

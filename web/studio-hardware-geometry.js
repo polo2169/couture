@@ -1,11 +1,11 @@
-import { BufferAttribute, BufferGeometry, CubicBezierCurve3, DynamicDrawUsage, ExtrudeGeometry, LatheGeometry,
-  Mesh, Path, Shape, TubeGeometry, Vector2, Vector3 } from "three";
+import { BufferAttribute, BufferGeometry, CubicBezierCurve3, DataTexture, DynamicDrawUsage, ExtrudeGeometry, LatheGeometry,
+  LinearFilter, Mesh, MeshPhysicalMaterial, Path, Shape, TubeGeometry, Vector2, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { sampleAttribute } from "./studio-paper-anchor.js";
 
 // The shell is one perforated, recessed face with a turned rim. All buttons in
 // a row can share the same shell and thread meshes, including at another size.
-export function sewingButton(holes) {
+export function sewingButton(holes, sewing="parallel") {
   const shape=new Shape();
   shape.absarc(0,0,.445,0,Math.PI*2,false);
   const rows=holes===2 ? [0] : [-.135,.135];
@@ -16,17 +16,48 @@ export function sewingButton(holes) {
       bore.absarc(x,-z,.061,0,Math.PI*2,true);
       shape.holes.push(bore);
     }
-    const a=new Vector3(-.135,.022,z), b=new Vector3(.135,.022,z);
-    strands.push(new TubeGeometry(new CubicBezierCurve3(a,new Vector3(-.13,.098,z),
-      new Vector3(.13,.098,z),b),8,.017,6,false));
+    const other=sewing==="cross" ? -z : z;
+    const lift=sewing==="cross" && z>0 ? .14 : .098;
+    for(const offset of [-.01,.01]){
+      const a=new Vector3(-.135,-.085,z+offset), b=new Vector3(.135,-.085,other+offset);
+      const path=new CubicBezierCurve3(new Vector3(-.135,.042,z+offset),new Vector3(-.13,lift,z+offset),
+        new Vector3(.13,lift,other+offset),new Vector3(.135,.042,other+offset));
+      strands.push(new TubeGeometry(path,12,.011,6,false));
+      for(const end of [a,b]){
+        const top=end.clone().setY(.044);
+        strands.push(new TubeGeometry(new CubicBezierCurve3(end,end,top,top),3,.011,6,false));
+      }
+    }
   }
   const face=new ExtrudeGeometry(shape,{depth:.083,bevelEnabled:false,curveSegments:12});
   face.rotateX(-Math.PI/2).translate(0,-.045,0);
-  const profile=[[.424,-.045],[.485,-.045],[.50,.008],[.493,.069],[.476,.09],[.453,.09],[.434,.076],[.424,.038]];
-  const turned=new LatheGeometry(profile.map(([r,y])=>new Vector2(r,y)),40);
+  const profile=[[.424,-.045],[.473,-.045],[.492,-.033],[.50,.008],[.498,.054],[.49,.077],[.476,.09],
+    [.453,.09],[.434,.076],[.424,.038]];
+  const turned=new LatheGeometry(profile.map(([r,y])=>new Vector2(r,y)),64);
   const rim=turned.toNonIndexed(), shell=mergeGeometries([face,rim]), thread=mergeGeometries(strands);
+  const {position,uv}=shell.attributes;
+  for(let i=0;i<position.count;i++)uv.setXY(i,position.getX(i)+.5,position.getZ(i)+.5);
   for(const temporary of [face,turned,rim,...strands])temporary.dispose();
   return {shell,thread};
+}
+
+export function buttonFinish(color,kind) {
+  const pearl=kind==="pearl", metal=kind==="metal", horn=kind==="horn";
+  const material=new MeshPhysicalMaterial({color,metalness:metal ? .54 : 0,roughness:metal ? .25 : horn ? .45 : .33,
+    clearcoat:pearl ? .55 : .18,clearcoatRoughness:.24,iridescence:pearl ? .32 : 0});
+  if(!horn && !pearl)return material;
+  // Cut shell and horn have continuous grain across the recessed face and rim.
+  const size=96, pixels=new Uint8Array(size*size*4);
+  for(let i=0;i<size*size;i++){
+    const x=(i%size)/size,y=Math.floor(i/size)/size;
+    const wave=Math.sin(19*x+7*y+1.8*Math.sin(x*6-y*5))+Math.sin(34*y+25*x+Math.sin(x*17));
+    const light=horn ? 221+wave*16 : 245+wave*4;
+    pixels.set([light,light-wave*2,light-wave*4,255],4*i);
+  }
+  material.map=new DataTexture(pixels,size,size);
+  material.map.magFilter=material.map.minFilter=LinearFilter;
+  material.map.needsUpdate=true;
+  return material;
 }
 
 export function zipperSlider(){

@@ -5,7 +5,9 @@ import { foldedEdge } from "./studio-folded-edge.js";
 import { patchPocket } from "./studio-patch-pocket.js";
 import { buttonFastened, zipperPosition } from "./studio-closure-state.js";
 import { classicButtonColor } from "./studio-finish-types.js";
-import { sewingButton, zipperSlider, zipperTeeth } from "./studio-hardware-geometry.js";
+import { sleeveCuff } from "./studio-cuff.js";
+import { stitchTrack } from "./studio-thread.js";
+import { buttonFinish, sewingButton, zipperSlider, zipperTeeth } from "./studio-hardware-geometry.js";
 
 const between=(a,b,t)=>a.map((v,k)=>v+(b[k]-v)*t);
 const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
@@ -31,7 +33,11 @@ export function finishSurface(surface, marks, pieceId, collider) {
   const tapeMaterial=new MeshStandardMaterial({color:0x57534c,roughness:.92,side:DoubleSide});
   const buttonMaterials=new Map(), selectedHardware=new Map();
   const buttonShapes=new Map();
-  const sewingThread=new MeshStandardMaterial({color:0xe4ddca,roughness:.9});
+  const threads=new Map();
+  function threadFor(color){
+    if(!threads.has(color))threads.set(color,new MeshStandardMaterial({color:color ?? 0x806344,side:DoubleSide,roughness:.79}));
+    return threads.get(color);
+  }
   const embroidery=new MeshStandardMaterial({color:0xb5a98e,roughness:.84,side:DoubleSide});
   const slit=new MeshStandardMaterial({color:0x322d29,roughness:.97,side:DoubleSide});
   const teethMetal=new MeshStandardMaterial({color:0xc2b7a3,metalness:.38,roughness:.35,flatShading:true,side:DoubleSide});
@@ -52,10 +58,11 @@ export function finishSurface(surface, marks, pieceId, collider) {
     if (!cache.has(key)) cache.set(key,bind(xy,extend));
     return cache.get(key);
   }
-  function geometry(points,height,extend=false) {
+  function geometry(points,height,extend=false,target) {
     const g=new BufferGeometry(), attr=new BufferAttribute(new Float32Array(points.length*3),3).setUsage(DynamicDrawUsage);
     g.setAttribute("position",attr);
-    bindings.push({g,attr,anchors:points.map(pt=>anchor(pt,extend)),height});
+    const at=target?.bind ?? anchor;
+    bindings.push({g,attr,anchors:points.map(pt=>at(pt,extend)),height,support:target?.mesh.geometry});
     return g;
   }
   function stroke(path,material,height,extend) {
@@ -66,6 +73,16 @@ export function finishSurface(surface, marks, pieceId, collider) {
       g.setAttribute("lineDistance",new BufferAttribute(Float32Array.from(points,(pt,i)=>i ? d+=distance(pt,points[i-1]) : 0),1));
     }
     const l=new Line(g,material);l.frustumCulled=false;group.add(l);
+  }
+  function surfaceStitches(path,pitch,color,target) {
+    const at=target?.bind ?? anchor, support=target?.mesh.geometry;
+    const points=sampled(path,target ? .16 : .45), anchors=points.map(pt=>at(pt)), distances=[0];
+    for(let i=1;i<points.length;i++)distances.push(distances[i-1]+distance(points[i-1],points[i]));
+    const track=stitchTrack(distances,pitch ?? .3,threadFor(color),(i,j,t,point,normal)=>{
+      point.copy(read(anchors[i],0,support));normal.copy(n);
+      point.lerp(read(anchors[j],0,support),t);normal.lerp(n,t).normalize();
+    });
+    if(track){(target?.mesh ?? group).add(track.mesh);sewn.push(track);}
   }
   function flyLayer({outline,cutId,name}) {
     if(outline.length<3)return;
@@ -104,7 +121,7 @@ export function finishSurface(surface, marks, pieceId, collider) {
     const mesh=new Mesh(g,tapeMaterial);
     mesh.name="Ruban de fermeture";mesh.frustumCulled=false;mesh.userData.finishPart=true;group.add(mesh);
   }
-  function buttonhole(points){
+  function buttonhole(points,target){
     if(!points || points.length<2)return;
     const [a,b]=[points[0],points.at(-1)], span=distance(a,b);
     if(!span)return;
@@ -125,22 +142,28 @@ export function finishSurface(surface, marks, pieceId, collider) {
         indices.push(k-7,k-6,k,k-7,k,k-1);
       }
     }
-    const g=geometry(locations,heights);g.setIndex([...cloth,...opening]);
+    const g=geometry(locations,heights,false,target);g.setIndex([...cloth,...opening]);
     g.addGroup(0,cloth.length,0);g.addGroup(cloth.length,opening.length,1);g.computeVertexNormals();
     const mesh=new Mesh(g,[embroidery,slit]);mesh.name="Boutonnière brodée";mesh.frustumCulled=false;
-    mesh.userData.finishPart=true;group.add(mesh);
+    mesh.userData.finishPart=true;(target?.mesh ?? group).add(mesh);
+  }
+  function buttonMesh(mark) {
+    const diameter=mark.diameter ?? 1.6, color=mark.color ?? classicButtonColor;
+    const finish=color+mark.buttonMaterial, thickness=mark.thickness ?? diameter*.135;
+    if(!buttonMaterials.has(finish))buttonMaterials.set(finish,buttonFinish(color,mark.buttonMaterial));
+    const count=mark.holes===2 ? 2 : 4, key=count+":"+(mark.sewing ?? "parallel");
+    if(!buttonShapes.has(key))buttonShapes.set(key,sewingButton(count,mark.sewing));
+    const shape=buttonShapes.get(key), b=new Group(),cap=new Mesh(shape.shell,buttonMaterials.get(finish));
+    cap.userData.buttonCap=true;b.add(cap);b.scale.set(diameter,thickness/.135,diameter);
+    cap.name="Bouton à "+count+" trous";
+    const stitched=new Mesh(shape.thread,threadFor(mark.threadColor ?? "#e4ddca"));stitched.name="Fil du bouton";stitched.userData.buttonThread=true;b.add(stitched);
+    b.userData.finishPart=true;
+    return {b,height:.075+thickness/3};
   }
   function button(center,mark) {
-    const diameter=mark.diameter ?? 1.6, color=mark.color ?? classicButtonColor;
-    if(!buttonMaterials.has(color))buttonMaterials.set(color,new MeshStandardMaterial({color,roughness:.38}));
-    const count=mark.holes===2 ? 2 : 4;
-    if(!buttonShapes.has(count))buttonShapes.set(count,sewingButton(count));
-    const shape=buttonShapes.get(count), b=new Group(),cap=new Mesh(shape.shell,buttonMaterials.get(color));
-    cap.userData.buttonCap=true;b.add(cap);b.scale.setScalar(diameter);
-    cap.name="Bouton à "+count+" trous";
-    const stitched=new Mesh(shape.thread,sewingThread);stitched.name="Fil du bouton";stitched.userData.buttonThread=true;b.add(stitched);
-    b.userData.finishPart=true;group.add(b);
-    buttons.push({id:mark.id,b,anchor:anchor(center),direction:mark.axis && anchor(mark.axis),height:.10+diameter*.07});
+    const {b,height}=buttonMesh(mark);
+    group.add(b);
+    buttons.push({id:mark.id,b,anchor:anchor(center),direction:mark.axis && anchor(mark.axis),height});
   }
   function build(mark) {
     if(mark.type==="lining")return;
@@ -150,18 +173,28 @@ export function finishSurface(surface, marks, pieceId, collider) {
       return;
     }
     if(mark.type==="buttonhole"){buttonhole(path("slit"));return;}
-    if(["hem","pocket","collar"].includes(mark.type)) {
+    if(["hem","pocket","collar","cuff"].includes(mark.type)) {
       // Separate front runs of a full collar use the same material for each
       // physical cut, including after selection and changes in the fabric dock.
       const cutId=mark.cutId ?? mark.id, existing=covers.get(cutId);
       const cloth=existing ?? new MeshStandardMaterial({side:DoubleSide,roughness:.88,polygonOffset:true,polygonOffsetFactor:.5,polygonOffsetUnits:1});
       const assembly=mark.type==="pocket" ? patchPocket(surface,mark,anchor,cloth,edge,thread,bind)
-        : foldedEdge(surface,mark,anchor,cloth,edge,thread,covers.get(mark.standCutId),collider);
+        : mark.type==="cuff" ? sleeveCuff(surface,mark,anchor,cloth,threadFor(mark.threadColor),collider,mark.button && buttonMesh(mark.button))
+        : foldedEdge(surface,mark,anchor,cloth,edge,thread,covers.get(mark.standCutId),collider,threadFor(mark.threadColor));
       if(assembly){
         covers.set(cutId,cloth); sewn.push(assembly); group.add(assembly.mesh);
+        // The tab and the sleeve have distinct UVs. Bind the embroidered
+        // slit and perimeter to the folded band after its geometry updates.
+        if(mark.type==="cuff" && mark.button){
+          const target={mesh:assembly.mesh,bind:paperSampler(assembly.mesh.geometry)};
+          buttonhole(mark.slit,target);
+          for(const path of mark.cuffStitches ?? [])surfaceStitches(path,mark.stitchLength,mark.threadColor,target);
+        }
         if(assembly.standMaterial)covers.set(mark.standCutId,assembly.standMaterial);
         if(assembly.explode)pockets.set(mark.id,assembly);
-        if(mark.type==="hem" && path("stitch"))stroke(path("stitch"),thread,.035);
+        if(mark.type==="hem" && mark.style!=="turnup"){
+          for(const {role,points} of paths)if(role==="stitch")surfaceStitches(points,mark.stitchLength,mark.threadColor);
+        }
         return;
       }
       if(!existing)cloth.dispose();
@@ -181,7 +214,10 @@ export function finishSurface(surface, marks, pieceId, collider) {
         const teeth=zipperTeeth(surface,points,mark.type==="zipper" ? path("stitch") : null,mate,anchor,teethMetal);
         if(teeth){group.add(teeth.mesh);sewn.push(teeth);}
         if(!mate)runner(mark.id,sampled(points,1.3));
-      }else stroke(points,role==="stitch" ? stitch : edge,mark.type==="pocket" || mark.type==="collar" ? .22 : .095,mark.type==="collar");
+      }else{
+        stroke(points,role==="stitch" ? stitch : edge,mark.type==="pocket" || mark.type==="collar" ? .22 : .095,mark.type==="collar");
+        if(mark.type==="topstitch" && role==="stitch")surfaceStitches(points,mark.spacing,mark.color);
+      }
     }
   }
   for(const mark of marks){
@@ -190,6 +226,10 @@ export function finishSurface(surface, marks, pieceId, collider) {
     for(const part of group.children.slice(first)) part.traverse(object=>{
       if(!object.isMesh && !object.isLine)return;
       Object.assign(object.userData,{pieceId,finishId:mark.id});
+      if(object.isMesh){
+        object.receiveShadow=true;
+        object.castShadow=object.name!=="Points de surpiqûre";
+      }
       pickables.push(object);
     });
   }
@@ -224,9 +264,9 @@ export function finishSurface(surface, marks, pieceId, collider) {
       object.material=Array.isArray(original) ? original.map(m=>m===slit ? m : m===embroidery ? highlightedHardware(m) : ink) : ink;
     }
   }
-  function read(a,h) {
-    sampleAttribute(surface.attributes.normal,a,n).normalize();
-    return sampleAttribute(surface.attributes.position,a,p).addScaledVector(n,h);
+  function read(a,h,support=surface) {
+    sampleAttribute(support.attributes.normal,a,n).normalize();
+    return sampleAttribute(support.attributes.position,a,p).addScaledVector(n,h);
   }
   const along=new Vector3(),across=new Vector3(),normal=new Vector3(),basis=new Matrix4();
   function updateRunners(){
@@ -292,9 +332,9 @@ export function finishSurface(surface, marks, pieceId, collider) {
   }
   function update(steps,deferButtons=false){
     for (const assembly of sewn) assembly.update(steps);
-    for(const {g,attr,anchors,height} of bindings) {
+    for(const {g,attr,anchors,height,support} of bindings) {
       const varying=Array.isArray(height);
-      anchors.forEach((a,i)=>{read(a,varying ? height[i] : height);attr.setXYZ(i,p.x,p.y,p.z);});
+      anchors.forEach((a,i)=>{read(a,varying ? height[i] : height,support);attr.setXYZ(i,p.x,p.y,p.z);});
       attr.needsUpdate=true;
       if(g.hasAttribute("uv") || g.hasAttribute("normal"))g.computeVertexNormals();
     }
@@ -307,7 +347,8 @@ export function finishSurface(surface, marks, pieceId, collider) {
     for(const material of covers.values()){material.map?.dispose();material.dispose();}
     for(const shape of buttonShapes.values()){shape.shell.dispose();shape.thread.dispose();}
     sliderShape?.body.dispose();sliderShape?.pull.dispose();
-    for(const resource of [thread,edge,slit,embroidery,sewingThread,teethMetal,tapeMaterial,...buttonMaterials.values(),...selectedHardware.values(),runnerMaterial,
+    for(const material of buttonMaterials.values())material.map?.dispose();
+    for(const resource of [thread,edge,slit,embroidery,...threads.values(),teethMetal,tapeMaterial,...buttonMaterials.values(),...selectedHardware.values(),runnerMaterial,
       selectedCloth,selectedLine,...stitchMaterials,...selectedStitches.values()])resource.dispose();
   }
   update();
@@ -315,6 +356,7 @@ export function finishSurface(surface, marks, pieceId, collider) {
     embroidery.color.set(color).multiplyScalar(.77);
     selectedHardware.get(embroidery)?.color.copy(embroidery.color);
     thread.color.set(color).multiplyScalar(.55);
+    threads.get(undefined)?.color.set(color).multiplyScalar(.57);
   }
   return {group,update,covers,fasten,select,pickables,explode,dispose,threadColor,bindButtonholes,fabricPoint,updateButtons,
     collarJoins:sewn.flatMap(a=>a.collarJoins ?? [])};

@@ -271,3 +271,71 @@ test("la poche épouse la courbure du support entre les particules de couture",(
   assert.ok(center.z>1.3,`La poitrine traverse la poche à ${center.z} cm.`);
   trims.dispose();cloth.dispose();
 });
+
+test("le poignet et ses rangs de piqûre suivent le bord de manche sans rester dans la pose initiale",()=>{
+  for(const style of ["band","buttoned","rib"]){
+    const cloth=panel(), buttoned=style==="buttoned";
+    const mark={id:"c",type:"cuff",height:4,style,ratio:style==="rib" ? .88 : 1,cutId:"m:c-cuff",
+      inside:[[12,10],[0,10]],paths:[{role:"mount",points:[[12,12],[0,12]]}],
+      stitchOffsets:[.25,.65],stitchLength:.3,threadColor:"#aa2200",
+      ...(buttoned && {overlap:3,slit:[[12.725,2],[14.275,2]],
+        cuffStitches:[.25,.65].map(x=>[[x,x],[15-x,x],[15-x,4-x],[x,4-x],[x,x]]),
+        button:{diameter:1.25,sewing:"cross",buttonMaterial:"pearl"}})};
+    const trims=finishSurface(cloth,[mark],"m");
+    const band=trims.group.children[0];
+    assert.ok(trims.covers.has("m:c-cuff"));
+    const pos=band.geometry.attributes.position;
+    assert.ok(pos.array.every(Number.isFinite));
+    assert.equal(pos.getY(8),-16);
+    const stitches=band.children.filter(o=>o.name==="Points de surpiqûre");
+    assert.equal(stitches.length,2);
+    assert.equal(stitches[0].material.color.getHexString(),"aa2200");
+    const row=stitches[0].geometry.attributes.position, y=row.getY(0);
+    const button=band.getObjectByName("Bouton à 4 trous");
+    const slot=band.getObjectByName("Boutonnière brodée")?.geometry.attributes.position;
+    if(buttoned){
+      assert.ok(slot && slot.array.every(Number.isFinite));
+      assert.ok(Math.abs(slot.getY(0)+14)<.2);
+      assert.ok(button.material.iridescence>0);
+      assert.ok(Math.abs(button.parent.position.y+14)<.001);
+    }
+    for(let i=0;i<4;i++)cloth.attributes.position.setY(i,cloth.attributes.position.getY(i)+2);
+    trims.update();
+    assert.equal(pos.getY(8),-14);
+    assert.ok(Math.abs(row.getY(0)-y-2)<1e-5);
+    if(buttoned){
+      assert.ok(Math.abs(button.parent.position.y+12)<.001);
+      assert.ok(Math.abs(slot.getY(0)+12)<.2);
+    }
+    trims.dispose();cloth.dispose();
+  }
+});
+
+test("le revers reste sur l’endroit et le double rentré passe derrière le tissu",()=>{
+  const cloth=panel();
+  for(const style of ["turnup","double"]){
+    const mark={id:"h",type:"hem",style,depth:3,turnUnder:1,rows:1,stitchLength:.3,
+      returnEdge:[[0,9],[12,9]],paths:[{role:"fold",points:[[0,12],[12,12]]},{role:"stitch",points:[[0,9.45],[12,9.45]]}]};
+    const details=finishSurface(cloth,[mark]);
+    const lip=details.group.getObjectByName("Bord rentré").geometry.attributes.position;
+    assert.equal(lip.getZ(0)>0,style==="turnup");
+    assert.ok(details.group.getObjectByName("Points de surpiqûre").geometry.attributes.position.array.every(Number.isFinite));
+    details.dispose();
+  }
+  cloth.dispose();
+});
+
+test("la nacre, le métal et la pose du fil restent indépendants à teinte et perçage identiques",()=>{
+  const cloth=panel(),common={type:"button",holes:4,color:"#eaeaea",diameter:1.5};
+  const trims=finishSurface(cloth,[
+    {...common,id:"p",center:[3,3],sewing:"cross",thickness:.25,buttonMaterial:"pearl",threadColor:"#4c778c"},
+    {...common,id:"m",center:[6,6],sewing:"parallel",thickness:.15,buttonMaterial:"metal"},
+  ]);
+  const [pearl,metal]=trims.group.children;
+  assert.ok(pearl.children[0].material.map && metal.children[0].material.metalness>.5);
+  assert.equal(pearl.children[0].material.metalness,0);
+  assert.ok(pearl.scale.y>metal.scale.y);
+  assert.notEqual(pearl.children[1].geometry,metal.children[1].geometry);
+  assert.equal(pearl.children[1].material.color.getHexString(),"4c778c");
+  trims.dispose();cloth.dispose();
+});

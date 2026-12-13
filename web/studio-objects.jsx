@@ -49,7 +49,7 @@ function projectCloths(project, draft) {
 }
 const fabricName = fabric => fabric.name || FABRICS[fabric.kind] || "Échantillon";
 
-const finishIcons={hem:FoldVertical,collar:Shirt,fly:GripVertical,zipper:GripVertical,button:CircleDot,buttonhole:ListMinus,pocket:Pocket,lining:Layers,topstitch:ListMinus};
+const finishIcons={hem:FoldVertical,cuff:FoldVertical,collar:Shirt,fly:GripVertical,zipper:GripVertical,button:CircleDot,buttonhole:ListMinus,pocket:Pocket,lining:Layers,topstitch:ListMinus};
 function FinishProperties({piece,finish,pieces,draft,selectFinish,edit,remove,changeClosure,openFabric}) {
   const support=draft?.pieces.find(p=>p.id===piece.id);
   const cuts=draft?.pieces.filter(p=>p.finishSource===piece.id && p.finishId===finish.id) ?? [];

@@ -182,7 +182,7 @@ function pastePieces(project, payload, layouts, at, fabricOf) {
       }
     }
     for (const itemFabric of item.finishFabrics ?? []) {
-      if (!/^[a-z]+$/.test(itemFabric.material) || !/^:[A-Za-z][A-Za-z0-9-]{0,48}-(pocket|shield|facing|collar|stand|lining)$/.test(itemFabric.suffix)) throw asTextError();
+      if (!/^[a-z]+$/.test(itemFabric.material) || !/^:[A-Za-z][A-Za-z0-9-]{0,48}-(pocket|shield|facing|collar|stand|cuff|lining)$/.test(itemFabric.suffix)) throw asTextError();
       fabrics[itemFabric.material+"/"+id+itemFabric.suffix]=clone(itemFabric.spec);
     }
     return piece;

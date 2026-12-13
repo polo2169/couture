@@ -125,11 +125,12 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
   const error = result?.project === p ? result.error : "";
   // Only cloth geometry, sewing, fabric physics, arrangement or a change of body
   // invalidates a fitting. Archiving notes or preparing a cut preserves the pose.
-  const flatKey = JSON.stringify([s.customSeams,pieces.map(({id,closed,vertices,curves,paper,paperPositions,nativeLiningFor,finishes})=>
-    [id,closed,vertices,curves,paper,paperPositions,nativeLiningFor,finishes?.map(closureGeometry)])]);
-  const geometryKey = JSON.stringify([flatKey,p.profile,p.measures,s.customMounts,s.clothPhysics,pieces.map(piece=>piece.reinforced)]);
-  const sceneDraft = result?.flatKey === flatKey ? result.sceneDraft : null;
-  const canPlay = Boolean(sceneDraft?.pieces?.length && !sceneError);
+  const panelKey = JSON.stringify([s.customSeams,pieces.map(({id,closed,vertices,curves,paper,paperPositions,nativeLiningFor})=>
+    [id,closed,vertices,curves,paper,paperPositions,nativeLiningFor])]);
+  const flatKey = JSON.stringify([panelKey,pieces.map(piece=>piece.finishes?.map(closureGeometry))]);
+  const geometryKey = JSON.stringify([panelKey,p.profile,p.measures,s.customMounts,s.clothPhysics,pieces.map(piece=>piece.reinforced)]);
+  const sceneDraft = result?.panelKey === panelKey ? result.sceneDraft : null;
+  const canPlay = Boolean(result?.flatKey===flatKey && sceneDraft?.pieces?.length && !sceneError);
   const fasteners = pieces.flatMap(piece=>(piece.finishes ?? [])
     .filter(f=>f.target && ["button","fly","zipper"].includes(f.type))
     .map(f=>({piece,finish:f,label:finishLabel(f)+" · "+piece.name})));
@@ -163,7 +164,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
     const edgeIndex=selectedEdge?.id===pieceId ? selectedEdge.index : undefined;
     if(finishId)chooseFinish(pieceId,finishId);
     else {select(pieceId);setTool("select");setMultiSelect(false);setWholePieceRequest(n=>n+1);}
-    setRunning(false);setStarted(false);
+    setRunning(false);
     if(wideDock)setDesktopObjects(true);
     setFinishEditor({pieceId,finishId,edgeIndex,base:p});
     setFinishPreview(null);
@@ -277,7 +278,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
     const controller = new AbortController();
     const timer = setTimeout(() => {
       api("pattern","POST",p,{signal:controller.signal}).then(draft => {
-        if (!controller.signal.aborted) setResult(previous=>({project:p,draft,flatKey,
+        if (!controller.signal.aborted) setResult(previous=>({project:p,draft,flatKey,panelKey,
           sceneDraft:previous?.flatKey===flatKey && previous.sceneDraft ? previous.sceneDraft : draft}));
       }).catch(reason => {
         if (!controller.signal.aborted) setResult({project:p,error:reason.message});
@@ -424,7 +425,7 @@ export function Studio({ws,stepId,navigate,siteNavigation,initialDrawing,draftKe
         <h2><Box size={17}/> Essayage 3D</h2>
         <span className="studio-mode" data-running={running}>{running ? "Simulation en cours" : started ? "Simulation en pause" : "Placement initial"}</span>
       </div>
-        <StudioScene project={viewProject} draft={preview?.draft ?? sceneDraft} running={running} resetKey={resetKey} selectedPieceId={viewPiece} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
+        <StudioScene project={viewProject} poseKey={geometryKey} editingFinish={editingFinish} draft={preview?.draft ?? sceneDraft} running={running} resetKey={resetKey} selectedPieceId={viewPiece} selectedEdge={selectedEdge} selectedSeam={seams[inspectedSeam]}
           selectedFinish={viewFinish} onSelectFinish={tool==="select" && !editingFinish ? chooseFinish : undefined}
           onEditFinish={tool==="select" && !editingFinish ? openFinishEditor : undefined}
           avatarOnly={isAvatar} fittingEnabled={isFitting} placementEnabled={!editingFinish && initialPlacement && isDrawingClosed(selected)} onPlacePiece={place} showSeams={stage.id==="coutures" || isArrange}

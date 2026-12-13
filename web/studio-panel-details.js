@@ -44,7 +44,7 @@ export function positionSide(f,axis,marks) {
   if (marks?.length) {
     xs=marks.flatMap(m=>m.paths.flatMap(path=>path.points.map(p=>p[0])));
   } else if (f.type==='button' || f.type==='buttonhole') {
-    const reach=f.type==='button' ? (f.diameter??1.5)/2 : Math.abs(cos)*(f.length??(f.diameter??1.5)+.3)/2;
+    const reach=f.type==='button' ? (f.diameter??1.5)/2 : Math.abs(f.slitDirection==="vertical"?sin:cos)*(f.holeLength??f.length??(f.diameter??1.5)+.3)/2;
     xs=[0,((f.count??1)-1)*(f.spacing??5)].flatMap(v=>[x(0,v)-reach,x(0,v)+reach]);
   } else {
     const width=f.width??(f.type==='pocket'?12:3), height=f.type==='pocket' ? (f.height??14) : (f.length??14);
@@ -77,7 +77,7 @@ export function edgeFragments(piece,originalEdges,side,axis,marks) {
     const edges=f.edges??[f.edge];
     const mapped=edges.filter(edge=>originalEdges.has(edge)).map(edge=>originalEdges.get(edge));
     if (!mapped.length) continue;
-    if ((f.type==='zipper' || f.type==='collar' && f.otherFront) && mapped.length!==edges.length)
+    if ((f.type==='zipper' || f.type==='cuff' || f.type==='collar' && f.otherFront) && mapped.length!==edges.length)
       throw new Error('La coupe traverse « '+finishLabel(f)+' ». Déplace l’axe ou retire la finition avant de couper.');
     const {edge,...props}=f;
     if (f.type==='hem' || f.type==='topstitch') {

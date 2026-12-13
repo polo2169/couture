@@ -7,7 +7,7 @@ from .garments import _length
 from .pattern import _distance_sq, _number, _offset, _point
 from .collar_contour import STATIONS, contour_offsets, displacement, paper_controls
 
-NAMES = {"hem":"Ourlet", "pocket":"Poche plaquée", "button":"Bouton", "buttonhole":"Boutonnière", "zipper":"Fermeture éclair",
+NAMES = {"hem":"Ourlet", "cuff":"Poignet", "pocket":"Poche plaquée", "button":"Bouton", "buttonhole":"Boutonnière", "zipper":"Fermeture éclair",
          "fly":"Braguette zippée", "collar":"Col droit", "lining":"Doublure", "topstitch":"Surpiqûre"}
 ID = re.compile(r"[A-Za-z][A-Za-z0-9-]{0,48}")
 
@@ -112,6 +112,129 @@ def _parallel(path, offset):
     return result
 
 
+def _stitch_settings(finish, default_rows=1):
+    rows = finish.get("rows", default_rows)
+    if type(rows) is not int or rows not in (0, 1, 2):
+        raise ValueError("Choisissez zéro, un ou deux rangs de piqûre.")
+    pitch = _number(finish, "stitchLength", .3, .1, 1, "La longueur de point")
+    settings = dict(rows=rows, stitchLength=pitch)
+    if "threadColor" in finish:
+        color = finish["threadColor"]
+        if not isinstance(color, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", color):
+            raise ValueError("Choisissez une couleur de fil valide.")
+        settings["threadColor"] = color.lower()
+    return settings
+
+
+def _stitch_note(settings):
+    if not settings["rows"]:
+        return ""
+    count = "un rang" if settings["rows"] == 1 else "deux rangs"
+    return f" Surpiquer {count} au point de {settings['stitchLength']*10:g} mm."
+
+
+def _hem(owner, finish, edge, sign, instructions):
+    depth = _number(finish, "depth", 3, .3, 12, "La profondeur d’ourlet")
+    style = finish.get("style", "single")
+    if style not in ("single", "double", "turnup"):
+        raise ValueError("Choisissez un ourlet simple, un double rentré ou un revers.")
+    stitch = _stitch_settings(finish)
+    first = 0
+    paths = [_path("fold", edge, f"Pli d’ourlet {depth:g} cm")]
+    if style == "double":
+        first = _number(finish, "turnUnder", min(1, depth / 2), .15, depth, "Le premier rentré")
+        paths.append(_path("fold", _parallel(edge, -sign*depth), f"Premier rentré {first:g} cm"))
+        instructions.append(f"Rentrer le bord de {first:g} cm puis de {depth:g} cm sur l’envers. Presser les deux plis.")
+    elif style == "turnup":
+        instructions.append(f"Finir le bord, retourner un revers de {depth:g} cm sur l’endroit et presser.")
+    else:
+        instructions.append(f"Surfiler le bord, rentrer {depth:g} cm vers l’envers suivant la ligne de pli et presser.")
+    if stitch["rows"]:
+        instructions.append(_stitch_note(stitch).strip())
+    else:
+        instructions.append("Maintenir le repli à points invisibles.")
+    for i in range(stitch["rows"]):
+        offset = depth*.85 - i*min(.4, depth*.35)
+        paths.append(_path("stitch", _parallel(edge, sign*offset), "Piqûre de l’ourlet" if not i else "Seconde piqûre"))
+    _publish(owner, finish, paths, depth=depth, style=style, turnUnder=first,
+             returnEdge=_parallel(edge, sign*depth), **stitch)
+    return depth, first
+
+
+def _cuff(owner, finish, edge, sign, allowance, parts, instructions, supplies):
+    height = _number(finish, "height", 5, 1, 15, "La hauteur du poignet")
+    style = finish.get("style", "band")
+    if style not in ("band", "rib", "buttoned"):
+        raise ValueError("Choisissez un poignet droit, boutonné ou en bord-côte.")
+    ratio = _number(finish, "ratio", .9, .6, 1, "Le rapport du bord-côte", unit="") if style == "rib" else 1
+    stitch = _stitch_settings(finish)
+    run = _length(edge)
+    overlap = 0
+    button = None
+    if style == "buttoned":
+        overlap = _number(finish, "overlap", 3, 1.5, 6, "La croisure du poignet")
+        diameter = _number(finish, "diameter", 1.2, .5, 3, "Le diamètre du bouton de manche")
+        if overlap > run/2 or diameter+.7 > overlap or diameter+.6 > height:
+            raise ValueError("Prévoyez une croisure et un poignet assez larges pour la boutonnière.")
+        button = _button_hardware(finish, diameter, "#eee8dd")
+        button.update(diameter=diameter)
+    length = round(run * ratio + overlap, 5)
+    if length < 2:
+        raise ValueError("Le montage du poignet doit mesurer au moins 2 cm.")
+    title = {"band":"Poignet droit", "rib":"Bord-côte", "buttoned":"Poignet boutonné"}[style]
+    outline = [[0,0], [length,0], [length,2*height], [0,2*height]]
+    band = _cut_part(owner, finish, "cuff", title, outline, allowance)
+    band["cuffPaper"] = {"length":length, "height":height}
+    band["marks"].append({"type":"fold", "points":[[0,height],[length,height]], "label":"Pli du poignet"})
+    for i in range(1,4):
+        x = (length-overlap)*i/4
+        band["marks"].append({"type":"notch", "points":[[x,0],[x,.4]], "label":f"Montage {i}/4"})
+    if button:
+        center = [overlap/2, height/2]
+        ring = [_point(center[0]+diameter*.5*math.cos(i*math.tau/32),
+                       center[1]+diameter*.5*math.sin(i*math.tau/32)) for i in range(33)]
+        slot = [_point(length-overlap/2+side*(diameter+.3)/2, height/2) for side in (-1,1)]
+        band["marks"].extend([
+            {"type":"notch", "points":[[run,0],[run,.4]], "label":"Fin du montage"},
+            {"type":"finish", "printRole":"button", "center":center, "diameter":diameter,
+             "label":"Bouton de manche", "points":ring},
+            {"type":"finish", "printRole":"buttonhole", "label":"Boutonnière de manche", "points":slot},
+        ])
+        supplies.append(f"{band['quantity']} bouton(s) de manche de {diameter:g} cm · {owner['name']}")
+    offsets = [min(height*.2, .25) + i*min(.4, height*.3) for i in range(stitch["rows"])]
+    tracks = []
+    for i, offset in enumerate(offsets):
+        track = [[0,offset],[length,offset]]
+        if button:
+            # Return the topstitching around the two finished ends. Keep
+            # both rows clear of the slit even with a narrow overlap.
+            margin = min(offset, (overlap-diameter-.3)*.4*(i+1)/len(offsets))
+            y = min(offset, height*.36*(i+1)/len(offsets))
+            track = [[margin,y],[length-margin,y],[length-margin,height-y],
+                     [margin,height-y],[margin,y]]
+        tracks.append(track)
+        band["marks"].append({"type":"finish", "printRole":"stitch", "points":track,
+                              "label":"Surpiqûre du poignet"})
+    parts.append(band)
+    paths = [_path("mount", edge, f"Montage du poignet · {run:.1f} cm")]
+    inside = _parallel(edge,sign*min(2, height))
+    for i, (a,b) in enumerate(zip(_stations_on_path(edge,4)[1:-1], _stations_on_path(inside,4)[1:-1]), 1):
+        paths.append(_path("notch", [a,_point(*(x+.25*(y-x) for x,y in zip(a,b)))], f"Montage {i}/4"))
+    _publish(owner, finish, paths, height=height, style=style, ratio=ratio, inside=inside,
+             cutId=band["id"], stitchOffsets=offsets, overlap=overlap, button=button,
+             cuffStitches=tracks if button else None, slit=slot if button else None, **stitch)
+    if button:
+        instructions.append(f"Marquer la croisure de {overlap:g} cm au-delà du cran de montage. Plier envers contre envers "
+                            f"à {height:g} cm, finir les petits côtés séparément, retourner et monter la bande sur {run:g} cm. "
+                            f"Broder la boutonnière de {diameter+.3:g} cm sur la patte et coudre le bouton en vis-à-vis."
+                            +_stitch_note(stitch))
+        return title
+    ease = " Étirer le bord-côte entre les crans." if ratio < 1 else ""
+    instructions.append(f"Fermer les petits côtés de la bande de {length:g} cm. Plier envers contre envers à {height:g} cm. "
+                        f"Faire coïncider les quarts et assembler les deux épaisseurs au bas de manche.{ease}"+_stitch_note(stitch))
+    return title
+
+
 def _topstitch(owner, finish, sign, instructions):
     from .custom_pattern import _boundary_spans
     _, edge = _edge_chain(owner, finish)
@@ -210,6 +333,26 @@ def _lining(base, finish, cuts=None):
     return layer
 
 
+def _button_hardware(finish, width, default_color="#655346"):
+    color, holes = finish.get("color",default_color), finish.get("holes",4)
+    if not isinstance(color,str) or not re.fullmatch(r"#[a-fA-F0-9]{6}",color):
+        raise ValueError("Choisissez une couleur de bouton valide.")
+    if type(holes) is not int or holes not in (2,4):
+        raise ValueError("Choisissez un bouton à deux ou quatre trous.")
+    material = finish.get("buttonMaterial", "resin")
+    sewing = finish.get("sewing", "parallel")
+    if material not in ("resin", "pearl", "metal", "horn"):
+        raise ValueError("Choisissez une matière de bouton.")
+    if sewing not in ("parallel", "cross"):
+        raise ValueError("Choisissez un passage de fil parallèle ou en croix.")
+    thickness = _number(finish, "thickness", min(.55, max(.08, width*.14)), .06, min(1, width*.6), "L’épaisseur du bouton")
+    thread = finish.get("threadColor", "#e4ddca")
+    if not isinstance(thread, str) or not re.fullmatch(r"#[a-fA-F0-9]{6}", thread):
+        raise ValueError("Choisissez une couleur de fil valide.")
+    return {"color":color.lower(), "holes":holes, "buttonMaterial":material, "thickness":thickness,
+                "threadColor":thread.lower(), "sewing":sewing if holes==4 else "parallel"}
+
+
 def _button(owner, finish, number, steps, supplies):
     as_button = finish["type"]=="button"
     at = _coordinate_system(finish)
@@ -223,12 +366,13 @@ def _button(owner, finish, number, steps, supplies):
         raise ValueError("L’espacement doit séparer les boutons d’une même rangée.")
     hardware = {}
     if as_button:
-        color, holes = finish.get("color","#655346"), finish.get("holes",4)
-        if not isinstance(color,str) or not re.fullmatch(r"#[a-fA-F0-9]{6}",color):
-            raise ValueError("Choisissez une couleur de bouton valide.")
-        if type(holes) is not int or holes not in (2,4):
-            raise ValueError("Choisissez un bouton à deux ou quatre trous.")
-        hardware = {"color":color.lower(),"holes":holes}
+        hardware = _button_hardware(finish, width)
+        material, holes = hardware["buttonMaterial"], hardware["holes"]
+    vertical = finish.get("slitDirection", "horizontal")
+    if vertical not in ("horizontal", "vertical"):
+        raise ValueError("Choisissez le sens de la boutonnière.")
+    if not as_button and vertical=="vertical" and count>1 and spacing < length+.1:
+        raise ValueError("Les boutonnières se chevauchent. Augmentez l’entraxe.")
     for i in range(count):
         y = i*spacing
         if as_button:
@@ -240,11 +384,13 @@ def _button(owner, finish, number, steps, supplies):
                     paths.append(_path("perforation",eyelet+[eyelet[0]],""))
             hardware["axis"] = at(width*.25,y)
         else:
-            paths = [_path("slit",[at(-length/2,y),at(length/2,y)],f"Boutonnière {number}.{i+1}")]
+            slit = [at(0,y-length/2),at(0,y+length/2)] if vertical=="vertical" else [at(-length/2,y),at(length/2,y)]
+            paths = [_path("slit",slit,f"Boutonnière {number}.{i+1}")]
         _fits(paths[0]["points"],owner,NAMES[finish["type"]])
         _publish(owner,finish,paths,center=at(0,y),diameter=width,**hardware)
     if as_button:
-        supplies.append(f"{count*_placements(owner)[0]} bouton(s) de {width:g} cm à {holes} trous · {owner['name']}")
+        kind = {"resin":"résine", "pearl":"nacre", "metal":"métal", "horn":"corne"}[material]
+        supplies.append(f"{count*_placements(owner)[0]} bouton(s) de {width:g} cm à {holes} trous · {kind} · {owner['name']}")
         steps.append("Reporter les centres sur l’endroit. Coudre les boutons après avoir marqué leur position à travers les boutonnières en vis-à-vis.")
     else:
         steps.append(f"Stabiliser la patte, broder les ouvertures de {length:g} cm et les fendre entre les arrêts.")
@@ -398,7 +544,7 @@ def _neckline_segments(owner, finish, front_edges, front_path, front_inside, pie
 def _collar_parts(owner, finish, allowance, sections, parts, steps):
     from .custom_pattern import _validate_outline
     shape = finish.get("shape", "straight")
-    if shape not in ("straight", "point", "round"):
+    if shape not in ("straight", "point", "round", "spread", "mandarin"):
         raise ValueError("Choisissez une forme de col.")
     height = _number(finish, "height", 3, 1, 12, "La hauteur du pied de col")
     angle = _number(finish, "foldAngle", 155, 0, 180, "L’angle de rabattement", unit="°")
@@ -416,7 +562,16 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
             return {}
         shoulders = [path[0],path[-1]] if i==1 or split else [sections[0][2][-1],sections[2][2][0]]
         return dict(collarSection=i,collarStart=divisions[i]*run,shoulders=shoulders,splitFront=split and i!=1)
-    mount = dict(height=height, foldAngle=angle)
+    stitch = _stitch_settings(finish, 0)
+    mount = dict(height=height, foldAngle=angle, shape=shape, **stitch)
+    def edge_stitches(part, inner, outer):
+        for row in range(stitch["rows"]):
+            offset = .25+row*.4
+            points = []
+            for a,b in zip(inner,outer):
+                fraction = min(.65, offset/max(.01, math.dist(a,b)))
+                points.append(_point(*(v+(u-v)*fraction for u,v in zip(a,b))))
+            part["marks"].append({"type":"finish", "printRole":"stitch", "points":points, "label":f"Surpiqûre du col · rang {row+1}"})
     edits = contour_offsets(finish)
     if shape == "straight":
         run = round(run,5)
@@ -431,6 +586,7 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
         collar = _cut_part(owner, finish, "collar", "Col droit", outline, allowance)
         collar["collarPaper"] = paper_controls("leaf", lambda t: {"point":leaf_point(t),"normal":[0,1]}, ticks)
         collar["marks"] = [{"type":"fold", "points":[[0,height],[run,height]], "label":"Cassure du col"}]
+        edge_stitches(collar, [[run*t,height] for t in ticks], [leaf_point(t) for t in ticks])
         if complete:
             for t,label in [(divisions[1],"Épaule 1"),(middle_back,"Milieu dos"),(divisions[2],"Épaule 2")]:
                 collar["marks"].append({"type":"notch","points":[_point(t*run,0),_point(t*run,.4)],"label":label})
@@ -445,19 +601,23 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
         steps.append(f"Assembler le premier long bord du col à l’encolure sur {run:g} cm. Marquer la cassure à {height:g} cm et rabattre le tombant vers l’endroit. L’angle de rabattement à l’essayage est de {angle:g}°.")
         if split:
             steps.append("Aligner chaque extrémité du col sur le bord de l’ouverture devant et faire correspondre les crans d’épaule et de milieu dos.")
+        if stitch["rows"]:
+            steps.append(_stitch_note(stitch).strip())
         return "Col droit"
 
-    fall = _number(finish, "fallHeight", 5, 1, 16, "La hauteur du tombant")
+    mandarin = shape == "mandarin"
+    fall = 0 if mandarin else _number(finish, "fallHeight", 5, 1, 16, "La hauteur du tombant")
     # Draft the stand along an arc. Its upper line also cuts the leaf,
     # so these two sewing lengths agree even around a rounded end.
     half_angle = min(.24, run / (height + fall) * .06)
     radius = run / (2 * half_angle)
     join_length = run * (1 + height / radius)
-    corner = min(fall * .93, join_length * .24)
-    if shape == "round":
+    corner = min(height*.48 if mandarin else fall*.93, join_length * .24)
+    if shape in ("round","mandarin"):
         end = corner / join_length
         tips = [end*(1-math.cos(math.pi*i/16)) for i in range(8)]
     else:
+        spread = _number(finish, "spread", .68 if shape=="spread" else .32, 0, .95, "L’écartement des pointes", unit="")
         end = min(fall * 1.4 / join_length, .32)
         tips = [end*i/4 for i in range(4)]
     ticks = [*tips, *(end + (1-2*end)*i/16 for i in range(17)), *(1-t for t in reversed(tips))]
@@ -474,44 +634,55 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
         direction = (2*t-1) * half_angle
         nx, ny = math.sin(direction), math.cos(direction)
         left = min(t, 1-t) * join_length
-        if shape == "round":
+        width = height + displacement(edits, "stand", t)[1]
+        if shape in ("round", "mandarin"):
             depth = fall
             if left < corner:
-                depth -= corner - math.sqrt(max(0, corner**2 - (corner-left)**2))
+                inset = corner - math.sqrt(max(0, corner**2 - (corner-left)**2))
+                if mandarin:
+                    width -= inset
+                else:
+                    depth -= inset
             advance = 0
         else:
             tip = max(0, 1 - min(t, 1-t) / end)**2
             depth = fall - min(fall*.24, join_length*.06)*(1-tip)
-            advance = min(fall*.32, join_length*.12) * tip * (-1 if t < .5 else 1)
+            advance = min(fall*spread, join_length*.16) * tip * (-1 if t < .5 else 1)
             if complete:
                 advance = -advance
-        extra, lift = displacement(edits, "leaf", t)
+        extra, lift = (0,0) if mandarin else displacement(edits, "leaf", t)
         advance += extra
         depth += lift
-        width = height + displacement(edits, "stand", t)[1]
-        if width < .1 or depth < .025:
+        if width < .1 or (not mandarin and depth < .025):
             raise ValueError("Le pied et le tombant du col doivent conserver une largeur positive.")
         x, y = radius * (nx + math.sin(half_angle)), radius * (ny - math.cos(half_angle))
         return ([t,depth,advance,width], _point(x,y), _point(x+width*nx,y+width*ny),
                 _point(x+(width+depth)*nx+advance*ny, y+(width+depth)*ny-advance*nx), [nx,ny])
 
-    title = "Col arrondi" if shape == "round" else "Col chemise en pointe"
+    title = {"round":"Col arrondi", "spread":"Col italien", "point":"Col chemise en pointe", "mandarin":"Col mao"}[shape]
     profile, neck, join, outer, _ = [list(row) for row in zip(*(station(t) for t in ticks))]
     _validate_outline(neck + join[::-1], "Pied de col")
-    _validate_outline(join + outer[::-1], title)
-    stand = _cut_part(owner, finish, "stand", "Pied de col", neck + join[::-1], allowance)
-    collar = _cut_part(owner, finish, "collar", title, join + outer[::-1], allowance)
-    for role, part, index in (("stand",stand,2), ("leaf",collar,3)):
+    stand = _cut_part(owner, finish, "stand", title if mandarin else "Pied de col", neck + join[::-1], allowance)
+    patterns = [("stand", stand, 2)]
+    if mandarin:
+        edge_stitches(stand, neck, join)
+    else:
+        _validate_outline(join + outer[::-1], title)
+        collar = _cut_part(owner, finish, "collar", title, join + outer[::-1], allowance)
+        patterns.append(("leaf", collar, 3))
+        edge_stitches(collar, join, outer)
+    for role, part, index in patterns:
         def control(t):
             sample = station(t)
             return {"point":sample[index], "normal":sample[4]}
         part["collarPaper"] = paper_controls(role,control,ticks)
-    for part in (stand, collar):
         part["quantity"] *= 2
         part["cutInstruction"] = f"{part['quantity']} en tissu, pour le dessus et le dessous"
-        part["marks"].append({"type":"finish", "label":"Assemblage pied et tombant", "points":join})
+        if not mandarin:
+            part["marks"].insert(0, {"type":"finish", "label":"Assemblage pied et tombant", "points":join})
     middle = min(range(len(ticks)),key=lambda i:abs(ticks[i]-middle_back))
-    for part, direction in ((stand, -1), (collar, 1)):
+    for role,part,_ in patterns:
+        direction = -1 if role=="stand" else 1
         x, y = join[middle]
         part["marks"].append({"type":"notch", "label":"Milieu dos" if complete else "Milieu du montage", "points":[[x,y],_point(x,y+direction*.4)]})
         if complete:
@@ -522,7 +693,7 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
         for i,label in ((ticks.index(divisions[1]),"Épaule 1"),(middle,"Milieu dos"),(ticks.index(divisions[2]),"Épaule 2")):
             x,y = neck[i]
             stand["marks"].append({"type":"notch","label":label+" · encolure","points":[[x,y],_point(x,y+.4)]})
-    parts.extend((stand, collar))
+    parts.extend(part for _,part,_ in patterns)
     for i,(piece,mark,path,inside) in enumerate(sections):
         start,stop = divisions[i:i+2]
         section = [[(t-start)/(stop-start),d,a,w] for t,d,a,w in profile if start<=t<=stop]
@@ -535,15 +706,18 @@ def _collar_parts(owner, finish, allowance, sections, parts, steps):
             if i==1:
                 mid = _front_halves(path,inside)[0]
                 montage.append(_path("notch",[mid[0][0],mid[1][0]],"Milieu dos"))
-        _publish(piece,mark,montage,cutId=collar["id"], standCutId=stand["id"],
-                 collarProfile=section,inside=inside,**section_info(i,path),**mount)
+        cuts = dict(cutId=stand["id"], standOnly=True) if mandarin else dict(cutId=collar["id"], standCutId=stand["id"])
+        _publish(piece,mark,montage,collarProfile=section,inside=inside,**cuts,**section_info(i,path),**mount)
     if complete:
         start = "Placer une extrémité du col sur le bord de chacun des deux pans devant." if split else "Faire partir les deux extrémités du col du milieu devant."
         steps.append(start+" Aligner les crans d’épaule et de milieu dos avant de fermer le pied.")
+    if mandarin:
+        steps.append(f"Piquer les deux épaisseurs du col mao le long du haut et des bouts arrondis. Retourner, presser et monter sur les {run:g} cm d’encolure."+_stitch_note(stitch))
+        return title
     stand_text = "pieds de col retouchés" if "stand" in edits else f"pieds de {height:g} cm"
     steps.append(f"Piquer les deux épaisseurs du tombant sur le bord extérieur, dégarnir et retourner. "
                  f"Placer le tombant entre les deux {stand_text} en faisant coïncider les crans. "
-                 f"Assembler le pied sur les {run:g} cm d’encolure, puis rabattre le col à {angle:g}°.")
+                 f"Assembler le pied sur les {run:g} cm d’encolure, puis rabattre le col à {angle:g}°."+_stitch_note(stitch))
     return title
 
 
@@ -564,7 +738,10 @@ def _zipper_tape(owner, ref, mark, label):
     return path
 
 
-def _zipper_stations(path, intervals):
+def _stations_on_path(path, intervals):
+    path = [p for i,p in enumerate(path) if not i or p != path[i-1]]
+    if len(path)==1:
+        return path * (intervals+1)
     lengths = [math.dist(a, b) for a, b in zip(path, path[1:])]
     total = sum(lengths)
     points, segment, start = [path[0]], 0, 0
@@ -646,6 +823,7 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
         return [],[],[]
     base = deepcopy(owner)
     parts, steps, supplies, finish_ids, hems = [],[],[],set(),{}
+    finished_edges = set()
     lined = bool(owner.get("nativeLiningId")) or any(c.get("material")=="lining" for c in owner.get("materialCuts",[])) or owner.get("material")=="lining"
     ordinary_outer = owner.get("material","fabric")=="fabric" and (not owner.get("materialCuts") or
                        any(c["material"]=="fabric" for c in owner["materialCuts"]))
@@ -662,17 +840,20 @@ def apply_finishes(raw, owner, allowance, pieces, seams, ids):
         instructions = []
         title = NAMES[typ]
         first = len(parts)
-        if typ in ("hem","collar"):
+        if typ in ("hem","collar","cuff"):
             edges,edge = _edge_chain(owner,f)
+            if typ in ("hem","cuff"):
+                if finished_edges.intersection(edges):
+                    raise ValueError("Un ourlet ou un poignet existe déjà sur ce bord.")
+                finished_edges.update(edges)
             if typ=="hem":
-                depth = _number(f,"depth",3,.3,12,"La profondeur d’ourlet")
-                if any(i in hems for i in edges):
-                    raise ValueError("Un ourlet existe déjà sur ce bord.")
-                hems.update({i:depth for i in edges})
-                _publish(owner,f,[_path("fold",edge,f"Pli d’ourlet {depth:g} cm"),
-                                  _path("stitch",_parallel(edge,sign*depth*.85),"Piqûre de l’ourlet")],
-                         depth=depth,returnEdge=_parallel(edge,sign*depth))
-                instructions.append(f"Surfiler le bord, rentrer {depth:g} cm vers l’envers suivant la ligne de pli, presser et piquer.")
+                depth, turn_under = _hem(owner, f, edge, sign, instructions)
+                # The two turns use the entire allowance on a double hem.
+                extra = depth+turn_under-allowance if turn_under else depth
+                if extra:
+                    hems.update({i:extra for i in edges})
+            elif typ=="cuff":
+                title = _cuff(owner, f, edge, sign, allowance, parts, instructions, supplies)
             else:
                 inside = _parallel(edge,sign)
                 if "otherFront" in f and "backNeck" not in f:
@@ -779,11 +960,14 @@ def finish_links(raw_pieces, pieces, seams=()):
                 else:
                     at = _coordinate_system(target)
                     spacing = finish.get("spacing",5)
-                    length = marks[0]["diameter"]+.3
+                    length = _number(finish,"holeLength",marks[0]["diameter"]+.3,.3,10,"La longueur de boutonnière")
+                    vertical = finish.get("slitDirection") == "vertical"
+                    if vertical and len(points)>1 and spacing<length+.1:
+                        raise ValueError("Les boutonnières se chevauchent. Augmentez l’entraxe.")
                     targets = []
                     for i,_ in enumerate(points):
                         y = i*spacing
-                        slit = [at(-length/2,y),at(length/2,y)]
+                        slit = [at(0,y-length/2),at(0,y+length/2)] if vertical else [at(-length/2,y),at(length/2,y)]
                         _fits(slit,host,"Boutonnière en regard")
                         targets.append(at(0,y))
                         _publish(host,mate,[_path("slit",slit,f"Boutonnière en regard {i+1}")],center=targets[-1])
@@ -800,8 +984,8 @@ def finish_links(raw_pieces, pieces, seams=()):
                             raise ValueError(f"Le bord {edge+1} de « {panel['name']} » est déjà cousu ou zippé.")
                         occupied.add(key)
                 intervals = min(192, max(2, math.ceil(length/1.5)))
-                points = _zipper_stations(first, intervals)
-                targets = _zipper_stations(second, intervals)
+                points = _stations_on_path(first, intervals)
+                targets = _stations_on_path(second, intervals)
             else:
                 length = finish.get("length",14)
                 here,at = _coordinate_system(finish),_coordinate_system(target)
